@@ -81,13 +81,14 @@ const RATIOS = { OR: "odds ratio", RR: "risk ratio", IRR: "rate ratio" };
 export const msgArmTwice = (study, treatment) =>
   `${escapeHTML(study)}: more than one row with the treatment “${escapeHTML(treatment)}”. A study can have only one arm per treatment.`;
 
-// reason: as from networkArms() in network.js
-export const msgStudyLeftOut = (study, reason, measure) => `${escapeHTML(study)}: ${{
+// reason: as from networkArms() in network.js. Plain text
+export const studyLeftOutReason = (reason, measure) => ({
   few_arms:   "a comparison needs two arms with complete data",
   no_events:  `no arm has events, so the study says nothing about the ${RATIOS[measure]}`,
   all_events: `in every arm all participants have the event, so the study says nothing about the ${RATIOS[measure]}`,
   extreme:    "the numbers are too large or too small to calculate with",
-}[reason]}. This study is left out.`;
+}[reason]);
+export const msgStudyLeftOut = (study, reason, measure) => `${escapeHTML(study)}: ${studyLeftOutReason(reason, measure)}. This study is left out.`;
 
 export const msgTreatmentsLeftOut = names =>
   `Not in the network, because no study that is used has ${names.length === 1 ? "it" : "them"}: ${names.map(escapeHTML).join(", ")}.`;

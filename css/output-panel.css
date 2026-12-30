@@ -19,7 +19,8 @@
 }
 
 /* ---- Main results summary block ---- */
-#results {
+#results,
+#networkSummary {
   font-size: var(--font-size-lg);
   line-height: 1.6;
   color: var(--fg);
@@ -34,7 +35,12 @@
 }
 
 /* Before the first run, and after a run that failed */
-#results:empty { display: none; }
+#results:empty,
+#networkSummary:empty { display: none; }
+
+#networkSummary { font-size: var(--font-size-base); }
+#networkSummary h3 { font-size: var(--font-size-lg); margin: 0 0 4px; }
+#networkSummary p { margin: 4px 0; }
 
 #results b {
   color: var(--fg);
@@ -628,3 +634,29 @@
   margin: 8px 0 2px;
   font-size: var(--font-size-lg);
 }
+
+/* ================================================================
+   NETWORK MODE: TABLES
+   Each scrolls sideways in a box of its own (ui-scroll.js), and the
+   names of the rows stay in sight.
+   ================================================================ */
+
+.net-title { font-size: 0.9em; margin: 16px 0 4px; }
+.net-scroll { overflow-x: auto; }
+/* Each cell has its own right and lower border, so that the borders of a column that stays in sight stay with it */
+.net-table { width: auto; border-collapse: separate; border-spacing: 0; }
+.net-table th, .net-table td { white-space: nowrap; border-width: 0 1px 1px 0; }
+.net-table thead th { border-top-width: 1px; }
+.net-table tr > :first-child { border-left-width: 1px; }
+.net-table th[scope="row"] { font-weight: 500; white-space: normal; min-width: 10em; overflow-wrap: break-word; text-align: left; }
+.net-names th[scope="row"]:first-child,
+.net-names thead th:first-child { position: sticky; left: 0; z-index: 1; background: var(--bg-elevated); }
+.net-table td.net-text { white-space: normal; min-width: 7em; overflow-wrap: break-word; text-align: left; }
+/* The league table: names over and beside it, and the diagonal between the two kinds of estimates */
+.net-league thead th { white-space: normal; min-width: 7em; overflow-wrap: break-word; vertical-align: bottom; }
+.net-league td,
+.net-league thead th:not(:first-child) { text-align: center; }
+.net-league td.net-self { white-space: normal; overflow-wrap: break-word; font-weight: 600; background: var(--bg-th); }
+.net-ci { display: block; color: var(--fg-muted); }
+.net-table thead th.net-text { text-align: left; }
+.net-scroll + .reg-note, .net-title + .reg-note { max-width: 900px; }

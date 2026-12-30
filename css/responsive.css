@@ -73,6 +73,9 @@
   -webkit-mask-image: linear-gradient(to right, transparent, #000 24px, #000 calc(100% - 24px), transparent);
   mask-image: linear-gradient(to right, transparent, #000 24px, #000 calc(100% - 24px), transparent);
 }
+/* The names of the rows stay at the left edge: no fading there */
+.net-scroll.scroll-more-left { -webkit-mask-image: none; mask-image: none; }
+.net-scroll.scroll-more-left.scroll-more-right { -webkit-mask-image: linear-gradient(to left, transparent, #000 24px); mask-image: linear-gradient(to left, transparent, #000 24px); }
 .scroll-more-right > #validationWarnings { padding-right: 24px; }
 [data-scrollbox]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
@@ -130,6 +133,8 @@
   .study-table th, .study-table td,
   .reg-table th, .reg-table td { padding: 4px 6px; }
   #results th { white-space: normal; }
+  /* A long name breaks, or the names that stay in sight would cover the table */
+  .net-names th[scope="row"] { min-width: 6em; max-width: 9em; overflow-wrap: anywhere; }
   .result-row-label, .result-label { white-space: normal; }
 
   #helpPopover { box-sizing: border-box; width: calc(100vw - 16px); max-height: calc(100vh - 16px); left: 8px !important; right: 8px !important; }

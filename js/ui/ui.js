@@ -48,7 +48,7 @@
 //   ui-convert.js   → profiles.js, format.js, ui-state.js, ui-table.js, ui-settings.js, ui-a11y.js, help-labels.js
 //   ui-mv.js        → multivariate.js, utils.js, format.js, utils-html.js,
 //                     plotThemes.js, export.js, io.js, ui-table.js, ui-mode.js
-//   ui-network.js   → analysis.js, format.js, utils-html.js, sections.js, ui-a11y.js, ui-mode.js, ui-settings.js, ui-state.js, ui-table.js,
+//   ui-network.js   → analysis.js, utils-html.js, sections.js, ui-a11y.js, ui-mode.js, ui-render.js, ui-settings.js, ui-state.js, ui-table.js,
 //                     ui-warnings.js, network-examples.js
 //   ui-mode.js      (no imports — the current mode, what it shows and does)
 //   ui-nav.js       (no imports — pure DOM factory)
@@ -133,7 +133,7 @@ import {
   renderMVModTags, rebuildMVTableHeaders, addMVRow,
   buildMVReportHTML, mvForestSVGs, mvDownloadHTML, mvOpenPrintPreview, clearMV, updateMVValidationWarnings,
 } from "./ui-mv.js";
-import { clearNetwork, commitImportNetwork, fillNetworkTable, gatherNetworkState, initNetwork, networkCSV, networkState, populateNetworkExample, runNetworkAnalysis, setNetworkReference, updateNetworkWarnings } from "./ui-network.js";
+import { clearNetwork, clearNetworkResults, commitImportNetwork, fillNetworkTable, gatherNetworkState, initNetwork, networkCSV, networkState, populateNetworkExample, runNetworkAnalysis, setNetworkReference, updateNetworkWarnings } from "./ui-network.js";
 import { exportSVG, exportPNG, exportTIFF, withLightColours } from "../io/export.js";
 import { HELP_LABELS } from "./help-labels.js";
 // report.js (81 KB) and docx.js (51 KB) are loaded on first export click.
@@ -2395,7 +2395,7 @@ function init() {
     markStale,
     getCiAlpha,
     showConvergenceToast,
-    onRunSuccess: () => { showFreshResults(); _buildJumpPill(); },
+    onRunSuccess: () => { showFreshResults(); _stampPanels('.results-section[data-results-of="network"] > summary'); _buildJumpPill(); },
     undoable,
     examples: USE_EXAMPLES,
   });
@@ -2960,7 +2960,8 @@ function clearResults(problem = "") {
   diagnosticsState.influence = bubblePlotState.bubbleResult = robOfRun = mvForestState.lastRes = networkState.last = null;
   _deferredDraws.clear();
 
-  document.getElementById("results").innerHTML = document.getElementById("networkSummary").innerHTML = "";
+  document.getElementById("results").innerHTML = "";
+  clearNetworkResults();
   hideResults();
   _buildJumpPill();
   staleBanner.style.display = "none";
@@ -3831,8 +3832,14 @@ function _renderForestAndBubbles(ctx) {
   _renderGLMMNotes();
   updateValidationWarnings(studies, excluded, softWarnings);
 
+  _stampPanels(".results-section > summary");
+  _buildJumpPill();
+}
+
+// The time of the run, at the head of these sections
+function _stampPanels(selector) {
   const ts = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  document.querySelectorAll(".results-section > summary").forEach(summary => {
+  document.querySelectorAll(selector).forEach(summary => {
     let badge = summary.querySelector(".panel-run-at");
     if (!badge) {
       badge = document.createElement("span");
@@ -3841,8 +3848,6 @@ function _renderForestAndBubbles(ctx) {
     }
     badge.textContent = ts;
   });
-
-  _buildJumpPill();
 }
 
 // The notes of the reports that a GLMM needs below the plots on screen. Empty, and hidden, for the other methods.

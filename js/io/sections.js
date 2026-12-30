@@ -13,7 +13,7 @@ import { isEstimate, SOURCES, SUMMARY_FIELDS } from "../core/convert.js";
 import { leaveOneOut, estimatorComparison } from "../stats/influence.js";
 import { SEL_SHAPE_MAX } from "../stats/selection.js";
 import { studyWeights } from "../stats/binary.js";
-import { validStudies } from "../stats/analysis.js";
+import { NETWORK_INPUTS, networkComparison, studyContrasts, validStudies } from "../stats/analysis.js";
 import { adjustPvals } from "../stats/regression.js";
 import { permPval, permModPval } from "../stats/perm.js";
 
@@ -1763,4 +1763,225 @@ export function mvStudyData(rows, alpha = 0.05) {
             fmtEst(r.yi), fmtEst(r.vi), fmtEst(se_r), fmtInterval(r.yi - zVal * se_r, r.yi + zVal * se_r)];
   });
   return { title: "Individual study effect sizes", headers, rows: dataRows };
+}
+
+// ---------------------------------------------------------------------------
+// Network meta-analysis
+// ---------------------------------------------------------------------------
+// `args` is appState.reportArgs after a run in Network mode. networkTables() has every result table, in the order of the screen and the reports:
+// { id, title, help (a key of HELP), headers, rows, note }, and for some: nameColumn (the column that names the row; else the first), textColumns.
+// A table without rows has only its note. Titles, notes and cells are plain text: they can hold names of treatments and studies, which the user types, so
+// escape them as a whole. Only `headers` and the labels of the summary (the first cell of its rows and lines) may hold <em>…</em>, except the headers of
+// the league table, which are names and so plain text too.
+// A comparison "a vs b" is the effect of a relative to b; odds, risk and rate ratios are back-transformed.
+
+// low and high: what a value below and above no difference says of the first of the two treatments
+export const NETWORK_MEASURES = {
+  OR:  { name: "Odds ratio (OR)", effect: "Odds ratio", a: "An", ratio: true, low: "lower odds of the event", high: "higher odds" },
+  RR:  { name: "Risk ratio (RR)", effect: "Risk ratio", a: "A", ratio: true, low: "a lower risk of the event", high: "a higher risk" },
+  RD:  { name: "Risk difference (RD)", effect: "Risk difference", a: "A", low: "a lower risk of the event", high: "a higher risk" },
+  MD:  { name: "Mean difference (MD)", effect: "Mean difference", a: "A", low: "a lower mean", high: "a higher mean" },
+  SMD: { name: "Standardized mean difference (SMD)", effect: "SMD", a: "An", low: "a lower mean", high: "a higher mean" },
+  IRR: { name: "Rate ratio (IRR)", effect: "Rate ratio", a: "A", ratio: true, low: "a lower rate of events", high: "a higher rate" },
+};
+export const NETWORK_LABELS = { events: "Events", n: "n", mean: "Mean", sd: "SD", time: "Person-time" };
+
+// Why there is no indirect estimate and no test for a comparison: the reasons of networkInconsistency()
+const NO_SPLIT = {
+  one_design:  "All evidence comes from studies that compare the same set of treatments. There is no independent indirect evidence, so agreement cannot be tested.",
+  no_indirect: "The other studies in this loop say nothing about the difference between these two, so there is no indirect estimate to compare with.",
+  extreme:     "The numbers are too extreme to calculate an indirect estimate.",
+};
+const NO_WITHIN = "No set of treatments was compared in more than one study, so heterogeneity within designs cannot be tested.";
+const NO_LOOP = "The network has no loop of different designs, so inconsistency cannot be tested. That does not show that the evidence is consistent.";
+
+const netValue = (M, x, se) => M.ratio ? fmtEst(Math.exp(x)) : fmtEst(x, se);
+// "—" without an interval, such as a prediction interval with df = 0
+const netInterval = (M, lo, hi, se) => Number.isNaN(lo) || Number.isNaN(hi) ? "—" : M.ratio ? fmtInterval(Math.exp(lo), Math.exp(hi)) : fmtInterval(lo, hi, fmtBy(se));
+const noDifference = M => M.ratio ? "1" : "0";
+const betterSide = smallIsGood => smallIsGood ? "Small values are better" : "Large values are better";
+
+// The treatments as they are listed: best first if they are ranked, otherwise as in the table
+export const networkOrder = ({ res, ranking }) => ranking ? ranking.ranking.map(r => r.treatment) : res.treatments.map((_, i) => i);
+
+/** Also: headline and lines, which the screen shows instead of the rows; notes (rows of the note); convergence, see convergenceBadge() */
+export function networkSummaryData(args) {
+  const { measure, method, ciMethod, alpha, smallIsGood, reference, arms, res, ranking, notRanked, messages = [] } = args;
+  const M = NETWORK_MEASURES[measure], t = res.treatments.length, noDf = res.df === 0;
+  const pairs = res.direct.flatMap((row, a) => row.slice(a + 1)).filter(Boolean).length;
+  const tau2 = noDf ? "— (cannot be estimated)" : fmtVar(res.tau2, res.typical);
+  const size = measure === "IRR" ? "time" : "n";
+  const total = arms.studies.reduce((sum, study) => sum + study.arms.reduce((s, a) => s + a[size], 0), 0);
+  const studies = ["Studies", fmtCount(res.k)], treatments = ["Treatments", fmtCount(t)], tau = [`τ² (${method})`, tau2], named = ["Measure", M.name];
+  const rows = [
+    named,
+    ["Model", "Random effects, one τ² for all comparisons"],
+    studies, treatments,
+    ["Designs", fmtCount(res.designs.length)],
+    ["Comparisons with direct evidence", `${fmtCount(pairs)} of ${fmtCount(t * (t - 1) / 2)}`],
+    [measure === "IRR" ? "Person-time" : "Participants", Number.isInteger(total) ? fmtCount(total) : fmtEst(total)],
+    ["Reference treatment", res.treatments[reference]],
+    tau,
+    ["τ", noDf ? "—" : negligibleVar(res.tau2, res.typical) ? fmt(0) : fmtEst(Math.sqrt(res.tau2))],
+    ["<em>I</em>²", noDf ? "—" : fmtPct(res.I2)],
+    ["<em>Q</em> (heterogeneity and inconsistency)", noDf ? "— (no degrees of freedom)" : `${fmt(res.Q)} (df = ${res.df}), p ${fmtP_APA(res.Qp)}`],
+    ["Intervals", `${fmtLevel(alpha)} CI, ${ciMethodName(res.noT ? "normal" : ciMethod)}${res.dist === "t" ? ` (df = ${res.df})` : ""}`],
+    ["Ranking", ranking ? betterSide(smallIsGood).replace(/^./, c => c.toLowerCase()) : "none"],
+  ];
+  const notes = [
+    ...(noDf ? ["The network has no degrees of freedom left: there is only as much evidence as it takes to estimate the effects. So the heterogeneity between studies cannot be estimated: τ² is taken as 0, which is not a finding. There is no I², no Q test and no prediction interval."] : []),
+    ...messages,
+    ...(ranking ? [] : [notRanked]),
+  ];
+  return {
+    id: "summary", title: `Network meta-analysis: ${M.name}`, help: "net.summary", headers: ["Quantity", "Value"], rows, notes, note: notes.join(" "),
+    headline: `${fmtCount(res.k)} ${res.k === 1 ? "study" : "studies"} · ${fmtCount(t)} treatments · ${noDf ? "τ² cannot be estimated" : `τ² = ${tau2} (${method})`}`,
+    lines: rows.filter(row => ![named, studies, treatments, tau].includes(row)), convergence: convergenceBadge(res.convergence),
+  };
+}
+
+export function networkEstimatesData(args) {
+  const { measure, alpha, smallIsGood, reference, res } = args, M = NETWORK_MEASURES[measure], level = fmtLevel(alpha), ref = res.treatments[reference];
+  const rows = networkOrder(args).filter(a => a !== reference).map(a => {
+    const c = networkComparison(res, a, reference);
+    return [`${res.treatments[a]} vs ${ref}`, fmtCount(c.k), netValue(M, c.est, c.se), netInterval(M, c.ciLow, c.ciHigh, c.se), fmtP(c.pval), netInterval(M, c.predLow, c.predHigh, c.se)];
+  });
+  const one = noDifference(M);
+  const note = [
+    `Each treatment is compared with ${ref}. ${M.a} ${M.effect === "SMD" ? M.effect : M.effect.toLowerCase()} below ${one} means ${M.low} with the treatment than with ${ref}, above ${one} ${M.high}.`,
+    smallIsGood === null ? "" : `${betterSide(smallIsGood)}: a value ${smallIsGood ? "below" : "above"} ${one} favours the treatment, ${smallIsGood ? "above" : "below"} ${one} favours ${ref}.`,
+    "Direct studies: those that compare the two; with 0 the estimate is entirely indirect.",
+    res.df > 0 ? `Prediction interval: where the effect in a new study is expected to lie, from the t-distribution with df = ${res.df}.` : "There is no prediction interval without degrees of freedom.",
+  ].filter(Boolean).join(" ");
+  return { id: "estimates", title: `Estimates against ${ref}`, help: "net.estimates", headers: ["Comparison", "Direct studies", M.effect, `${level} CI`, "<em>p</em>", `${level} prediction interval`], rows, note };
+}
+
+// Arranged as netleague() of the R package netmeta: below the diagonal the column treatment against the row treatment, above it the row against the column.
+// So both cells of a pair are the treatment listed first against the one listed later
+export function networkLeagueData(args) {
+  const { measure, alpha, res, ranking, inconsistency } = args, M = NETWORK_MEASURES[measure], order = networkOrder(args), name = i => res.treatments[i];
+  const split = new Map(inconsistency.comparisons.map(c => [`${c.a} ${c.b}`, c]));
+  const cell = (est, lo, hi, se) => `${netValue(M, est, se)} ${netInterval(M, lo, hi, se)}`;
+  const rows = order.map((a, i) => [name(a), ...order.map((b, j) => {
+    if (i === j) return name(a);
+    if (i > j) { const c = networkComparison(res, b, a); return cell(c.est, c.ciLow, c.ciHigh, c.se); }
+    const c = split.get(a < b ? `${a} ${b}` : `${b} ${a}`);
+    if (!c?.k) return "—";
+    const est = a < b ? c.direct : -c.direct, half = res.crit * c.seDirect;
+    return cell(est, est - half, est + half, c.seDirect);
+  })]);
+  const effect = M.effect === "SMD" ? M.effect : M.effect.toLowerCase(), one = noDifference(M);
+  const note = [
+    `Each cell: estimate and ${fmtLevel(alpha)} CI. Below the diagonal, network estimates from all the evidence: the column treatment against the row treatment.`,
+    inconsistency.error ? "Above the diagonal, where the direct estimates belong, every cell is —: they could not be calculated."
+      : "Above the diagonal, direct estimates from the studies that compare the two, with the τ² of the network: the row treatment against the column treatment; — = no direct evidence. So both cells of a pair compare the treatment listed first with the one listed later.",
+    `For example, the cell in row ${name(order[1])}, column ${name(order[0])} is the ${effect} of ${name(order[0])} against ${name(order[1])}: ${rows[1][1]}.`,
+    `${M.a} ${effect} below ${one} means ${M.low} with the first of the two, above ${one} ${M.high}.`,
+    ranking ? "The treatments are listed by P-score, best first." : "The treatments are listed in the order of the table.",
+    inconsistency.error ?? "",
+  ].filter(Boolean).join(" ");
+  return { id: "league", title: "League table", help: "net.league", headers: ["Treatment", ...order.map(name)], rows, note };
+}
+
+export function networkRankingData(args) {
+  const { res, ranking, smallIsGood, notRanked } = args;
+  const table = { id: "ranking", title: "Ranking by P-score", help: "net.ranking", headers: ["Rank", "Treatment", "P-score"], nameColumn: 1 };
+  if (!ranking) return { ...table, rows: [], note: notRanked };
+  let rank = 0, previous = NaN;
+  const rows = ranking.ranking.map(({ treatment, score }, i) => {
+    const rounded = Math.round(score * 1e12);                 // equal scores have the same rank
+    if (rounded !== previous) rank = i + 1;
+    previous = rounded;
+    return [String(rank), res.treatments[treatment], fmt(score)];
+  });
+  const note = [
+    `${betterSide(smallIsGood)}.`,
+    "A P-score is the mean, over the other treatments, of the certainty that this one is better: near 1 if it is almost certainly better than all of them.",
+    "It shows neither the size nor the certainty of a difference: see the estimates and their intervals.",
+    res.dist === "t" ? `The certainties use the t-distribution with df = ${res.df}.` : "",
+    res.treatments.length === 2 ? "With only two treatments the ranking says no more than the comparison itself." : "",
+  ].filter(Boolean).join(" ");
+  return { ...table, rows, note };
+}
+
+export function networkTestsData(args) {
+  const { res, inconsistency: inc } = args;
+  const table = { id: "tests", title: "Heterogeneity and inconsistency", help: "net.tests", headers: ["Source", "<em>Q</em>", "<em>df</em>", "<em>p</em>"] };
+  const total = ["Total", res.df ? fmt(res.Q) : "—", fmtCount(res.df), res.df ? fmtP(res.Qp) : "—"];
+  if (inc.error) return { ...table, rows: [total], note: inc.error };
+  const row = (label, x) => [label, x.reason ? "—" : fmt(x.Q), fmtCount(x.df), x.reason ? "—" : fmtP(x.p)];
+  const note = [
+    "A design is the set of treatments compared in one study. Total is heterogeneity and inconsistency together; total, within and between designs are calculated with τ² = 0.",
+    inc.random.reason ? "" : inc.within.df > 0 ? `The last row is the test of the design-by-treatment interaction model, with τ² = ${fmtVar(inc.random.tau2, res.typical)} within designs, estimated by the method of moments (DL) whatever estimator is chosen.`
+      : "τ² within designs cannot be estimated, so the last row is the same test as the one above it.",
+    res.df ? "" : "Total: there are no degrees of freedom left, so there is nothing to test.",
+    inc.within.reason ? `Within designs: ${NO_WITHIN}` : "",
+    inc.between.reason ? `Between designs: ${res.treatments.length === 2 ? "With only two treatments there is no indirect evidence, so inconsistency cannot be tested." : NO_LOOP}` : "",
+  ].filter(Boolean).join(" ");
+  return { ...table, rows: [total, row("Within designs (heterogeneity)", inc.within), row("Between designs (inconsistency)", inc.between), row("Between designs, allowing for heterogeneity within them", inc.random)], note };
+}
+
+// Only the comparisons with direct evidence: a network of 22 treatments has 231 comparisons, and most have none
+export function networkSplitData(args) {
+  const { measure, alpha, reference, res, inconsistency: inc } = args, M = NETWORK_MEASURES[measure], level = fmtLevel(alpha);
+  const table = { id: "split", title: "Direct and indirect evidence", help: "net.split",
+    headers: ["Comparison", "Direct studies", "Direct", "Indirect", "Network", "Share direct", M.ratio ? "Ratio of ratios" : "Difference", `${level} CI`, "<em>p</em>"] };
+  if (inc.error) return { ...table, rows: [], note: inc.error };
+  const place = new Map(networkOrder(args).map((t, i) => [t, i]));
+  // The reference second, otherwise the treatment listed first
+  const listed = inc.comparisons.filter(c => c.k).map(c => {
+    const swap = c.a === reference || (c.b !== reference && place.get(c.b) < place.get(c.a));
+    return { c, first: swap ? c.b : c.a, second: swap ? c.a : c.b, sign: swap ? -1 : 1 };
+  }).sort((p, q) => place.get(p.first) - place.get(q.first) || place.get(p.second) - place.get(q.second));
+
+  const marks = new Map();                                   // reason → its letter, in the order in which they come
+  const rows = listed.map(({ c, first, second, sign }) => {
+    if (c.reason && !marks.has(c.reason)) marks.set(c.reason, "ᵃᵇᶜ"[marks.size]);
+    const tested = !c.reason, diff = sign * c.diff, half = res.crit * c.seDiff;
+    return [
+      `${res.treatments[first]} vs ${res.treatments[second]}${c.reason ? `\u00a0${marks.get(c.reason)}` : ""}`,
+      fmtCount(c.k),
+      netValue(M, sign * c.direct, c.seDirect),
+      tested ? netValue(M, sign * c.indirect, c.seIndirect) : "—",
+      netValue(M, sign * c.est, c.se),
+      c.reason === "one_design" ? "—" : fmtPct(100 * c.share),
+      tested ? netValue(M, diff, c.seDiff) : "—",
+      tested ? netInterval(M, diff - half, diff + half, c.seDiff) : "—",
+      tested ? fmtP(c.pval) : "—",
+    ];
+  });
+  const others = inc.comparisons.length - listed.length;
+  const note = [
+    "Direct: the studies that compare the two, with the τ² of the network. Indirect: all other evidence. Network: both together. Share direct: the part of the evidence behind the network estimate that is direct.",
+    M.ratio ? "Ratio of ratios: direct divided by indirect; 1 means that they agree." : "Difference: direct minus indirect; 0 means that they agree.",
+    `p tests whether they agree, with the ${res.dist === "t" ? `t-distribution with df = ${res.df}` : "normal distribution"}.`,
+    !others ? "" : `${fmtCount(others)} ${others === 1 ? "comparison without direct evidence is not listed: its network estimate is" : "comparisons without direct evidence are not listed: their network estimates are"} entirely indirect.`,
+    ...[...marks].map(([reason, mark]) => `${mark} ${NO_SPLIT[reason]}`),
+  ].filter(Boolean).join(" ");
+  return { ...table, rows, note };
+}
+
+/** The arms of the studies that are used, and what is left out (args.excluded: { label, reason }) */
+export function networkStudyData(args) {
+  const { measure, alpha, arms, excluded = [] } = args, M = NETWORK_MEASURES[measure], inputs = NETWORK_INPUTS[measure], z = normalQuantile(1 - alpha / 2);
+  const rows = arms.studies.flatMap(study => {
+    const { yi, V } = studyContrasts(study);
+    return study.arms.map((arm, i) => {
+      const est = yi[i - 1], se = i ? Math.sqrt(V[i - 1][i - 1]) : NaN;
+      return [study.study + (study.zero ? " *" : ""), arm.treatment, ...inputs.map(key => fmtReported(arm[key])),
+        ...(i ? [netValue(M, est, se), netInterval(M, est - z * se, est + z * se, se)] : ["—", "—"])];
+    });
+  });
+  const note = [
+    "Each arm is compared with the first arm of its study, which has —. The CIs of single studies use the normal distribution.",
+    measure === "SMD" ? "The SMD uses one SD for each study, pooled over all its arms." : "",
+    arms.studies.some(s => s.zero) ? "* A study with a zero cell: 0.5 is added before the effects are calculated. The numbers are shown as typed." : "",
+    excluded.length ? `Left out: ${excluded.map(e => `${e.label} (${e.reason})`).join("; ")}.` : "",
+  ].filter(Boolean).join(" ");
+  return { id: "studies", title: "Study data", help: "net.studies", headers: ["Study", "Treatment", ...inputs.map(key => NETWORK_LABELS[key]), `${M.effect} vs first arm`, `${fmtLevel(alpha)} CI`], rows, textColumns: [1], note };
+}
+
+// Every result table of Network mode. The screen and both reports take them from here
+export function networkTables(args) {
+  return [networkSummaryData, networkEstimatesData, networkLeagueData, networkRankingData, networkTestsData, networkSplitData, networkStudyData].map(data => data(args));
 }

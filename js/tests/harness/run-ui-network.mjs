@@ -10,6 +10,7 @@ import { readFileSync } from "node:fs";
 import { $, window, until, choose, fillNetwork, upload, run, download, screenText, chk, finish } from "./ui-test-env.mjs";
 import { networkState } from "../../ui/ui-network.js";
 import { networkExample } from "../../ui/network-examples.js";
+import { networkLeagueData } from "../../io/sections.js";
 
 const REF = JSON.parse(readFileSync(new URL("../crosscheck_network.json", import.meta.url)));
 const dataOf = name => { const { rows } = REF.networks.find(n => n.name === name); return keys => rows.study.map((_, i) => keys.map(k => rows[k][i])); };
@@ -212,6 +213,366 @@ await csv("study_id,outcome_id,yi,vi\na,o,0.1,0.04\n");
 chk("so does one for Multivariate mode", $("previewMvHint").style.display === "" && $("previewImport").textContent === "Import to Standard Table");
 $("previewCancel").click();
 
+console.log("--- The tables on the screen, against R ---");
+const R = (network, measure) => REF.analyses.find(a => a.network === network && a.measure === measure);
+const AREAS = ["networkSummary", "networkEstimates", "netLeague", "netRanking", "netInconsistency", "netStudies"];
+const allText = () => AREAS.map(screenText).join(" ");
+// The n-th table of an area as texts
+const shownTable = (id, n = 0) => {
+  const t = $(id).querySelectorAll("table")[n];
+  return t ? { head: [...t.tHead.rows[0].cells].map(c => c.textContent), rows: [...t.tBodies[0].rows].map(r => [...r.cells].map(c => c.textContent)) } : { head: [], rows: [] };
+};
+// Is this what R's x looks like? As many decimals as the app promises, and within half a unit of the last one (and R's own accuracy)
+const agrees = (shown, x, digits = 3) => {
+  if (x === null || Number.isNaN(x)) return shown === "—";
+  const power = /^(-?\d\.\d\d)\u00a0×\u00a010(⁻?)([⁰¹²³⁴⁵⁶⁷⁸⁹]+)$/.exec(shown);      // 2.58 × 10⁻⁷: three significant digits
+  if (power) {
+    const exponent = (power[2] ? -1 : 1) * Number([...power[3]].map(c => "⁰¹²³⁴⁵⁶⁷⁸⁹".indexOf(c)).join(""));
+    return Math.abs(Number(power[1]) - x / 10 ** exponent) <= 0.005 + 1e-6 * Math.abs(x / 10 ** exponent);
+  }
+  if (shown === "< .001") return x < 0.001 + 1e-9;
+  if (shown === "> .999") return x > 0.999;
+  const m = /^-?\d*\.?(\d*)%?$/.exec(shown);
+  return !!m && m[1].length >= (shown.endsWith("%") ? 1 : digits) && Math.abs(parseFloat(shown) - x) <= 0.5 * 10 ** -m[1].length + 1e-6 * Math.max(1, Math.abs(x));
+};
+// The numbers of "0.831 [0.496, 1.390]", of a cell or of several
+const parts = (...cells) => cells.join(" ").replace(/[[\]]/g, "").split(/,? /).filter(Boolean);
+const all = (cells, values) => { const shown = parts(...cells); return shown.length === values.length && shown.every((s, i) => agrees(s, values[i])); };
+const wrongList = list => list.slice(0, 4).join("; ");
+
+// What R has for one comparison, a − b, by names. ci: the limits of each interval, "normal" or "t" with the quantile of the file
+function inR(ref, { method = "REML", level = 95, t = false } = {}) {
+  const fit = ref.fits[method], at = name => ref.treatments.indexOf(name), n = ref.treatments.length;
+  const pair = (a, b) => { const [i, j] = [at(a), at(b)].sort((x, y) => x - y); return { p: ref.pairs.a.findIndex((x, p) => x === i && ref.pairs.b[p] === j), sign: at(a) < at(b) ? 1 : -1 }; };
+  const limits = fit[level === 95 ? "ci" : `ci${level}`];
+  const crit = (limits[t ? "t" : "normal"][1][0] + fit.est[0]) / fit.se[0];            // of the first treatment against the first other one
+  return {
+    fit, crit, at, n,
+    est: (a, b) => { const { p, sign } = pair(a, b); return sign * fit.est[p]; },
+    se: (a, b) => fit.se[pair(a, b).p],
+    k: (a, b) => ref.pairs.k[pair(a, b).p],
+    pair, limits,
+  };
+}
+const RATIO = new Set(["OR", "RR", "IRR"]);
+
+// Every table of the screen against R. settings: of the run; reference: a name. The file has the splits for REML and DL only: for the others, the
+// direct estimates are not compared
+function checkScreen(network, measure, { method = "REML", level = 95, t = false, better = "small", reference }) {
+  const ref = R(network, measure), r = inR(ref, { method, level, t }), back = RATIO.has(measure) ? Math.exp : x => x, names = ref.treatments;
+  const what = `${network}, ${measure}, ${method}, ${level}% ${t ? "t" : "z"}, ${better}`;
+  const scores = (t ? r.fit.pscoreT : r.fit.pscore).map(s => better === "small" ? s : 1 - s);
+  const order = better ? names.map((_, i) => i).sort((a, b) => scores[b] - scores[a]).map(i => names[i]) : networkState.last.res.treatments;
+  const wrong = [];
+  const note = (where, got) => wrong.push(`${where}: ${got}`);
+
+  // Summary
+  const summary = screenText("networkSummary"), line = label => (summary.match(new RegExp(`${label}: (.*?)(?= (?:[A-Z]|I²|Q|τ)[^:]*:|$)`)) ?? [])[1] ?? "";
+  const tau2 = r.fit.tau2, head = summary.match(/(\d+) stud(?:y|ies) · (\d+) treatments · (?:τ² = (\S+) \((\w+)\)|(τ² cannot be estimated))/);
+  if (!head || +head[1] !== ref.k || +head[2] !== r.n || (ref.df > 0 ? !agrees(head[3] ?? "", tau2) || head[4] !== method : !head[5])) note("headline", summary.slice(0, 120));
+  if (ref.df > 0) {
+    if (!agrees(line("I²").split(" ")[0], r.fit.I2, 1)) note("I²", line("I²"));
+    if (!agrees(line("τ").split(" ")[0], Math.sqrt(tau2))) note("τ", line("τ"));
+    const q = summary.match(/Q \(heterogeneity and inconsistency\): (\S+) \(df = (\d+)\), p ([=<>]) (\S+)/);
+    if (!q || !agrees(q[1], ref.Q.total.Q) || +q[2] !== ref.Q.total.df || !agrees(q[3] === "=" ? q[4] : `${q[3]} ${q[4]}`, ref.Q.total.p)) note("Q", q?.[0]);
+  }
+  if (!summary.includes(`Designs: ${ref.designs.length}`)) note("designs", summary);
+  if (!summary.includes(`Comparisons with direct evidence: ${ref.pairs.k.filter(Boolean).length} of ${r.n * (r.n - 1) / 2}`)) note("direct comparisons", summary);
+
+  // Estimates against the reference
+  const estimates = shownTable("networkEstimates");
+  const others = order.filter(x => x !== reference);
+  if (estimates.rows.map(x => x[0]).join() !== others.map(x => `${x} vs ${reference}`).join()) note("estimates, order", estimates.rows.map(x => x[0]));
+  if (estimates.head[3] !== `${level}% CI`) note("estimates, header", estimates.head);
+  estimates.rows.forEach(([, k, est, ci, p, pi], i) => {
+    const a = others[i], e = r.est(a, reference), se = r.se(a, reference), lo = e - r.crit * se, hi = e + r.crit * se;
+    const pValue = reference === names[0] ? r.limits === r.fit.ci ? r.fit.ci[t ? "pT" : "p"][r.at(a) - 1] : null : null;
+    if (+k !== r.k(a, reference) || !all([est, ci], [back(e), back(lo), back(hi)])) note(`estimate ${a}`, `${k} ${est} ${ci}, R ${back(e)} ${back(lo)} ${back(hi)}`);
+    if (pValue !== null && !agrees(p, pValue)) note(`p ${a}`, `${p}, R ${pValue}`);
+    if (reference === names[0]) {                             // the file has the limits against the first treatment
+      const j = r.at(a) - 1, L = r.limits[t ? "t" : "normal"], P = r.limits.prediction;
+      if (!all([ci], [back(L[0][j]), back(L[1][j])])) note(`CI in R ${a}`, `${ci}, R ${back(L[0][j])} ${back(L[1][j])}`);
+      if (ref.df > 0 ? !all([pi], [back(P[0][j]), back(P[1][j])]) : pi !== "—") note(`PI ${a}`, `${pi}, R ${back(P?.[0][j])} ${back(P?.[1][j])}`);
+    }
+  });
+
+  // League table: names, then both triangles
+  const league = shownTable("netLeague"), split = ref.splits[method];
+  if (league.head.slice(1).join() !== order.join() || league.rows.map(x => x[0]).join() !== order.join()) note("league, order", league.head);
+  const directOf = (a, b) => {                              // a − b from the studies of both, or null
+    const { p, sign } = r.pair(a, b), i = ref.splits.direct.indexOf(p);
+    return i < 0 ? null : { est: split && sign * split.dir[i], se: split?.seDir[i], i, sign };
+  };
+  league.rows.forEach((row, i) => order.forEach((column, j) => {
+    const shown = row[j + 1], own = order[i];
+    if (i === j) { if (shown !== own) note("league, diagonal", shown); return; }
+    if (i > j) {                                              // the column treatment against the row treatment
+      const e = r.est(column, own), se = r.se(column, own);
+      if (!all([shown], [back(e), back(e - r.crit * se), back(e + r.crit * se)])) note(`league ${own} / ${column}`, `${shown}, R ${back(e)}`);
+    } else {                                                  // the row treatment against the column treatment, direct
+      const d = directOf(own, column);
+      if (d && !split) return;
+      if (d ? !all([shown], [back(d.est), back(d.est - r.crit * d.se), back(d.est + r.crit * d.se)]) : shown !== "—") note(`league ${own} / ${column}, direct`, `${shown}, R ${d && back(d.est)}`);
+    }
+  }));
+
+  // Ranking
+  const ranking = shownTable("netRanking");
+  if (!better) { if (ranking.rows.length) note("ranking", "there is one"); }
+  else if (ranking.rows.map(x => x[1]).join() !== order.join() || !ranking.rows.every(([rank, name, score], i) => +rank === i + 1 && agrees(score, scores[r.at(name)]))) note("P-scores", JSON.stringify(ranking.rows));
+
+  // Heterogeneity and inconsistency
+  const tests = shownTable("netInconsistency").rows, Q = [ref.Q.total, ref.Q.within, ref.Q.between, ref.Q.random];
+  tests.forEach(([source, q, df, p], i) => {
+    const none = !Q[i].df;
+    if (+df !== Q[i].df || (none ? q !== "—" || p !== "—" : !agrees(q, Q[i].Q) || !agrees(p, Q[i].p))) note(source, `${q} ${df} ${p}, R ${Q[i].Q} ${Q[i].df} ${Q[i].p}`);
+  });
+  if (tests.length !== 4) note("tests", tests.length);
+  if (ref.Q.within.df > 0 && ref.Q.between.df > 0) {
+    const said = screenText("netInconsistency").match(/τ² = (\S+) within designs/)?.[1];
+    if (!said || !agrees(said, ref.Q.random.tau2)) note("τ² within designs", said);
+  }
+
+  // Direct against indirect evidence
+  const rows = shownTable("netInconsistency", 1).rows;
+  if (rows.length !== ref.splits.direct.length) note("split, rows", `${rows.length}, R ${ref.splits.direct.length}`);
+  for (const [label, k, direct, indirect, network_, share, diff, ci, p] of split ? rows : []) {
+    const [a, b] = label.replace(/\s[ᵃᵇᶜ]$/, "").split(" vs "), d = directOf(a, b), mark = /\s[ᵃᵇᶜ]$/.test(label);
+    if (!d) { note("split", `${label} not in R`); continue; }
+    const { p: at } = r.pair(a, b), tested = ref.splits.tested[d.i] && !ref.splits.noIndirect.includes(at), se = r.se(a, b);
+    const diffR = tested ? d.sign * split.diff[d.i] : NaN, seDiff = split.seDiff[d.i];
+    const shareR = !ref.splits.tested[d.i] ? NaN : 100 * (se / split.seDir[d.i]) ** 2;
+    const bad = [+k !== r.k(a, b), !agrees(direct, back(d.est)), !agrees(network_, back(r.est(a, b))), !agrees(indirect, tested ? back(d.sign * split.ind[d.i]) : NaN),
+      ref.splits.tested[d.i] ? !agrees(share, shareR, 1) : share !== "—", !agrees(diff, tested ? back(diffR) : NaN), tested ? !all([ci], [back(diffR - r.crit * seDiff), back(diffR + r.crit * seDiff)]) : ci !== "—",
+      !agrees(p, tested ? split[t ? "pT" : "p"][d.i] : NaN), mark === tested].findIndex(x => x);
+    if (bad >= 0) note(`split ${label}, field ${bad}`, [k, direct, indirect, network_, share, diff, ci, p].join(" | "));
+  }
+
+  // Studies
+  const studies = shownTable("netStudies"), source = REF.networks.find(n => n.name === network).rows;
+  const inputs = measure === "IRR" ? ["events", "time"] : measure === "MD" || measure === "SMD" ? ["mean", "sd", "n"] : ["events", "n"];
+  const at = (study, treatment) => source.study.findIndex((s, i) => s === study && source.treatment[i] === treatment);
+  let first;
+  const z = inR(ref, { method, level }).crit;                        // single studies: the normal distribution
+  for (const cells of studies.rows) {
+    const study = cells[0].replace(/ \*$/, ""), treatment = cells[1], i = at(study, treatment), effect = cells.at(-2), ci = cells.at(-1);
+    if (i < 0 || !inputs.every((key, c) => cells[2 + c] === String(source[key][i]))) { note("study row", cells.join(" | ")); continue; }
+    if (effect === "—") { first = { study, i }; continue; }
+    let y, v;
+    if (measure === "SMD") {
+      const own = ref.smd.find(s => s.study === study), order_ = source.study.map((s, j) => s === study ? j : -1).filter(j => j >= 0), c = order_.indexOf(i) - 1;
+      y = own.yi[c]; v = own.V[c][c] ?? own.V[c * own.yi.length + c];
+    } else { y = ref.arms.yi[i] - ref.arms.yi[first.i]; v = ref.arms.vi[i] + ref.arms.vi[first.i]; }
+    if (first.study !== study || !all([effect, ci], [back(y), back(y - z * Math.sqrt(v)), back(y + z * Math.sqrt(v))])) note("study effect", `${cells.join(" | ")}, R ${back(y)}`);
+    if (cells[0].endsWith(" *") !== (ref.zero ?? []).includes(study)) note("zero mark", cells[0]);
+  }
+  const usedRows = source.study.filter(s => !(ref.leftOut ?? []).some(l => l.study === s)).length;
+  if (studies.rows.length !== usedRows) note("study rows", `${studies.rows.length}, R ${usedRows}`);
+
+  const words = AREAS.map(id => $(id).innerHTML.replace(/<[^>]*>/g, " ") + [...$(id).querySelectorAll("*")].map(e => [...e.attributes].map(x => x.value).join(" ")).join(" ")).join(" ");
+  const bad = words.match(/undefined|\bNaN\b|\[object/)?.[0];
+  if (bad) note("text", bad);
+  chk(`${what}: every table as in R`, !wrong.length, wrongList(wrong));
+}
+
+// Runs a published or special network of the file and compares the screen with R. Without `reference`: the first treatment by name, against which the file has its limits
+async function compare(network, measure, settings = {}) {
+  const { method = "REML", level = 95, t = false, better = "small", reference = R(network, measure).treatments[0] } = settings;
+  const keys = measure === "IRR" ? RATES : measure === "MD" || measure === "SMD" ? MEANS : COUNTS;
+  fillNetwork(measure, dataOf(network)(keys));
+  choose("netMethod", method); choose("netCiMethod", t ? "t" : "normal"); choose("netCiLevel", String(level)); choose("netDirection", better); choose("netReference", reference);
+  await run();
+  checkScreen(network, measure, { method, level, t, better, reference });
+}
+
+for (const level of [95, 90, 99]) for (const t of [false, true]) await compare("Dogliotti 2014", "OR", { level, t });
+await compare("Dogliotti 2014", "OR", { better: "large" });
+await compare("Dogliotti 2014", "OR", { better: "" });
+await compare("Dogliotti 2014", "OR", { reference: "Placebo/Control" });
+await compare("Senn 2013", "MD"); await compare("Senn 2013", "SMD", { level: 99, t: true });
+await compare("Stowe 2010", "MD", { level: 90, reference: "Placebo" });
+await compare("dietaryfat", "IRR", { level: 90, t: true });                        // with a comparison without indirect evidence
+await compare("Dogliotti 2014", "RR", { method: "ML" }); await compare("Dogliotti 2014", "RD", { method: "DL", better: "large" });
+
+console.log("--- Another reference ---");
+{
+  const names = R("Dogliotti 2014", "OR").treatments, keep = () => [shownTable("netLeague"), shownTable("netRanking"), shownTable("netStudies")].map(t => JSON.stringify(t)).join();
+  await compare("Dogliotti 2014", "OR", { reference: names[0] });
+  const before = keep(), first = shownTable("networkEstimates").rows;
+  await compare("Dogliotti 2014", "OR", { reference: names[3] });
+  const after = shownTable("networkEstimates").rows, turned = after.find(r => r[0] === `${names[0]} vs ${names[3]}`), was = first.find(r => r[0] === `${names[3]} vs ${names[0]}`);
+  chk("the league table, the ranking and the study table do not depend on it", keep() === before);
+  chk("  and the comparison of the two is the other way round", Math.abs(parseFloat(turned[2]) * parseFloat(was[2]) - 1) < 0.005, `${turned} / ${was}`);
+}
+
+console.log("--- Stowe 2010 as printed by Balduzzi et al. (2023), with DL ---");
+{
+  const ref = R("Stowe 2010", "MD");
+  await compare("Stowe 2010", "MD", { method: "DL", reference: "Placebo" });
+  // [what is shown, what is printed, its decimals]
+  const printed = (shown, value, digits) => Math.abs(parseFloat(shown) - value) <= 0.5 * 10 ** -digits + 0.5 * 10 ** -(shown.replace(/^.*\./, "").replace("%", "").length);
+  const rows = Object.fromEntries(shownTable("networkEstimates").rows.map(r => [r[0].split(" vs ")[0], r])), summary = screenText("networkSummary");
+  const want = { "COMTI": [-0.95, -1.27, -0.63], "Dopamine Agonist": [-1.49, -1.86, -1.12], "MAOBI": [-1.03, -1.56, -0.50] };
+  chk("estimates and CIs", Object.entries(want).every(([name, values]) => parts(rows[name][2], rows[name][3]).every((s, i) => printed(s, values[i], 2))), JSON.stringify(rows));
+  chk("29 studies, 4 designs, τ² = .1518, I² = 43.9%, τ = .3896", /29 studies · 4 treatments · τ² = 0\.152 \(DL\)/.test(summary) && summary.includes("Designs: 4") && summary.includes("I²: 43.9%") && summary.includes("τ: 0.390"), summary);
+  const tests = shownTable("netInconsistency").rows, Q = [[48.15, 27, .0074], [46.91, 25, .0050], [1.24, 2, .5376], [.45, 2, .7968]];
+  chk("Q, its df and p, total, within, between and with random effects", tests.every(([, q, df, p], i) => printed(q, Q[i][0], 2) && +df === Q[i][1] && Math.abs(parseFloat(p) - Q[i][2]) <= 5.5e-4), JSON.stringify(tests));
+  chk("  and τ² within designs = .2067", screenText("netInconsistency").includes("τ² = 0.207 within designs"));
+  const scores = Object.fromEntries(shownTable("netRanking").rows.map(r => [r[1], r[2]]));
+  chk("P-scores .9677, .5664, .4659 and 0", [["Dopamine Agonist", .9677], ["MAOBI", .5664], ["COMTI", .4659], ["Placebo", 0]].every(([name, s]) => printed(scores[name], s, 4)), JSON.stringify(scores));
+  const split = shownTable("netInconsistency", 1).rows, of = (a, b) => split.find(r => r[0].startsWith(`${a} vs ${b}`));
+  // Printed as COMTI:MAOBI, COMTI:Placebo, MAOBI:Placebo: the first minus the second. Here MAOBI is listed before COMTI, so that one is turned round
+  const s = [[of("MAOBI", "COMTI"), -1, .17, -.19, .7450], [of("COMTI", "Placebo"), 1, -1.65, .72, .5071], [of("MAOBI", "Placebo"), 1, -1.08, .05, .9544]];
+  chk("the split: indirect estimates, differences and p", s.every(([row, sign, ind, diff, p]) => row && printed(row[3], sign * ind, 2) && printed(row[6], sign * diff, 2) && Math.abs(parseFloat(row[8]) - p) <= 5.5e-4), JSON.stringify(split));
+  chk("  no test for Dopamine Agonist against Placebo", of("Dopamine Agonist", "Placebo")?.[8] === "—");
+  chk("ref: the numbers typed above are those of the file", Math.abs(ref.fits.DL.tau2 - .1518) < 5e-5);
+}
+
+console.log("--- Special networks ---");
+const summaryOf = () => screenText("networkSummary"), tests = () => screenText("netInconsistency"), ranking = () => screenText("netRanking");
+const special = async (name, measure, settings) => { await compare(name, measure, settings); return allText(); };
+for (const [name, measure] of [["tree, one study each", "MD"], ["one study, four arms", "MD"]]) {
+  await special(name, measure);
+  chk(`${name}: df = 0 is said, and τ² is not shown as a finding`, summaryOf().includes("τ² cannot be estimated") && !summaryOf().includes("τ² = 0") && summaryOf().includes("is taken as 0, which is not a finding")
+    && summaryOf().includes("I²: —") && summaryOf().includes("Q (heterogeneity and inconsistency): — (no degrees of freedom)"), summaryOf());
+  chk("  no prediction interval, no test", shownTable("networkEstimates").rows.every(r => r[5] === "—") && screenText("networkEstimates").includes("no prediction interval") && tests().includes("there is nothing to test"), tests());
+  choose("netCiMethod", "t"); await run();
+  chk("  with t intervals the normal ones, and it says so", summaryOf().includes("The network has no degrees of freedom left, so there is no t-distribution to use") && summaryOf().includes("95% CI, Normal (z)") && !summaryOf().includes("df = 0)"), summaryOf());
+  choose("netCiMethod", "normal");
+}
+await special("star", "MD");
+chk("star: nothing to test between designs, and no indirect evidence", tests().includes("Between designs: The network has no loop of different designs, so inconsistency cannot be tested. That does not show that the evidence is consistent.")
+  && shownTable("netInconsistency", 1).rows.every(r => /\sᵃ$/.test(r[0]) && r[3] === "—") && tests().includes("ᵃ All evidence comes from studies that compare the same set of treatments."), tests());
+await special("chain", "IRR");
+chk("chain: within designs a test, between none", shownTable("netInconsistency").rows[1][3] !== "—" && shownTable("netInconsistency").rows[2][3] === "—", tests());
+await special("triangle beside a loop", "MD");
+const pairOf = label => label.replace(/\sᵃ$/, "").split(" vs ").sort().join(" vs ");
+chk("triangle beside a loop: no p in the triangle, which has one design, p in the loop", shownTable("netInconsistency", 1).rows.map(r => [pairOf(r[0]), r[8] === "—"]).sort().join("|")
+  === [["A vs B", true], ["A vs C", true], ["B vs C", true], ["C vs D", false], ["C vs E", false], ["D vs E", false]].join("|"), JSON.stringify(shownTable("netInconsistency", 1).rows.map(r => [r[0], r[8]])));
+await special("loop, one study each", "MD");
+chk("a loop of single studies: τ² within designs cannot be estimated", tests().includes("τ² within designs cannot be estimated, so the last row is the same test as the one above it.")
+  && tests().includes("Within designs: No set of treatments was compared in more than one study, so heterogeneity within designs cannot be tested."), tests());
+await special("two treatments", "OR");
+chk("two treatments: the ranking and the tests say so", ranking().includes("With only two treatments the ranking says no more than the comparison itself.") && tests().includes("With only two treatments there is no indirect evidence")
+  && summaryOf().includes("The network has only two treatments") && shownTable("netInconsistency", 1).rows.length === 1, `${ranking()} / ${tests()}`);
+await special("Woods 2010", "OR");
+chk("a loop without indirect evidence for a comparison: its own reason", tests().includes("The other studies in this loop say nothing about the difference between these two"), tests());
+await special("zero cells", "OR");
+chk("zero cells and studies without events: marked, and listed with the reason", screenText("netStudies").includes("* A study with a zero cell: 0.5 is added") && screenText("netStudies").includes("Left out: Study 10 (no arm has events, so the study says nothing about the odds ratio); Study 13 (") && summaryOf().includes("Study 10: no arm has events"), screenText("netStudies"));
+fillNetwork("OR", [...three, ["D", "x", "five", 50], ["D", "y", 4, 40]]); await run();
+chk("rows and studies left out are listed below the study table", screenText("netStudies").includes("Left out: D / x (Events: “five” is not a number); D (a comparison needs two arms with complete data)."), screenText("netStudies"));
+
+console.log("--- What the sentences say ---");
+// Every sentence is typed out here. "New" has clearly fewer events (a lower mean) than "Usual", so its value lies below no difference
+const fewer = {
+  OR:  { rows: [["1", "New", 10, 200], ["1", "Usual", 40, 200], ["2", "New", 12, 150], ["2", "Usual", 35, 150]], one: 1,
+    below: "An odds ratio below 1 means lower odds of the event with", above: "above 1 higher odds" },
+  RR:  { one: 1, below: "A risk ratio below 1 means a lower risk of the event with", above: "above 1 a higher risk" },
+  RD:  { one: 0, below: "A risk difference below 0 means a lower risk of the event with", above: "above 0 a higher risk" },
+  MD:  { rows: [["1", "New", 5, 2, 100], ["1", "Usual", 8, 2, 100], ["2", "New", 4, 2, 80], ["2", "Usual", 6, 2, 80]], one: 0,
+    below: "A mean difference below 0 means a lower mean with", above: "above 0 a higher mean" },
+  SMD: { one: 0, below: "An SMD below 0 means a lower mean with", above: "above 0 a higher mean" },
+  IRR: { rows: [["1", "New", 10, 1000], ["1", "Usual", 40, 1000], ["2", "New", 12, 800], ["2", "Usual", 35, 800]], one: 1,
+    below: "A rate ratio below 1 means a lower rate of events with", above: "above 1 a higher rate" },
+};
+fewer.RR.rows = fewer.RD.rows = fewer.OR.rows;
+fewer.SMD.rows = fewer.MD.rows;
+for (const [measure, { rows, one, below, above }] of Object.entries(fewer)) {
+  fillNetwork(measure, rows);
+  choose("netReference", "Usual");
+  for (const [better, favours] of [
+    ["small", `Small values are better: a value below ${one} favours the treatment, above ${one} favours Usual.`],
+    ["large", `Large values are better: a value above ${one} favours the treatment, below ${one} favours Usual.`],
+  ]) {
+    choose("netDirection", better); await run();
+    const estimates = screenText("networkEstimates"), [pair, , value] = shownTable("networkEstimates").rows[0], first = shownTable("netRanking").rows[0][1];
+    const league = shownTable("netLeague").rows, row = league.findIndex(r => r[0] === "Usual"), column = league.findIndex(r => r[0] === "New");
+    const cell = league[row]?.[column + 1], note = screenText("netLeague");
+    chk(`${measure}, ${better}: what below and above ${one} mean`, estimates.includes(`Each treatment is compared with Usual. ${below} the treatment than with Usual, ${above}.`), estimates);
+    chk("  and New, with fewer events or a lower mean, is below it", pair === "New vs Usual" && parseFloat(value) < one, `${pair} ${value}`);
+    chk("  what favours which", estimates.includes(favours), estimates);
+    chk("  so the ranking says", first === (better === "small" ? "New" : "Usual"), first);
+    // New and Usual: in the league table the first listed against the other, below the diagonal
+    const [leading, other] = row > column ? ["New", "Usual"] : ["Usual", "New"];
+    const shown = league[Math.max(row, column)]?.[Math.min(row, column) + 1];
+    chk("  the league table: the same sentence for the first of the two, and its cell agrees", note.includes(`${below} the first of the two, ${above}.`)
+      && leading === first && (parseFloat(shown) < one) === (leading === "New") && !!cell, `${leading} vs ${other}: ${shown}; ${note}`);
+  }
+}
+choose("netDirection", "small");
+
+// The difference between direct and indirect, against the two numbers in the same row
+const unit = shown => 0.5 * 10 ** -(/\.(\d*)/.exec(shown)?.[1].length ?? 0);
+for (const [network, measure, sentence, ratio] of [
+  ["Dogliotti 2014", "OR", "Ratio of ratios: direct divided by indirect; 1 means that they agree.", true],
+  ["Stowe 2010", "MD", "Difference: direct minus indirect; 0 means that they agree.", false],
+]) {
+  await compare(network, measure);
+  const rows = shownTable("netInconsistency", 1).rows.filter(r => r[6] !== "—");
+  const off = rows.filter(([, , direct, indirect, , , diff]) => {
+    const d = parseFloat(direct), i = parseFloat(indirect), want = ratio ? d / i : d - i;
+    const bound = unit(diff) + (ratio ? Math.abs(want) * (unit(direct) / d + unit(indirect) / i) : unit(direct) + unit(indirect));
+    return Math.abs(parseFloat(diff) - want) > 1.01 * bound;
+  });
+  chk(`${measure}: what the last-but-two column is`, tests().includes(sentence) && rows.length > 0 && !off.length && rows.some(r => Math.abs(parseFloat(r[6]) - (ratio ? 1 : 0)) > 0.1), `${JSON.stringify(off)} ${tests()}`);
+}
+
+// The example in the note of the league table is the cell that it says it is
+{
+  await compare("Dogliotti 2014", "OR");
+  const league = shownTable("netLeague"), [a, b] = [league.rows[0][0], league.rows[1][0]];
+  const said = screenText("netLeague").match(/For example, the cell in row (.+?), column (.+?) is the odds ratio of (.+?) against (.+?): (\S+ \[[^\]]*\])\./);
+  const r = inR(R("Dogliotti 2014", "OR"));
+  chk("the example of the league note: the cell, and R's number for it", !!said && said[1] === b && said[2] === a && said[3] === a && said[4] === b && said[5] === league.rows[1][1]
+    && agrees(said[5].split(" ")[0], Math.exp(r.est(a, b))), `${said?.[0]} / row ${b}, column ${a}: ${league.rows[1][1]}, R ${Math.exp(r.est(a, b))}`);
+
+  // Without the splits there are no direct estimates, which is not the same as no direct evidence
+  const failed = "The tests of inconsistency could not be calculated: the numbers are too extreme.";
+  const table = networkLeagueData({ ...networkState.last, inconsistency: { error: failed, comparisons: [] } });
+  chk("  if the direct estimates could not be calculated, the note says that, not that there is no direct evidence", table.rows.every((row, i) => row.slice(i + 2).every(c => c === "—"))
+    && table.note.includes("every cell is —: they could not be calculated.") && table.note.includes(failed) && !table.note.includes("no direct evidence") && table.note.includes(`row ${b}, column ${a}`), table.note);
+}
+
+// Participants and person-time, counted from the rows of R's file
+for (const [network, measure, key, label] of [["Dogliotti 2014", "OR", "n", "Participants"], ["dietaryfat", "IRR", "time", "Person-time"]]) {
+  await compare(network, measure);
+  const { rows } = REF.networks.find(n => n.name === network), out = (R(network, measure).leftOut ?? []).map(l => l.study);
+  const total = rows[key].reduce((sum, x, i) => out.includes(rows.study[i]) ? sum : sum + x, 0);
+  const shown = summaryOf().match(new RegExp(`${label}: ([\\d.]+) `))?.[1];
+  chk(`${label}: the sum over the arms that are used`, !!shown && Math.abs(Number(shown) - total) <= unit(shown) + 1e-9 * total, `${shown}, rows ${total}`);
+}
+
+// τ² that does not converge with REML, and does with ML: the data of run-network.mjs
+{
+  const md = (study, treatment, mean, sd, n) => [study, treatment, mean, sd, n];
+  fillNetwork("MD", [md("1", "A", 0.01, 5.1, 2), md("1", "B", 0.95, 0.067, 24), md("2", "B", -0.94, 0.007, 20), md("2", "C", 1.6, 0.027, 13), md("3", "A", 0.45, 29, 24), md("3", "B", -2.46, 0.016, 22)]);
+  const badge = () => $("networkSummary").querySelector(".convergence-warning")?.textContent ?? "";
+  choose("netMethod", "REML"); await run();
+  chk("no convergence: the summary says so", /⚠ Optimizer did not converge( \(\d+\/\d+ iters\))? \[tau2_REML\]/.test(badge()), badge() || summaryOf());
+  choose("netMethod", "ML"); await run();
+  chk("  and nothing with ML, which converges", !!shownTable("networkEstimates").rows.length && !badge(), badge());
+  choose("netMethod", "REML");
+}
+
+// A name that looks like markup is text: in titles, cells and notes alike
+{
+  const name = "PGE<sub>2</sub>", other = "<em>B</em>";
+  fillNetwork("OR", [["S<sub>1</sub>", name, 5, 50], ["S<sub>1</sub>", other, 8, 50], ["T", other, 9, 60], ["T", "C", 4, 60], ["U", name, 6, 40], ["U", "C", 7, 40], ["<em>V</em>", name, 0, 30], ["<em>V</em>", "C", 0, 30]]);
+  choose("netReference", name); await run();
+  const made = AREAS.flatMap(id => [...$(id).querySelectorAll("sub, em")]).map(e => e.textContent).filter(t => !["p", "Q", "I", "df"].includes(t));
+  const notes = id => [...$(id).querySelectorAll(".reg-note")].map(n => n.textContent).join(" ");
+  chk("names with <sub> and <em>: shown as typed, not formatted", !made.length && screenText("networkEstimates").includes(`Estimates against ${name}`) && notes("networkEstimates").includes(`compared with ${name}.`)
+    && notes("netLeague").includes(name) && shownTable("netLeague").head.includes(other) && notes("netStudies").includes("Left out: <em>V</em> (") && notes("networkSummary").includes("<em>V</em>: ")
+    && shownTable("netStudies").rows[0][0] === "S<sub>1</sub>" && !$("netStudies").querySelector("em, sub"), `${made} ${allText()}`);
+}
+
+console.log("--- Empty results ---");
+fillNetwork("OR", three.slice(0, 1)); await run();
+chk("a run without results empties every table", AREAS.every(id => $(id).innerHTML === "") && ["netLeagueSection", "netRankingSection", "netInconsistencySection", "netStudySection"].every(id => $(id).style.display === "none"));
+fillNetwork("OR", three); await run();
+chk("the sections are shown, closed", ["netLeagueSection", "netRankingSection", "netInconsistencySection", "netStudySection"].every(id => $(id).style.display === "" && !$(id).open));
+chk("every table has a help button, and every button a name", $("netRanking").querySelector(".help-btn[data-help='net.ranking']") && AREAS.every(id => [...$(id).querySelectorAll(".net-title, h3")].every(h => h.querySelector(".help-btn[aria-label]"))));
+
 console.log("--- A large table ---");
 {
   const linde = dataOf("Linde 2016")(COUNTS);
@@ -222,6 +583,8 @@ console.log("--- A large table ---");
   chk("201 rows: a key costs almost nothing, as the check waits", each < 20, `${each.toFixed(1)} ms`);
   await run();
   chk("  and the results are those of R", !differs("Linde 2016", "OR"), differs("Linde 2016", "OR"));
+  const league = shownTable("netLeague");
+  chk("  22 treatments: a league table of 22 by 22, in a box that can scroll", league.rows.length === 22 && league.head.length === 23 && !!$("netLeague").querySelector(".net-scroll > table"));
 }
 
 finish("tests of Network mode");

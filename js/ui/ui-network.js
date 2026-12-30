@@ -12,31 +12,33 @@
 //   fillNetworkTable(measure, rows), clearNetwork(), addNetworkRow(), populateNetworkExample(), setNetworkReference(name)
 //   updateNetworkWarnings()   writes the messages below the table again
 //   runNetworkAnalysis()      true if there are results
+//   clearNetworkResults()     empties the results of this mode
 //   networkCSV(), commitImportNetwork(parsed, network)
 // =============================================================================
 
 import { NETWORK_INPUTS, networkArms, networkInconsistency, networkMeta, networkRanking } from "../stats/analysis.js";
-import { fmtCount, fmtLevel, fmtVar } from "../core/format.js";
 import { escapeHTML } from "../core/utils-html.js";
-import { ciMethodName } from "../io/sections.js";
+import { cellRich, NETWORK_LABELS, networkTables } from "../io/sections.js";
 import { focusSpot, renameRows, rescueFocus } from "./ui-a11y.js";
 import { showResultsOf } from "./ui-mode.js";
+import { hBtn } from "./ui-render.js";
 import { cellNumber, cellProblem, isMissingText } from "./ui-settings.js";
 import { isEmptyRow } from "./ui-state.js";
 import { commitPendingDelete, hideUndoToast, moveNeighbour, networkFileMeasure, refreshPreviewUI, registerDeleteCompanion, showUndoToast } from "./ui-table.js";
 import { describeProblems, EMPTY_HINT_NETWORK, msgAlike, msgArmTwice, msgExcluded, msgKept, msgLowVariances, msgNoReference, msgNoT, msgNotRanked, msgStudyLeftOut, msgTreatmentsLeftOut, msgTwoTreatments,
-  msgZeroCells, renderWarningBlocks } from "./ui-warnings.js";
+  msgZeroCells, renderWarningBlocks, studyLeftOutReason } from "./ui-warnings.js";
 import { networkExample } from "./network-examples.js";
 
 const el = id => document.getElementById(id);
 
 // The columns after study and treatment, of all measures
+const column = (key, title) => ({ label: NETWORK_LABELS[key], title });
 const COLUMNS = {
-  events: { label: "Events", title: "Number of participants with the event (for rates: number of events)" },
-  n:      { label: "n", title: "Number of participants in this arm" },
-  mean:   { label: "Mean", title: "Mean of the outcome in this arm" },
-  sd:     { label: "SD", title: "Standard deviation of the outcome in this arm" },
-  time:   { label: "Person-time", title: "Total time that the participants of this arm were observed, such as person-years. The same unit in all studies" },
+  events: column("events", "Number of participants with the event (for rates: number of events)"),
+  n:      column("n", "Number of participants in this arm"),
+  mean:   column("mean", "Mean of the outcome in this arm"),
+  sd:     column("sd", "Standard deviation of the outcome in this arm"),
+  time:   column("time", "Total time that the participants of this arm were observed, such as person-years. The same unit in all studies"),
 };
 const LABELS = { study: "Study", treatment: "Treatment", ...Object.fromEntries(Object.entries(COLUMNS).map(([key, c]) => [key, c.label])) };
 const FIELDS = ["study", "treatment", ...Object.keys(COLUMNS)];
@@ -229,10 +231,10 @@ function _isConnected({ studies, treatments }) {
   return seen.size === treatments.length;
 }
 
-// Checks the table: marks its cells, and returns the arms (networkArms()), the reference treatment that applies, and the messages (escaped HTML). Used by the
-// messages below the table and by the run, so that both say the same.
+// Checks the table: marks its cells, and returns the arms (networkArms()), the reference treatment that applies, the messages (escaped HTML) and what is left out
+// ({ label, reason }, plain text, for the study table and the reports). Used by the messages below the table and by the run, so that both say the same.
 function _prepare() {
-  const measure = tableMeasure(), columns = columnsOf(measure), errors = [], warnings = [], typed = [];
+  const measure = tableMeasure(), columns = columnsOf(measure), errors = [], warnings = [], typed = [], excluded = [];
   _rows().forEach((row, i) => {
     row.classList.remove("row-error");
     row.querySelectorAll("input").forEach(input => input.classList.remove("input-error"));
@@ -251,7 +253,9 @@ function _prepare() {
       return field in COLUMNS && !Number.isFinite(cellNumber(text)) ? cellProblem(name, text) : wrong[field].replace(field, name);
     });
     row.classList.toggle("row-error", problems.length > 0);
-    if (problems.length) warnings.push(msgExcluded(label, describeProblems(problems)));
+    if (!problems.length) return;
+    warnings.push(msgExcluded(label, describeProblems(problems)));
+    excluded.push({ label, reason: describeProblems(problems) });
   });
   for (const { study, treatment } of arms.duplicates) {
     errors.push(msgArmTwice(study, treatment));
@@ -259,7 +263,10 @@ function _prepare() {
   }
 
   // Studies and treatments
-  for (const { study, reason } of arms.leftOut) warnings.push(msgStudyLeftOut(study, reason, measure));
+  for (const { study, reason } of arms.leftOut) {
+    warnings.push(msgStudyLeftOut(study, reason, measure));
+    excluded.push({ label: study, reason: studyLeftOutReason(reason, measure) });
+  }
   if (arms.studies.length && arms.treatmentsLeftOut.length) warnings.push(msgTreatmentsLeftOut(arms.treatmentsLeftOut));
   const namesOf = field => [...new Set(typed.map(({ texts }) => texts[field]).filter(Boolean))], names = namesOf("treatment");
   for (const list of _alike(names)) warnings.push(msgAlike(list, "treatments"));
@@ -281,7 +288,7 @@ function _prepare() {
   let reference = first;
   if (chosen && arms.treatments.includes(chosen)) reference = chosen;
   else if (chosen && arms.treatments.length) warnings.push(msgNoReference(chosen, first, names.includes(chosen)));
-  return { measure, arms, reference, errors, warnings, isEmpty: !typed.length };
+  return { measure, arms, reference, errors, warnings, excluded, isEmpty: !typed.length };
 }
 
 function _showMessages({ errors, warnings, isEmpty }) {
@@ -297,7 +304,7 @@ export function updateNetworkWarnings() {
 // ── Run ──────────────────────────────────────────────────────────────────────
 export function runNetworkAnalysis() {
   clearTimeout(_timer);
-  const checked = _prepare(), { measure, arms, reference, errors, warnings, isEmpty } = checked;
+  const checked = _prepare(), { measure, arms, reference, errors, warnings, excluded, isEmpty } = checked;
   const failed = problem => { if (problem) errors.push(escapeHTML(problem)); _showMessages(checked); return false; };
   if (isEmpty || errors.length) return failed();
 
@@ -319,7 +326,7 @@ export function runNetworkAnalysis() {
   const toText = html => { const box = document.createElement("div"); box.innerHTML = html; return box.textContent; };
   networkState.last = _deps.appState.reportArgs = {
     mode: "network", measure, method, ciMethod, alpha, smallIsGood, reference: res.treatments.indexOf(reference),
-    arms, res, inconsistency, ranking, notRanked: ranking ? "" : toText(msgNotRanked()), messages: warnings.map(toText),
+    arms, res, inconsistency, ranking, notRanked: ranking ? "" : toText(msgNotRanked()), excluded, messages: [...warnings, ...(res.noT ? [msgNoT()] : [])].map(toText),
   };
   showResultsOf("network");
   _renderResults(networkState.last);
@@ -327,13 +334,48 @@ export function runNetworkAnalysis() {
   return true;
 }
 
-// Only the size of the network, until its tables are there
-function _renderResults({ measure, method, ciMethod, alpha, smallIsGood, reference, res, ranking, notRanked }) {
+// ── Results ──────────────────────────────────────────────────────────────────
+// The tables of networkTables() (sections.js), each in its area of index.html
+const AREAS = { summary: "networkSummary", estimates: "networkEstimates", league: "netLeague", ranking: "netRanking", tests: "netInconsistency", split: "netInconsistency", studies: "netStudies" };
+
+export function clearNetworkResults() {
+  for (const id of new Set(Object.values(AREAS))) el(id).innerHTML = "";
+}
+
+// A header or a label of the summary: with the <em> of sections.js, the rest escaped
+const rich = text => cellRich(text).map(r => r.italic ? `<em>${escapeHTML(r.text)}</em>` : r.sub ? `<sub>${escapeHTML(r.text)}</sub>` : escapeHTML(r.text)).join("");
+
+// A table in a box that scrolls sideways. In the league table the headers are names, the diagonal too, and an interval goes below its estimate
+function _table(t) {
+  const league = t.id === "league", named = t.nameColumn ?? 0;
+  const cell = (text, i, r) => {
+    const self = league && i === r + 1;
+    const shown = league && i && !self ? escapeHTML(text).replace(/ (\[.*\])$/, ' <span class="net-ci">$1</span>') : escapeHTML(text);
+    if (i === named) return `<th scope="row">${shown}</th>`;
+    const kind = self ? "net-self" : t.textColumns?.includes(i) ? "net-text" : "";
+    return `<td${kind ? ` class="${kind}"` : ""}>${shown}</td>`;
+  };
+  const kind = league ? " net-names net-league" : t.id === "tests" ? "" : " net-names";      // names, or the fixed labels of the tests
+  return `<div class="net-scroll"><table class="reg-table net-table${kind}" aria-label="${escapeHTML(t.title)}">
+    <thead><tr>${t.headers.map((h, i) => `<th scope="col"${i === named || t.textColumns?.includes(i) ? ' class="net-text"' : ""}>${league ? escapeHTML(h) : rich(h)}</th>`).join("")}</tr></thead>
+    <tbody>${t.rows.map((row, r) => `<tr>${row.map((text, i) => cell(text, i, r)).join("")}</tr>`).join("")}</tbody>
+  </table></div>`;
+}
+
+// In the note of the split table, each reason starts a line with its mark
+const _block = t => `<h4 class="net-title">${escapeHTML(t.title)}${hBtn(t.help)}</h4>${t.rows.length ? _table(t) : ""}
+  <p class="reg-note">${t.id === "split" ? escapeHTML(t.note).replace(/ (?=[ᵃᵇᶜ] )/g, "<br>") : escapeHTML(t.note)}</p>`;
+
+function _summary(t) {
+  const badge = t.convergence ? `<div class="convergence-warning">⚠ ${escapeHTML(t.convergence.text)}</div>` : "";
+  return `<h3>${escapeHTML(t.title)}${hBtn(t.help)}</h3>${badge}
+    <p>${escapeHTML(t.headline)}</p>
+    <p>${t.lines.map(([label, value]) => `${rich(label)}: ${escapeHTML(value)}`).join("<br>\n")}</p>
+    ${t.notes.map(note => `<p class="reg-note">${escapeHTML(note)}</p>`).join("")}`;
+}
+
+function _renderResults(args) {
   el("results").innerHTML = "";
-  const name = el("netMeasure").querySelector(`option[value="${measure}"]`).textContent;
-  el("networkSummary").innerHTML = `<h3>Network meta-analysis: ${escapeHTML(name)}</h3>
-    <p>${fmtCount(res.k)} studies · ${fmtCount(res.treatments.length)} treatments · τ² = ${fmtVar(res.tau2, res.typical)} (${method})</p>
-    <p>Reference treatment: ${escapeHTML(res.treatments[reference])} · ${fmtLevel(alpha)} CI, ${ciMethodName(res.noT ? "normal" : ciMethod)}</p>${res.noT ? `
-    <p>${escapeHTML(msgNoT())}</p>` : ""}
-    <p>${ranking ? `Ranking: ${smallIsGood ? "small" : "large"} values are better` : escapeHTML(notRanked)}</p>`;
+  clearNetworkResults();
+  for (const t of networkTables(args)) el(AREAS[t.id]).insertAdjacentHTML("beforeend", t.id === "summary" ? _summary(t) : _block(t));
 }

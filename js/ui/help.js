@@ -1688,4 +1688,59 @@ export const HELP = {
            "are not ranked. The comparisons do not depend on it.",
   },
 
+  "net.summary": {
+    title: "Network results",
+    body:  "One model for all studies: each study compares some of the treatments, and one variance between studies, τ², is shared by all comparisons. " +
+           "A design is the set of treatments that one study compares.\n\n" +
+           "Q tests heterogeneity and inconsistency together: whether the studies differ by more than chance. I² is the share of the variation " +
+           "of a typical study that comes from differences between studies.",
+  },
+
+  "net.estimates": {
+    title: "Estimates against the reference",
+    body:  "Each treatment compared with the reference treatment, from all the evidence, direct and indirect. Odds, risk and rate ratios are shown " +
+           "as ratios, so 1 means no difference; for differences 0 means no difference.\n\n" +
+           "The prediction interval is where the effect in a new study is expected to lie. It is wider than the confidence interval if the " +
+           "studies differ from one another.",
+  },
+
+  "net.league": {
+    title: "League table",
+    body:  "Every treatment compared with every other. Below the diagonal are the network estimates, from all the evidence: the column treatment " +
+           "against the row treatment. Above the diagonal are the direct estimates, from the studies that compare the two, with the τ² of the " +
+           "network: the row treatment against the column treatment.\n\n" +
+           "So the two cells of a pair compare the same treatment with the same other one, and can be held side by side. The R package netmeta " +
+           "arranges its league table in the same way.",
+  },
+
+  "net.ranking": {
+    title: "P-scores",
+    body:  "A P-score is the mean, over all other treatments, of the certainty that this one is better: near 1 if it is almost certainly better " +
+           "than all others, near 0 if almost certainly worse. It needs to know whether small or large values are better.\n\n" +
+           "A P-score shows neither the size nor the certainty of a difference. A treatment can rank first although the differences are small and uncertain.",
+  },
+
+  "net.tests": {
+    title: "Heterogeneity and inconsistency",
+    body:  "The Q statistic of the network is split into the part within designs (heterogeneity: studies of the same set of treatments differ) " +
+           "and the part between designs (inconsistency: the designs disagree with each other). The last test allows for heterogeneity within designs. " +
+           "A design is the set of treatments that one study compares.\n\n" +
+           "Inconsistency can only be tested where the network has a loop of different designs. Without a loop, the missing test does not show " +
+           "that the evidence is consistent.",
+  },
+
+  "net.split": {
+    title: "Direct and indirect evidence",
+    body:  "For each comparison with direct evidence: the direct estimate, from the studies that compare the two, the indirect estimate, from all " +
+           "other evidence, and the difference between them with its test.\n\n" +
+           "A small p-value says that the two disagree, so that the network estimate mixes evidence that does not fit together. With many comparisons " +
+           "some small p-values are expected by chance. Without independent indirect evidence there is no test.",
+  },
+
+  "net.studies": {
+    title: "Study data (network)",
+    body:  "The arms of the studies that are used, as typed, and the effect of each arm against the first arm of its study, with its confidence " +
+           "interval. Studies and rows that are left out are listed below the table, with the reason.",
+  },
+
 };

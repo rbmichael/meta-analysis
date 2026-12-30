@@ -22,6 +22,7 @@ const BOXES = [
   [".sens-block", "Table"],
   ["#influenceDiagTable", "Influence diagnostics table"],
   ["#regressionPanel", "Meta-regression tables"],
+  [".net-scroll", "Table"],
   [".about-table-wrap", "Table"],
   [".guide-topic-body pre", "Formula"],
   [".plot-scroll", "Plot"],
@@ -69,7 +70,7 @@ function look(box, name) {
     setAttr(box, "tabindex", "0");
     if (name !== null) {
       setAttr(box, "role", "region");
-      const which = box.matches(".sens-block, .about-table-wrap, pre") ? heading(box) : "";
+      const which = box.matches(".sens-block, .about-table-wrap, .net-scroll, pre") ? heading(box) : "";
       setAttr(box, "aria-label", `${name}${which ? `: ${which}` : ""}, scrolls`);
     }
   } else if (box.hasAttribute("data-scrollbox")) {

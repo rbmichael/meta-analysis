@@ -109,4 +109,11 @@ export const HELP_LABELS = {
   "net.ci":                "CI method",
   "net.reference":         "Reference treatment",
   "net.direction":         "Which values are better",
+  "net.summary":           "Network results",
+  "net.estimates":         "Estimates against the reference",
+  "net.league":            "League table",
+  "net.ranking":           "P-scores",
+  "net.tests":             "Heterogeneity and inconsistency",
+  "net.split":             "Direct and indirect evidence",
+  "net.studies":           "Study data",
 };
