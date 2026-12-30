@@ -14,7 +14,11 @@ import { vcalc, mvMeta } from "../stats/multivariate.js";
 import { normalQuantile } from "../core/utils.js";
 import { serializeSVG, withLightColours } from "../io/export.js";
 import { mvForestState, mvForestSVGs } from "../ui/ui-mv.js";
-import { computeStudies, runAnalysisHeadless } from "./analysis-headless.js";
+import { computeStudies, runAnalysisHeadless, runNetworkHeadless } from "./analysis-headless.js";
+import { effectProfiles } from "../core/profiles.js";
+import { networkComparison } from "../stats/analysis.js";
+
+const NETWORKS = await (await fetch(new URL("./crosscheck_network.json", import.meta.url))).json();          // from R: scripts/crosscheck_network.R
 
 const OPTIONS = {
   method: "REML", ciMethod: "normal", alpha: 0.05, useTF: false, tfEstimator: "L0", useTFAdjusted: false, isMHorPeto: false, hasClusters: false,
@@ -284,6 +288,60 @@ function multivariate(theme) {
   return out;
 }
 
+// Network mode: the graph, and every page of the forest plot. The expected numbers of those with `ref` are from R
+const armsOf = ({ rows }) => rows.study.map((_, i) => Object.fromEntries(Object.entries(rows).map(([key, list]) => [key, list[i]])));
+const inR = (network, measure, more = {}) => ({ rows: armsOf(NETWORKS.networks.find(n => n.name === network)), measure, ref: NETWORKS.analyses.find(a => a.network === network && a.measure === measure), ...more });
+const TREATMENTS = ["Placebo", "Cognitive behavioural therapy plus sertraline", "Donaudampfschifffahrtsgesellschaftskapitän", "王小明、李雷與韓梅梅 等人的多中心隨機對照試驗研究", "Müller & <b>Co</b> 5 mg/kg twice daily for twelve weeks",
+  "WWWWWWWWWWWWWWWWWWWWWWWW", "دراسة متعددة المراكز لأحمد محمد وآخرون", "A"];
+const longName = i => `${TREATMENTS[i % 8]}${i > 7 ? ` ${i}` : ""}`;
+const arm = (study, treatment, events, n) => ({ study, treatment, events, n });
+// Every treatment against the first, and some against one another
+const star = t => Array.from({ length: t - 1 }, (_, i) => [arm(`S${i}`, longName(0), 5 + i % 4, 40 + 7 * i), arm(`S${i}`, longName(i + 1), 4 + i % 7, 40 + 9 * i),
+  ...(i % 3 || i < 3 ? [] : [arm(`T${i}`, longName(i + 1), 6, 60), arm(`T${i}`, longName(i - 1), 9, 60)])]).flat();
+const NETWORK_DATA = {
+  "Dogliotti": inR("Dogliotti 2014", "OR", { smallIsGood: true }),                                    // 8 treatments, multi-arm studies, a study that is left out
+  "Dogliotti, long names": inR("Dogliotti 2014", "RD", { names: longName, alpha: 0.1 }),
+  "Linde": inR("Linde 2016", "OR", { smallIsGood: false, pageSize: 8 }),                               // 22 treatments, three pages
+  "Linde, long names": inR("Linde 2016", "OR", { names: longName }),
+  "Senn": inR("Senn 2013", "MD", { smallIsGood: true }),
+  "dietary fat": inR("dietaryfat", "IRR", { names: i => ["Low", "Usual", "Other"][i] }),               // the area is by studies; three treatments
+  "two": inR("two treatments", "OR"),
+  "no df": inR("tree, one study each", "MD"),                                                          // no prediction interval
+  "25 treatments": { measure: "OR", rows: star(25) },
+  "40 treatments": { measure: "OR", rows: star(40), smallIsGood: true },
+  // 30 studies beside 1, and a treatment with nearly all participants
+  "one side": { measure: "OR", rows: [...Array.from({ length: 30 }, (_, i) => [arm(`a${i}`, "Warfarin", 5 + i % 3, i ? 50 : 20000), arm(`a${i}`, "Aspirin", 8, 50)]).flat(), arm("b", "Aspirin", 5, 40), arm("b", "Rare", 4, 12), arm("c", "Warfarin", 3, 30), arm("c", "Other", 4, 30)] },
+  "limits beyond the possible": { measure: "RD", rows: [arm("a", "x", 1, 3), arm("a", "y", 3, 3), arm("b", "x", 2, 3), arm("b", "z", 0, 3), arm("c", "y", 1, 4), arm("c", "z", 3, 3)] },
+  "every pair": { measure: "OR", rows: Array.from({ length: 8 }, (_, i) => Array.from({ length: i }, (_, j) => [arm(`${i} ${j}`, `T${i + 1}`, 5 + i, 60), arm(`${i} ${j}`, `T${j + 1}`, 6 + j, 70)])).flat(2) },
+};
+function networkPlots(theme) {
+  return Object.entries(NETWORK_DATA).flatMap(([name, { rows: typed, measure, ref, names, smallIsGood = null, alpha = 0.05, pageSize = 30 }]) => {
+    const sorted = ref?.treatments ?? [...new Set(typed.map(r => r.treatment))], shown = new Map(sorted.map((t, i) => [t, names?.(i) ?? t])), of = i => shown.get(sorted[i]);
+    const rows = typed.map(r => ({ ...r, treatment: shown.get(r.treatment) })), args = runNetworkHeadless(rows, measure, { alpha, smallIsGood, reference: of(0) });
+    if (args.error) throw new Error(`${name}: ${args.error}`);
+    // The graph: treatments in the order of the table; participants or studies; for each pair the number of studies, counted here or by R
+    const used = rows.filter(r => !ref?.leftOut.some(l => l.study === r.study)), order = [...new Set(used.map(r => r.treatment))], own = t => used.filter(r => r.treatment === t);
+    const nodes = order.map(t => ({ name: t, k: own(t).length, size: measure === "IRR" ? own(t).length : own(t).reduce((s, r) => s + r.n, 0) }));
+    const pairs = ref ? ref.pairs.a.map((a, p) => [of(a), of(ref.pairs.b[p]), ref.pairs.k[p]]) : order.flatMap((a, i) => order.slice(0, i).map(b => [a, b, own(a).filter(r => own(b).some(q => q.study === r.study)).length]));
+    // The forest plot: against the first treatment of R. Its order: by P-score, or that of the table
+    const est = (i, c) => ref ? [-ref.fits.REML.est[ref.pairs.a.findIndex((a, p) => a === 0 && ref.pairs.b[p] === i)], ...[c.normal, c.prediction].flatMap(l => l ? [l[0][i - 1], l[1][i - 1]] : [NaN, NaN])] : null;
+    const byName = new Map(sorted.map((_, i) => {
+      const c = networkComparison(args.res, args.res.treatments.indexOf(of(i)), args.reference);
+      return [of(i), i && ref ? est(i, ref.fits.REML[alpha === 0.1 ? "ci90" : "ci"]) : [c.est, c.ciLow, c.ciHigh, c.predLow, c.predHigh]];
+    }));
+    const score = t => ref.fits.REML.pscore[sorted.findIndex((_, i) => of(i) === t)] * (smallIsGood ? 1 : -1);
+    const inOrder = (smallIsGood === null ? order : ref ? [...order].sort((a, b) => score(b) - score(a)) : args.ranking.ranking.map(r => args.res.treatments[r.treatment])).filter(t => t !== of(0));
+    const profile = effectProfiles[measure], at = { id: "networkForestPlot", x: profile.isLog ? Math.log : same, possible: POSSIBLE[measure] ?? [-Infinity, Infinity], reference: true, rules: true, upright: [] };
+    const job = (what, id, draw, where) => { draw(); const svg = document.getElementById(id).cloneNode(true); return [`network ${what}, ${name}, ${theme}`, svg, where]; };
+    return [job("graph", "networkGraph", () => P.drawNetworkGraph(args, { theme }), { graph: { nodes, pairs: pairs.filter(p => p[2]) } }),
+      ...Array.from({ length: Math.ceil(inOrder.length / pageSize) }, (_, page) => job(`forest plot, page ${page + 1}`, "networkForestPlot", () => P.drawNetworkForest(args, profile, { theme, page, pageSize }), {
+        ...at, rows: inOrder.slice(page * pageSize, (page + 1) * pageSize).flatMap(t => {
+          const [e, lo, hi, predLow, predHigh] = byName.get(t), hasPI = Number.isFinite(predLow);
+          return [{ name: t, offset: hasPI ? -4 : 0, lines: [[lo, hi]], marks: [e] }, ...(hasPI ? [{ name: t, again: true, offset: 6, lines: [[predLow, predHigh]], ticks: true, marks: [] }] : [])];
+        }) }))];
+  });
+}
+
 const expected = new Map();                                                               // svg → its axes and the positions of its points
 export function drawSheet(names, themes) {
   const problems = [];
@@ -313,6 +371,13 @@ export function drawSheet(names, themes) {
     box.firstElementChild.dataset.title = title;
     expected.set(box.firstElementChild, where);
     sheet.append(box.firstElementChild);
+  }
+  for (const theme of themes) for (const [title, svg, where] of networkPlots(theme)) {
+    svg.removeAttribute("id");
+    svg.dataset.title = title;
+    expected.set(svg, where);
+    sheet.append(svg);
+    if (/\bNaN\b|undefined|Infinity/.test(svg.outerHTML)) problems.push(`${title}: NaN or undefined`);
   }
   return problems;
 }
@@ -431,7 +496,7 @@ function checkShapes(svg, where, { px, py, edges, sides, say, off }) {
 
   if (!where.rows) return;
   const [least, most] = where.possible, beyond = v => v < least || v > most || Math.abs(v) === Infinity, clamp = v => beyond(v) ? edges[v > most || v === Infinity ? 1 : 0] : px(v);
-  const names = [...svg.querySelectorAll("text")].map(t => ({ text: (t.querySelector("title")?.textContent ?? t.textContent).trim(), box: t.getBoundingClientRect() })).map(({ text, box }) => ({ text, y: (box.top + box.bottom) / 2 })).sort((a, b) => a.y - b.y);
+  const names = [...svg.querySelectorAll(svg.querySelector(".net-name") ? ".net-name" : "text")].map(t => ({ text: (t.querySelector("title")?.textContent ?? t.textContent).trim(), box: t.getBoundingClientRect() })).map(({ text, box }) => ({ text, y: (box.top + box.bottom) / 2 })).sort((a, b) => a.y - b.y);
   const circles = inPlot("circle").map(c => place(c, c.cx.baseVal.value, c.cy.baseVal.value)), symbols = inPlot("path[transform]").map(p => place(p, 0, 0));
   const boxes = inPlot("rect").filter(r => r.getAttribute("fill") !== "transparent").map(r => ({ r: r.getBoundingClientRect(), band: r.hasAttribute("opacity") }));
   const marks = [...circles, ...symbols, ...boxes.filter(b => b.r.width < 15 && b.r.height < 15).map(b => [(b.r.left + b.r.right) / 2, (b.r.top + b.r.bottom) / 2])].map(([u, v]) => ({ y: v, at: [u] }));
@@ -443,11 +508,14 @@ function checkShapes(svg, where, { px, py, edges, sides, say, off }) {
   const DAGGER = / †$/, cut = (text, name) => { const [t, n] = [text, name].map(s => s.replace(DAGGER, ""));
     return DAGGER.test(text) === DAGGER.test(name) && t.endsWith("…") && n.startsWith(t.slice(0, -1).trimEnd()); };
   const used = new Set();
+  let before = null;
   for (const row of where.rows) {
-    const name = row.name && names.find(n => !used.has(n) && (n.text === row.name || (row.below && n.text.startsWith(row.name)) || cut(n.text, row.name)));
+    const name = row.again ? before : row.name && names.find(n => !used.has(n) && (n.text === row.name || (row.below && n.text.startsWith(row.name)) || cut(n.text, row.name)));
     if (row.name && !name) { say(`${row.name}: no such row`); continue; }
+    if (row.name && !row.again && before && name.y < before.y) say(`${row.name}: not in its place in the order`);
     used.add(name);
-    const what = row.name ?? "pooled result", height = row.name ? name.y - (row.below ?? 0) : polygons[0]?.y ?? NaN, here = list => list.filter(e => Math.abs(e.y - height) < 5), at = list => here(list).map(e => e.at);
+    before = name || null;
+    const what = row.name ?? "pooled result", height = row.name ? name.y - (row.below ?? 0) + (row.offset ?? 0) : polygons[0]?.y ?? NaN, here = list => list.filter(e => Math.abs(e.y - height) < 5), at = list => here(list).map(e => e.at);
     const spans = (row.bands ?? row.lines ?? []), limits = spans.flat();
     if (row.lines) compare(`${what}, interval`, at(flat), row.lines.map(l => l.map(clamp)).filter(([a, b]) => Math.abs(b - a) > 0.3));
     if (row.bands) compare(`${what}, bands`, at(bands), row.bands.map(l => l.map(clamp)).filter(([a, b]) => Math.abs(b - a) > 0.3));
@@ -458,6 +526,53 @@ function checkShapes(svg, where, { px, py, edges, sides, say, off }) {
     const far = [...new Set([...limits, ...(row.diamond ?? []).slice(1)])].filter(beyond).map(v => { const side = v > most || v === Infinity ? 1 : -1; return [clamp(v), clamp(v) - 8 * side]; });
     compare(`${what}, arrows`, at(arrows), far);
     for (const [v, end] of [[least, 0], [most, 1]]) if (Number.isFinite(v) && far.some(([tip]) => tip === edges[end]) && off(edges[end], px(v))) say(`${what}: the axis does not end at the last possible value`);
+  }
+}
+
+// The network graph against its numbers: circles in their order, area and width in proportion, each line between its two circles, and nothing over a name or a number
+function checkGraph(svg, { nodes, pairs }, say) {
+  const box = el => el.getBoundingClientRect(), k = svg.getScreenCTM().a, place = (el, x, y) => { const m = el.getScreenCTM(); return [m.a * x + m.e, m.d * y + m.f]; };
+  const circles = [...svg.querySelectorAll(".net-node")].map(c => { const [x, y] = place(c, c.cx.baseVal.value, c.cy.baseVal.value); return { x, y, r: k * c.r.baseVal.value }; });
+  const lineOf = l => { const [x1, y1] = place(l, l.x1.baseVal.value, l.y1.baseVal.value), [x2, y2] = place(l, l.x2.baseVal.value, l.y2.baseVal.value); return { x1, y1, x2, y2, w: k * parseFloat(getComputedStyle(l).strokeWidth) }; };
+  const lines = [...svg.querySelectorAll(".net-line")].map(lineOf), leaders = [...svg.querySelectorAll(".net-leader")].map(lineOf), names = [...svg.querySelectorAll(".net-name")];
+  if (circles.length !== nodes.length || names.length !== nodes.length || lines.length !== pairs.length) return say(`${circles.length} circles, ${names.length} names, ${lines.length} lines; must be ${nodes.length}, ${nodes.length}, ${pairs.length}`);
+  // How far a point is from a line, and a box from a circle or a line
+  const toLine = (x, y, l) => { const [dx, dy] = [l.x2 - l.x1, l.y2 - l.y1], f = Math.max(0, Math.min(1, ((x - l.x1) * dx + (y - l.y1) * dy) / (dx * dx + dy * dy))); return Math.hypot(x - l.x1 - f * dx, y - l.y1 - f * dy) - l.w / 2; };
+  const toCircle = (b, c) => Math.hypot(c.x - Math.max(b.left, Math.min(b.right, c.x)), c.y - Math.max(b.top, Math.min(b.bottom, c.y))) - c.r;
+  const grid = b => Array.from({ length: Math.ceil((b.right - b.left) / 2) + 1 }, (_, i) => Array.from({ length: 6 }, (_, j) => [Math.min(b.right, b.left + 2 * i), b.top + j * (b.bottom - b.top) / 5])).flat();
+  const over = (b, l) => grid(b).some(([x, y]) => toLine(x, y, l) < 0);
+  const inner = t => { const at = corners(t), xs = at.map(p => p[0]), ys = at.map(p => p[1]); return { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) }; };
+
+  const cx = circles.reduce((s, c) => s + c.x, 0) / circles.length, cy = circles.reduce((s, c) => s + c.y, 0) / circles.length, step = 2 * Math.PI / nodes.length, R = cy - circles[0].y;
+  nodes.forEach(({ name, size }, i) => {
+    const text = names.find(t => t.textContent === name), c = circles[i];
+    if (!text) return say(`${name}: no such name`);
+    if (Math.hypot(c.x - cx - R * Math.sin(i * step), c.y - cy + R * Math.cos(i * step)) > 1) say(`${name}: not in its place on the circle`);
+    const b = inner(text), all = box(text), near = circles.map(o => toCircle(all, o)), leader = leaders.find(l => Math.abs(Math.hypot(l.x1 - c.x, l.y1 - c.y) - c.r) < 1 && l.x2 > all.left - 3 && l.x2 < all.right + 3 && l.y2 > all.top - 3 && l.y2 < all.bottom + 3);
+    if (!leader && !(near[i] < 12 * k && near.every((d, j) => j === i || d > near[i]))) say(`${name}: the name does not stand at its circle`);
+    if (circles.some(o => toCircle(b, o) < 0)) say(`${name}: a circle covers the name`);
+    if ([...lines, ...leaders.filter(l => l !== leader)].some(l => over(b, l))) say(`${name}: a line covers the name`);
+    const label = [...svg.querySelectorAll("circle[aria-label]")].map(e => e.getAttribute("aria-label")).filter(t => t.startsWith(`${name}: `) && t.includes(` ${nodes[i].k} stud`));
+    if (label.length !== 1) say(`${name}: ${label.length} points with this name and number of studies`);
+    const largest = nodes.reduce((a, n, j) => n.size > nodes[a].size ? j : a, 0), want = circles[largest].r * Math.sqrt(size / nodes[largest].size);
+    if (Math.abs(c.r - Math.max(want, 3 * k)) > 0.02) say(`${name}: a radius of ${c.r} px, not ${want}`);
+  });
+  const at = name => circles[nodes.findIndex(n => n.name === name)], widest = Math.max(...pairs.map(p => p[2])), widestDrawn = Math.max(...lines.map(l => l.w));
+  const wanted = pairs.map(([a, b, n]) => {
+    const [p, q] = [at(a), at(b)], ends = (l, u, v) => Math.hypot(l.x1 - u.x, l.y1 - u.y) + Math.hypot(l.x2 - v.x, l.y2 - v.y) < 1, line = lines.find(l => ends(l, p, q) || ends(l, q, p));
+    if (!line) say(`no line between ${a} and ${b}`);
+    else if (Math.abs(line.w - Math.max(widestDrawn * n / widest, 0.8 * k)) > 0.02) say(`${a} and ${b}: a line of ${line.w} px for ${n} of ${widest} studies, the widest has ${widestDrawn}`);
+    if (![...svg.querySelectorAll("line[aria-label]")].some(e => [`${a} vs ${b}: ${n} stud`, `${b} vs ${a}: ${n} stud`].some(t => e.getAttribute("aria-label").startsWith(t)))) say(`${a} and ${b}: no point with ${n} studies`);
+    return { line, n };
+  });
+  if (circles.some((c, i) => circles.slice(0, i).some(o => Math.hypot(o.x - c.x, o.y - c.y) < o.r + c.r))) say("two circles touch");
+  const counts = [...svg.querySelectorAll(".net-count")];
+  if (counts.length && counts.length !== lines.length) say(`${counts.length} numbers on ${lines.length} lines`);
+  if (!counts.length && nodes.length < 5) say("no numbers on the lines");
+  for (const t of counts) {
+    const b = inner(t), [x, y] = [(b.left + b.right) / 2, (b.top + b.bottom) / 2], own = wanted.filter(({ line }) => line && toLine(x, y, line) < 1.5 - line.w / 2);
+    if (own.length !== 1 || String(own[0].n) !== t.textContent) { say(`the number ${t.textContent} is on ${own.length} lines${own.length ? ` with ${own.map(o => o.n)} studies` : ""}`); continue; }
+    if (lines.some(l => l !== own[0].line && over(b, l)) || circles.some(c => toCircle(b, c) < 0)) say(`something covers the number ${t.textContent}`);
   }
 }
 
@@ -486,6 +601,8 @@ export function auditSheet() {
       if (cx < x.line.left - 2 || cx > x.line.right + 2) say(`a ${c.tagName} beside the x axis`);
       if (y && (cy < y.line.top - 2 || cy > y.line.bottom + 2)) say(`a ${c.tagName} above or below the y axis`);
     }
+
+    if (expected.get(svg)?.graph) { checkGraph(svg, expected.get(svg).graph, say); continue; }
 
     // Ticks and points against the numbers. Between the first and the last tick an axis is even on the analysis scale
     const where = expected.get(svg);

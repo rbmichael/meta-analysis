@@ -182,6 +182,8 @@ All plots export as SVG, PNG, or TIFF. Log-scale effect types label the axis in 
 | P-uniform | Publication-bias-corrected effect size estimate. |
 | RoB traffic light | Per-study, per-domain risk-of-bias ratings as a colour-coded grid. Paginated. |
 | RoB summary | Stacked bar chart showing domain-level rating distributions. |
+| Network graph | Treatments on a circle in the order of the table: the area of a circle is its number of participants (or of studies, if there is no n), the width of a line the number of studies that compare the two. Network mode. |
+| Network forest plot | Network estimate of each treatment against the reference, with CI and prediction interval, sorted by P-score if a direction is chosen. Log axis for ratios. Paginated. Network mode. |
 | GOSH plot | Fixed-effect μ̂ and I² for every non-empty subset of studies. All subsets for k ≤ 15, a random sample for k = 16 to 30. |
 | Profile likelihood (τ²) | Profile log-likelihood curve for τ² with a CI from likelihood-ratio inversion (LRT). x-axis toggles between τ² and τ. ML/REML only. |
 | Bayesian posterior (μ) | Marginal posterior density of the overall effect μ with the credible interval shaded. |

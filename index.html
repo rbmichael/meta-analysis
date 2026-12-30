@@ -736,7 +736,37 @@
         <!-- ── Network mode ── -->
         <div id="networkSection" data-results-of="network" style="display:none">
           <div id="networkSummary"></div>
+          <div class="plot-block">
+            <h4 class="plot-label">Network graph<button class="help-btn" data-help="net.graph" title="Help">?</button></h4>
+            <div class="plot-export">
+              <button class="export-btn" data-target="networkGraph" data-format="svg">SVG</button>
+              <button class="export-btn" data-target="networkGraph" data-format="png">PNG</button>
+              <button class="export-btn" data-target="networkGraph" data-format="tiff">TIFF</button>
+            </div>
+            <div class="plot-scroll"><svg id="networkGraph" role="img" aria-label="Network graph" width="500" height="400"></svg></div>
+            <p class="plot-note" id="networkGraphNote"></p>
+          </div>
           <div id="networkEstimates"></div>
+          <div class="plot-block">
+            <h4 class="plot-label">Forest plot<button class="help-btn" data-help="net.forest" title="Help">?</button></h4>
+            <div class="plot-export">
+              <button class="export-btn" data-target="networkForestPlot" data-format="svg">SVG</button>
+              <button class="export-btn" data-target="networkForestPlot" data-format="png">PNG</button>
+              <button class="export-btn" data-target="networkForestPlot" data-format="tiff">TIFF</button>
+              <label class="forest-pagesize-label">
+                Treatments per page
+                <select id="netForestPageSize" aria-label="Treatments per page, network forest plot">
+                  <option value="20">20</option>
+                  <option value="30" selected>30</option>
+                  <option value="50">50</option>
+                  <option value="all">All</option>
+                </select>
+              </label>
+            </div>
+            <div class="plot-scroll"><svg id="networkForestPlot" role="img" aria-label="Network forest plot" width="900" height="300"></svg></div>
+            <div id="netForestNav" class="forest-nav"></div>
+            <p class="plot-note" id="networkForestNote"></p>
+          </div>
         </div>
         <details class="results-section" id="netLeagueSection" data-results-of="network" style="display:none">
           <summary class="results-section-header"><h3>League table</h3></summary>
@@ -1520,6 +1550,8 @@
             <tr><td>RoB traffic light</td><td>Per-study, per-domain ratings as a colour-coded grid. Paginated.</td></tr>
             <tr><td>RoB summary</td><td>Stacked bar chart of domain-level rating distributions.</td></tr>
             <tr><td>Bubble plots</td><td>Meta-regression fit per numeric moderator, bubbles sized by weight (with a GLMM, by precision, 1/v<sub>i</sub>).</td></tr>
+            <tr><td>Network graph</td><td>Treatments on a circle in the order of the table: the area of a circle is its number of participants (or of studies, if there is no <em>n</em>), the width of a line the number of studies that compare the two. Network mode.</td></tr>
+            <tr><td>Network forest plot</td><td>Network estimate of each treatment against the reference, with CI and prediction interval, sorted by P-score if a direction is chosen. Log axis for ratios. Paginated. Network mode.</td></tr>
             <tr><td>GOSH plot</td><td>Graphical display of study heterogeneity: I² and μ̂ for every non-empty subset of studies. Reveals influential studies and heterogeneity patterns invisible to leave-one-out. All subsets for k ≤ 15, a random sample for k = 16 to 30.</td></tr>
             <tr><td>Profile likelihood (τ²)</td><td>Profile log-likelihood curve for τ² with a CI from likelihood-ratio inversion (LRT). Available for ML and REML only. x-axis toggles between τ² and τ.</td></tr>
             <tr><td>Bayesian posterior (μ)</td><td>Marginal posterior density of the overall effect μ with the credible interval shaded.</td></tr>

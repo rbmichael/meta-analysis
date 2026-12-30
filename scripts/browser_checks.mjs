@@ -536,7 +536,7 @@ async function checkPlotSheet(t) {
         const failed = sheet.drawSheet(Object.keys(sheet.DATA), [theme]);
         return { plots: document.querySelectorAll("#plotSheet svg").length, problems: [...failed, ...sheet.auditSheet()] };
       }, theme);
-      if (plots < 250) await t.fail("plots", `${theme}: only ${plots} plots were drawn`, page);
+      if (plots < 278) await t.fail("plots", `${theme}: only ${plots} plots were drawn`, page);
       for (const problem of problems.slice(0, 10)) await t.fail("plots", problem, page);
       if (problems.length > 10) await t.fail("plots", `${theme}: and ${problems.length - 10} more`);
     } catch (e) { await t.fail("plots", `${theme}: ${e.message}`, page); }

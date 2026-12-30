@@ -110,6 +110,10 @@
 //   drawRadialPlot(studies, m, profile, options)
 //     options: { containerId }  default "#radialPlot"
 //
+//   drawNetworkGraph(args, options), drawNetworkForest(args, profile, options)
+//     Network mode; args: appState.reportArgs of its run. The graph: treatments on a circle, area by participants, lines by studies.
+//     The forest plot: every treatment against the reference, with options: { page, pageSize }. Returns { totalPages }.
+//
 // All plots use CSS custom properties (var(--fg), var(--accent), etc.) so
 // they respond automatically to light/dark theme switches.
 //
@@ -127,11 +131,11 @@
 import { chiSquareCDF, normalQuantile, modValue } from "../core/utils.js";
 import { Z_95 } from "../core/constants.js";
 import { PLOT_THEMES, ROB_COLORS, ROB_BORDERS, BW_DASHES } from "./plotThemes.js";
-import { rcsBasis, studyWeights, validStudies } from "../stats/analysis.js";
-import { fmt, fmtEst, fmtInterval, fmtLevel, fmtP_APA, fmtPct, fmtWeight } from "../core/format.js";
-import { GLMM_MARKER_NOTE, ESTIMATE_MARK, forestEstimateNote, estimatedPointName, hasEstimates, sdScaleNote, ciMethodName, seName } from "../io/sections.js";
+import { networkComparison, rcsBasis, studyWeights, validStudies } from "../stats/analysis.js";
+import { fmt, fmtCount, fmtEst, fmtInterval, fmtLevel, fmtP_APA, fmtPct, fmtWeight } from "../core/format.js";
+import { GLMM_MARKER_NOTE, ESTIMATE_MARK, forestEstimateNote, estimatedPointName, hasEstimates, sdScaleNote, ciMethodName, seName, NETWORK_MEASURES, networkEstimatesData, networkOrder, networkSizes, networkTotal } from "../io/sections.js";
 import { escapeHTML } from "../core/utils-html.js";
-import { textWidth, fitText, nameColumn, effectDomain, cutDomain, effectTicks, tickLabel, placeLabels } from "./plotHelpers.js";
+import { textWidth, fitText, wrapText, nameColumn, effectDomain, cutDomain, effectTicks, tickLabel, placeLabels } from "./plotHelpers.js";
 
 // ── Plot style constants ──────────────────────────────────────────────────────
 // Centralised defaults for font sizes, margins, tooltip offsets, and label
@@ -4657,4 +4661,205 @@ export function drawRadialPlot(studies, m, profile, options = {}) {
     .attr("text-anchor", "middle").attr("fill", T.fg)
     .style("font-size", FONT_SIZE.title).style("font-weight", "600")
     .text(`Radial (Galbraith) plot \u2014 k\u202F=\u202F${k}${outNote}`);
+}
+
+// ================= NETWORK META-ANALYSIS =================
+// drawNetworkGraph(args, options) — #networkGraph
+//
+// The treatments on a circle, clockwise from the top in the order of the table, so that the same data always give the same drawing. Their area shows the
+// participants, the width of a line the studies that compare the two: networkSizes() in sections.js. The names stand outside the circle, whole, in several lines
+// if they are long; one that would cover something moves up or down, and the drawing grows with them. The number of studies stands on every line if there is a place on
+// each of them where it can only belong to that line; otherwise on none, and the tooltips have them.
+const hitsBox = (a, b, gap = 0) => a.x0 < b.x1 + gap && b.x0 < a.x1 + gap && a.y0 < b.y1 + gap && b.y0 < a.y1 + gap;
+const hitsDisc = (b, { x, y, r }, gap = 0) => Math.hypot(x - Math.max(b.x0, Math.min(b.x1, x)), y - Math.max(b.y0, Math.min(b.y1, y))) < r + gap;
+// Does a line of this width touch the box? Clipped at the sides of the box, made larger by half the width
+function hitsLine(b, p, q, gap) {
+  let from = 0, to = 1;
+  for (const [a, d, lo, hi] of [[p.x, q.x - p.x, b.x0 - gap, b.x1 + gap], [p.y, q.y - p.y, b.y0 - gap, b.y1 + gap]]) {
+    if (Math.abs(d) < 1e-9) { if (a <= lo || a >= hi) return false; continue; }
+    const [s, e] = [(lo - a) / d, (hi - a) / d].sort((x, y) => x - y);
+    from = Math.max(from, s); to = Math.min(to, e);
+  }
+  return from < to;
+}
+// The lines of wrapText() in a text element, with the middle of all of them at the height y. A space at the end of a line counts as part of it: shifted by that
+const writeLines = (text, lines, x, y, lineH, px, family) => lines.forEach((line, i) => text.append("tspan")
+  .attr("x", x + (textWidth(line, px, { family }) - textWidth(line.trimEnd(), px, { family })) * { start: 0, middle: 0.5, end: 1 }[text.attr("text-anchor")])
+  .attr("y", y + (i - lines.length / 2 + 0.8) * lineH).text(line));
+const boxAt = (x, y, w, h) => ({ x0: x - w / 2, x1: x + w / 2, y0: y - h / 2, y1: y + h / 2 });
+const countOf = (n, one, many) => `${networkTotal(n)} ${n === 1 ? one : many}`;
+
+export function drawNetworkGraph(args, options = {}) {
+  const T = PLOT_THEMES[options.theme] ?? PLOT_THEMES["default"], { res, measure } = args, t = res.treatments.length, family = T.fontFamily;
+  const svg = initSvg("#networkGraph", "Network graph", T);
+  const NAME_PX = parseFloat(FONT_SIZE.axisLabel), LINE_H = NAME_PX + 2, NAME_W = 170, NUMBERS_UP_TO = 10, byStudies = measure === "IRR";
+
+  // ----------- LAYOUT ----------- the middle of the circle is (0, 0) until the size of the drawing is known
+  const step = 2 * Math.PI / t, { R, nodes, lines } = networkSizes(args);
+  nodes.forEach((n, i) => Object.assign(n, { x: R * Math.sin(i * step), y: -R * Math.cos(i * step), sin: Math.sin(i * step), cos: Math.cos(i * step) }));
+
+  // Names, from the sides of the circle to its top and its bottom: near those the names stand closest together, and there is room above and below
+  const names = nodes.map(n => {
+    const text = wrapText(n.name, NAME_W, NAME_PX, { family }), w = Math.max(...text.map(l => textWidth(l.trimEnd(), NAME_PX, { family }))), h = text.length * LINE_H, out = R + n.r + 5;
+    const anchor = Math.abs(n.sin) < 0.01 ? "middle" : n.sin > 0 ? "start" : "end", x = out * n.sin, y = -(out + h / 2) * n.cos;
+    const x0 = anchor === "start" ? x : anchor === "end" ? x - w : x - w / 2;
+    return { n, text, anchor, x, y, h, x0, x1: x0 + w, moved: 0 };
+  });
+  const placed = [], boxOf = l => ({ x0: l.x0, x1: l.x1, y0: l.y + l.moved - l.h / 2, y1: l.y + l.moved + l.h / 2 });
+  for (const l of [...names].sort((a, b) => Math.abs(Math.round(a.n.cos * 1e6)) - Math.abs(Math.round(b.n.cos * 1e6)))) {
+    const free = b => !placed.some(p => hitsBox(b, p, 1)) && !nodes.some(n => hitsDisc(b, n, 2)) && !lines.some(e => hitsLine(b, nodes[e.a], nodes[e.b], e.width / 2 + 1));
+    while (!free(boxOf(l))) l.moved += l.n.cos > -1e-9 ? -1 : 1;
+    placed.push(boxOf(l));
+  }
+
+  // Numbers of studies on the lines: as near to the middle as possible, not where lines cross
+  const numbers = [];
+  if (t <= NUMBERS_UP_TO) for (const e of lines) {
+    const [p, q] = [nodes[e.a], nodes[e.b]], w = textWidth(fmtCount(e.k), 10, { family }) + 5;
+    const spot = [0.5, 0.45, 0.55, 0.4, 0.6, 0.35, 0.65, 0.3, 0.7, 0.25, 0.75, 0.2, 0.8].map(f => boxAt(p.x + f * (q.x - p.x), p.y + f * (q.y - p.y), w, 12))
+      .find(b => !numbers.some(o => hitsBox(b, o.box, 2)) && !nodes.some(n => hitsDisc(b, n, 2)) && !lines.some(o => o !== e && hitsLine(b, nodes[o.a], nodes[o.b], o.width / 2 + 1)));
+    if (spot) numbers.push({ e, box: spot });
+  }
+  const numbered = numbers.length === lines.length;
+
+  // Two rows below: what area and width mean, with the smallest and the largest that is drawn
+  const ends = (list, key) => { const s = [...list].sort((a, b) => a[key] - b[key]); return s[0][key] === s.at(-1)[key] ? [s[0]] : [s[0], s.at(-1)]; };
+  const legend = [
+    { title: `Area = ${byStudies ? "studies" : "participants"}:`, keys: ends(nodes, "size").map(n => ({ w: 2 * n.r, h: 2 * n.r, r: n.r, text: networkTotal(n.size) })) },
+    { title: "Width = studies:", keys: ends(lines, "k").map(l => ({ w: 26, h: l.width, width: l.width, text: fmtCount(l.k) })) },
+  ].map(row => ({ ...row, w: textWidth(row.title, 10, { family }) + row.keys.reduce((s, k) => s + 12 + k.w + 5 + textWidth(k.text, 10, { family }), 0), h: Math.max(16, ...row.keys.map(k => k.h + 6)) }));
+  const title = `Network graph — ${countOf(res.k, "study", "studies")}, ${fmtCount(t)} treatments`;
+
+  const half = Math.max(textWidth(title, 12, { bold: true, family }), ...legend.map(r => r.w)) / 2, pad = 12;
+  const left = Math.min(-half, ...placed.map(b => b.x0), ...nodes.map(n => n.x - n.r)), right = Math.max(half, ...placed.map(b => b.x1), ...nodes.map(n => n.x + n.r));
+  const top = Math.min(...placed.map(b => b.y0), ...nodes.map(n => n.y - n.r)), bottom = Math.max(...placed.map(b => b.y1), ...nodes.map(n => n.y + n.r));
+  const cx = Math.ceil(pad - left), cy = Math.ceil(32 - top), W = Math.ceil(cx + right + pad), legendY = Math.ceil(cy + bottom + 14), H = Math.ceil(legendY + legend[0].h + legend[1].h + 8);
+
+  // ----------- DRAWING -----------
+  setSvgSize(svg, W, H);
+  svg.style("font-family", family);
+  if (T.bg && T.bg !== "transparent") svg.insert("rect", ":first-child").attr("width", W).attr("height", H).attr("fill", T.bg);
+  svg.append("desc").text(`${countOf(res.k, "study", "studies")}, ${t} treatments, ${countOf(lines.length, "comparison", "comparisons")} with direct evidence`);
+  svg.append("text").attr("x", cx).attr("y", 18).attr("text-anchor", "middle").attr("fill", T.fg).style("font-size", FONT_SIZE.title).style("font-weight", "600").text(title);
+
+  const g = svg.append("g").attr("transform", `translate(${cx},${cy})`);
+  const along = (sel, p, q) => sel.attr("x1", p.x).attr("y1", p.y).attr("x2", q.x).attr("y2", q.y);
+  for (const e of lines) along(g.append("line").attr("class", "net-line"), nodes[e.a], nodes[e.b]).attr("stroke", T.fgMuted).attr("stroke-width", e.width);
+  for (const n of nodes) g.append("circle").attr("class", "net-node").attr("cx", n.x).attr("cy", n.y).attr("r", n.r).attr("fill", T.accent);
+  if (numbered) for (const { e, box } of numbers) {
+    g.append("rect").attr("x", box.x0).attr("y", box.y0).attr("width", box.x1 - box.x0).attr("height", box.y1 - box.y0).attr("rx", 2).attr("fill", T.halo);
+    g.append("text").attr("class", "net-count").attr("x", (box.x0 + box.x1) / 2).attr("y", (box.y0 + box.y1) / 2 + 3.5).attr("text-anchor", "middle").attr("fill", T.fg).style("font-size", FONT_SIZE.tickLabel).text(fmtCount(e.k));
+  }
+  for (const l of names) {
+    const { n } = l, b = boxOf(l), text = g.append("text").attr("class", "net-name").attr("text-anchor", l.anchor).attr("fill", T.fg).style("font-size", FONT_SIZE.axisLabel);
+    writeLines(text, l.text, l.x, l.y + l.moved, LINE_H, NAME_PX, family);
+    // From a name that had to move away, or that stands about as near to another circle, a thin line to its own
+    const end = { x: Math.max(b.x0, Math.min(b.x1, n.x)), y: Math.max(b.y0, Math.min(b.y1, n.y)) }, far = Math.hypot(end.x - n.x, end.y - n.y), gap = far - n.r;
+    if (gap > 10 || nodes.some(o => o !== n && hitsDisc(b, o, gap + 6))) along(g.append("line").attr("class", "net-leader"), { x: n.x + (end.x - n.x) * n.r / far, y: n.y + (end.y - n.y) * n.r / far }, end).attr("stroke", T.border);
+  }
+
+  legend.forEach((row, i) => {
+    let x = cx - row.w / 2;
+    const y = legendY + (i ? legend[0].h : 0) + row.h / 2;
+    const write = text => { svg.append("text").attr("class", "legend-text").attr("x", x).attr("y", y + 3.5).attr("fill", T.fgMuted).style("font-size", FONT_SIZE.legendLabel).text(text); x += textWidth(text, 10, { family }); };
+    write(row.title);
+    for (const key of row.keys) {
+      x += 12;
+      if (key.r) svg.append("circle").attr("class", "legend-key").attr("cx", x + key.r).attr("cy", y).attr("r", key.r).attr("fill", T.accent);
+      else svg.append("line").attr("class", "legend-key").attr("x1", x).attr("x2", x + key.w).attr("y1", y).attr("y2", y).attr("stroke", T.fgMuted).attr("stroke-width", key.width);
+      x += key.w + 5;
+      write(key.text);
+    }
+  });
+
+  // The points: circles first, then the lines from the edge of one circle to that of the other, at least 12 px wide for a mouse or a finger
+  const studies = k => countOf(k, "study", "studies");
+  for (const n of nodes) attachTooltip(g.append("circle").datum(n).attr("cx", n.x).attr("cy", n.y).attr("r", Math.max(n.r, 8)).attr("fill", "transparent"),
+    d => `<b>${escapeHTML(d.name)}</b>: ${studies(d.k)}${byStudies ? "" : `, ${countOf(d.size, "participant", "participants")}`}`);
+  for (const e of lines) {
+    const [p, q] = [nodes[e.a], nodes[e.b]], d = Math.hypot(q.x - p.x, q.y - p.y), at = far => ({ x: p.x + (q.x - p.x) * far / d, y: p.y + (q.y - p.y) * far / d });
+    attachTooltip(along(g.append("line").datum(e), at(Math.max(p.r, 8)), at(d - Math.max(q.r, 8))).attr("stroke", "transparent").attr("stroke-width", Math.max(e.width, 12)),
+      l => `<b>${escapeHTML(nodes[l.a].name)} vs ${escapeHTML(nodes[l.b].name)}</b>: ${studies(l.k)}${l.multi ? ` (${fmtCount(l.multi)} with more than two arms)` : ""}`);
+  }
+}
+
+// drawNetworkForest(args, profile, options) — #networkForestPlot
+//
+// One row for each treatment against the reference, in the order of the tables: the network estimate with its CI, below it the prediction interval if there is one.
+// Long names go on in a second line: cut off, two of them could look the same. All estimates have the same marker, because they are results of one model: there are no weights. The numbers are those of the table of estimates. The axis is the same on all pages.
+export function drawNetworkForest(args, profile, options = {}) {
+  const T = PLOT_THEMES[options.theme] ?? PLOT_THEMES["default"], { res, reference, ranking } = args, M = NETWORK_MEASURES[args.measure], family = T.fontFamily, ref = res.treatments[reference];
+  const svg = initSvg("#networkForestPlot", "Network forest plot", T);
+  const table = networkEstimatesData(args), level = fmtLevel(args.alpha), hasPI = res.df > 0;
+  const rows = networkOrder(args).filter(a => a !== reference).map((a, i) => {
+    const [, k, est, ci, , pi] = table.rows[i];
+    return { name: res.treatments[a], lines: wrapText(res.treatments[a], 264, parseFloat(FONT_SIZE.axisLabel), { family }), ...networkComparison(res, a, reference), k, text: `${est} ${ci}`, ci: `${est}, ${level} CI ${ci}`, pi };
+  });
+  const { page, totalPages, items } = paginate(rows, options);
+
+  // ----------- LAYOUT ----------- columns as wide as all rows need, so that the pages are equally wide
+  const px = parseFloat(FONT_SIZE.axisLabel), small = parseFloat(FONT_SIZE.tickLabel), LINE_H = 12, ROW_H = Math.max(hasPI ? 28 : 22, 4 + LINE_H * Math.max(...rows.map(r => r.lines.length))), PLOT_W = 400, GAP = 14;
+  const heads = { name: "Treatment", k: "Direct studies", text: `${M.effect} [${level} CI]`, pi: `${level} prediction interval` };
+  const column = key => Math.ceil(Math.max(textWidth(heads[key], px, { family }), ...rows.map(r => textWidth(r[key], small, { family })))) + GAP;
+  const nameW = nameColumn([heads.name, ...rows.flatMap(r => r.lines)], px, T, { min: 70, gap: 16 }), kW = column("k"), x0 = nameW + kW, x1 = x0 + PLOT_W, textX = x1 + 8, piX = textX + column("text");
+  const W = Math.max(hasPI ? piX + column("pi") : piX, 0) - 4, rule = 62, H = rule + items.length * ROW_H + 58, middle = (x0 + x1) / 2;
+  setSvgSize(svg, W, H);
+  svg.style("font-family", family);
+  if (T.bg && T.bg !== "transparent") svg.insert("rect", ":first-child").attr("width", W).attr("height", H).attr("fill", T.bg);
+  svg.append("desc").text(`${countOf(rows.length, "treatment", "treatments")} against ${ref}`);
+
+  const write = (x, y, text, size, anchor = "start", fill = T.fgMuted) => svg.append("text").attr("x", x).attr("y", y).attr("text-anchor", anchor).attr("fill", fill).style("font-size", size).text(text);
+  // Within the drawing, also if the name of the reference is long
+  const centred = (y, before, name, after, size, bold) => {
+    const pxOf = parseFloat(size), room = W - 16 - textWidth(before + after, pxOf, { bold, family }), text = before + fitText(name, room, pxOf, { bold, family }) + after, w = textWidth(text, pxOf, { bold, family }) / 2 + 8;
+    return write(Math.max(w, Math.min(W - w, middle)), y, text, size, "middle", bold ? T.fg : T.fgMuted).style("font-weight", bold ? "600" : null);
+  };
+  centred(18, "Network estimates vs ", ref, `${ranking ? " — sorted by P-score" : ""}${totalPages > 1 ? ` (page ${page + 1} of ${totalPages})` : ""}`, FONT_SIZE.title, true);
+  drawLegendRows(svg, [[{ text: `Estimate and ${level} CI`, line: { stroke: T.accent, width: 2 }, symbol: { index: 0, fill: T.accent, opacity: 1 } },
+    ...(hasPI ? [{ text: "Prediction interval", line: { stroke: T.pi, width: T.piStrokeWidth, dash: T.piDash } }] : [])]], Math.min(middle, W - 160), T, 36);
+  const headY = rule - 7;
+  write(nameW - 8, headY, heads.name, FONT_SIZE.axisLabel, "end");
+  write(nameW + kW / 2, headY, heads.k, FONT_SIZE.axisLabel, "middle");
+  write(textX, headY, heads.text, FONT_SIZE.axisLabel);
+  if (hasPI) write(piX, headY, heads.pi, FONT_SIZE.axisLabel);
+  svg.append("line").attr("x1", 0).attr("x2", W).attr("y1", rule).attr("y2", rule).attr("stroke", T.border).attr("stroke-width", T.headerRuleWidth);
+  const end = rule + items.length * ROW_H;
+  for (const x of [x0, x1]) svg.append("line").attr("x1", x).attr("x2", x).attr("y1", rule).attr("y2", end + 6).attr("stroke", T.border);
+
+  // ----------- SCALE -----------
+  // "No difference" is on the axis unless all results are far from it. The two sides are not equally long: one imprecise treatment would take half of the plot from the others
+  const [lo, hi] = d3.extent(rows.flatMap(r => [r.est, r.ciLow, r.ciHigh, r.predLow, r.predHigh])), near = Math.max(lo, -hi) <= hi - lo;
+  const x = d3.scaleLinear().domain(cutDomain(effectDomain([lo, hi, ...(near ? [0] : [])], { pad: 0.05, reference: false }), profile, rows.map(r => r.est))).range([x0, x1]);
+  if (showsReference(x, profile)) svg.append("line").attr("x1", x(0)).attr("x2", x(0)).attr("y1", rule).attr("y2", end + 6).attr("stroke", T.border).attr("stroke-dasharray", T.nullLineDash);
+
+  // ----------- ROWS -----------
+  items.forEach((r, i) => {
+    const mid = rule + (i + 0.5) * ROW_H, y = hasPI ? mid - 4 : mid, piY = mid + 6;
+    const interval = (limits, yy, colour, width) => {
+      const line = svg.append("line").attr("x1", atLimit(x, limits[0])).attr("x2", atLimit(x, limits[1])).attr("y1", yy).attr("y2", yy).attr("stroke", colour).attr("stroke-width", width);
+      drawOpenEnds(svg, x, limits, yy, colour);
+      return line;
+    };
+    if (hasPI) {
+      const ends = endsOf(profile, r.est, r.predLow, r.predHigh);
+      interval(ends, piY, T.pi, T.piStrokeWidth).attr("stroke-dasharray", T.piDash);
+      ends.filter(v => !isBeyond(x, v)).forEach(v => svg.append("line").attr("x1", x(v)).attr("x2", x(v)).attr("y1", piY - 4).attr("y2", piY + 4).attr("stroke", T.pi).attr("stroke-width", T.piStrokeWidth));
+    }
+    interval(endsOf(profile, r.est, r.ciLow, r.ciHigh), y, T.accent, 2);
+    svg.append("circle").attr("cx", x(r.est)).attr("cy", y).attr("r", 4).attr("fill", T.accent);
+
+    writeLines(svg.append("text").attr("class", "net-name").attr("text-anchor", "end").attr("fill", T.fg).style("font-size", FONT_SIZE.axisLabel), r.lines, nameW - 8, mid, LINE_H, px, family);
+    write(nameW + kW / 2, mid + 4, r.k, FONT_SIZE.tickLabel, "middle", T.fgSubtle);
+    write(textX, mid + 4, r.text, FONT_SIZE.tickLabel, "start", T.fgSubtle);
+    if (hasPI) write(piX, mid + 4, r.pi, FONT_SIZE.tickLabel, "start", T.fgSubtle);
+    attachTooltip(svg.append("rect").datum(r).attr("x", x0).attr("y", mid - ROW_H / 2).attr("width", PLOT_W).attr("height", ROW_H).attr("fill", "transparent"),
+      d => `<b>${escapeHTML(d.name)} vs ${escapeHTML(ref)}</b><br>${M.effect} ${d.ci}${hasPI ? `<br>${level} prediction interval ${d.pi}` : ""}<br>Direct studies: ${d.k}`);
+  });
+
+  // ----------- AXIS -----------
+  const axisG = svg.append("g").attr("transform", `translate(0,${end + 6})`).call(effectAxis(d3.axisBottom, x, profile, { count: 7 }));
+  styleAxis(axisG, T.border, T.fgMuted, T.axisFontSize, family, T.axisLineWidth);
+  const about = `${M.ratio ? " (log scale)" : ""}${svg.select(".open-end.cut").empty() ? "" : "; arrow = limit beyond the possible values"}`;
+  centred(end + 44, `${M.effect}, treatment vs `, ref, about, FONT_SIZE.axisLabel, false).attr("class", "axis-title");
+  return { totalPages };
 }

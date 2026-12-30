@@ -1704,6 +1704,21 @@ export const HELP = {
            "studies differ from one another.",
   },
 
+  "net.graph": {
+    title: "Network graph",
+    body:  "Which treatments have been compared, and by how much evidence. Each circle is a treatment, and its area shows how many participants received it " +
+           "(for rate ratios: how many studies have it). A line joins two treatments that at least one study compares, and its width shows how many studies do.\n\n" +
+           "Two treatments without a line are only compared indirectly, through the others. The circles stand in the order of the table, clockwise from the top. " +
+           "Point at a circle or a line for its numbers.",
+  },
+
+  "net.forest": {
+    title: "Network forest plot",
+    body:  "The network estimates of each treatment against the reference treatment, the same numbers as in the table above it. The circle and the solid line are the " +
+           "estimate and its confidence interval; the dashed line is the prediction interval, where the effect in a new study is expected to lie.\n\n" +
+           "Each row compares one treatment with the reference. Two treatments whose intervals overlap can still differ from each other: that comparison is in the league table.",
+  },
+
   "net.league": {
     title: "League table",
     body:  "Every treatment compared with every other. Below the diagonal are the network estimates, from all the evidence: the column treatment " +

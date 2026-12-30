@@ -208,7 +208,8 @@ console.log("--- About and README ---");
     chk(`${where}: the CI widths`, options("ciLevel").every(v => text.match(/CI width ([^–—]*?%[^–—]*?%[^–—]*?%)/)?.[1].includes(`${v}%`)), options("ciLevel").join());
     const PLOTS = { drawForest: "Forest plot", drawFunnel: "Funnel plot", drawInfluencePlot: "Influence plot", drawBlupPlot: "BLUPs", drawBaujatPlot: "Baujat plot", drawQQPlot: "Normal Q-Q plot", drawRadialPlot: "Radial (Galbraith) plot", drawLabbe: "L'Abbé plot",
       drawCumulativeForest: "Cumulative forest plot", drawCumulativeFunnel: "Cumulative funnel plot", drawOrchardPlot: "Orchard plot", drawCaterpillarPlot: "Caterpillar plot", drawPCurve: "P-curve", drawPUniform: "P-uniform", drawRoBTrafficLight: "RoB traffic light",
-      drawRoBSummary: "RoB summary", drawGoshPlot: "GOSH plot", drawProfileLikTau2: "Profile likelihood (τ²)", drawBayesMuPosterior: "Bayesian posterior (μ)", drawBayesTauPosterior: "Bayesian posterior (τ)", drawBubble: "Bubble plots", drawPartialResidualBubble: "Bubble plots" };
+      drawRoBSummary: "RoB summary", drawGoshPlot: "GOSH plot", drawProfileLikTau2: "Profile likelihood (τ²)", drawBayesMuPosterior: "Bayesian posterior (μ)", drawBayesTauPosterior: "Bayesian posterior (τ)", drawBubble: "Bubble plots", drawPartialResidualBubble: "Bubble plots",
+      drawNetworkGraph: "Network graph", drawNetworkForest: "Network forest plot" };
     const drawn = [...read("../../plots/plots.js").matchAll(/^export function (draw\w+)/gm)].map(m => m[1]);
     const plots = table.slice(table.findIndex(r => r[0] === "Plot") + 1).map(r => r[0]);
     none(`${where}: plots of the app that are not in the table`, drawn.filter(f => !plots.includes(PLOTS[f])));

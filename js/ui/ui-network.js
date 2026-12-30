@@ -6,21 +6,26 @@
 // with its row (row._kept, also saved in sessions) and comes back with a measure that has the column.
 //
 // Public API:
-//   networkState              last: the last run, as it was put in appState.reportArgs (its fields: runNetworkAnalysis()), or null
+//   networkState              last: the last run, as it was put in appState.reportArgs (its fields: runNetworkAnalysis()), or null;
+//                             page, pageSize: of the forest plot
 //   initNetwork(deps)         call once from init(); wires the event listeners
 //   gatherNetworkState()      the data and settings for a session
 //   fillNetworkTable(measure, rows), clearNetwork(), addNetworkRow(), populateNetworkExample(), setNetworkReference(name)
 //   updateNetworkWarnings()   writes the messages below the table again
 //   runNetworkAnalysis()      true if there are results
+//   redrawNetworkPlots()      in the plot style of now
 //   clearNetworkResults()     empties the results of this mode
 //   networkCSV(), commitImportNetwork(parsed, network)
 // =============================================================================
 
 import { NETWORK_INPUTS, networkArms, networkInconsistency, networkMeta, networkRanking } from "../stats/analysis.js";
+import { effectProfiles } from "../core/profiles.js";
 import { escapeHTML } from "../core/utils-html.js";
-import { cellRich, NETWORK_LABELS, networkTables } from "../io/sections.js";
+import { cellRich, NETWORK_LABELS, networkForestNote, networkGraphNote, networkTables } from "../io/sections.js";
+import { drawNetworkForest, drawNetworkGraph } from "../plots/plots.js";
 import { focusSpot, renameRows, rescueFocus } from "./ui-a11y.js";
 import { showResultsOf } from "./ui-mode.js";
+import { makeNavRenderer } from "./ui-nav.js";
 import { hBtn } from "./ui-render.js";
 import { cellNumber, cellProblem, isMissingText } from "./ui-settings.js";
 import { isEmptyRow } from "./ui-state.js";
@@ -43,7 +48,7 @@ const COLUMNS = {
 const LABELS = { study: "Study", treatment: "Treatment", ...Object.fromEntries(Object.entries(COLUMNS).map(([key, c]) => [key, c.label])) };
 const FIELDS = ["study", "treatment", ...Object.keys(COLUMNS)];
 
-export const networkState = { last: null };
+export const networkState = { last: null, page: 0, pageSize: 30 };
 let _deps, _timer;
 
 export function initNetwork(deps) {
@@ -75,6 +80,11 @@ export function initNetwork(deps) {
   });
   el("netReference").addEventListener("change", () => { updateNetworkWarnings(); _deps.markStale(); });
   ["netMethod", "netCiMethod", "netDirection"].forEach(id => el(id).addEventListener("change", _deps.markStale));
+  el("netForestPageSize").addEventListener("change", () => {
+    networkState.pageSize = _pageSize();
+    networkState.page = 0;
+    if (networkState.last) _drawForest();
+  });
 
   fillNetworkTable(el("netMeasure").value, []);
 }
@@ -328,6 +338,7 @@ export function runNetworkAnalysis() {
     mode: "network", measure, method, ciMethod, alpha, smallIsGood, reference: res.treatments.indexOf(reference),
     arms, res, inconsistency, ranking, notRanked: ranking ? "" : toText(msgNotRanked()), excluded, messages: [...warnings, ...(res.noT ? [msgNoT()] : [])].map(toText),
   };
+  networkState.pageSize = _pageSize();                      // a browser may have put back an earlier choice when the page was loaded
   showResultsOf("network");
   _renderResults(networkState.last);
   _deps.onRunSuccess();
@@ -339,7 +350,26 @@ export function runNetworkAnalysis() {
 const AREAS = { summary: "networkSummary", estimates: "networkEstimates", league: "netLeague", ranking: "netRanking", tests: "netInconsistency", split: "netInconsistency", studies: "netStudies" };
 
 export function clearNetworkResults() {
-  for (const id of new Set(Object.values(AREAS))) el(id).innerHTML = "";
+  for (const id of [...new Set(Object.values(AREAS)), "networkGraph", "networkForestPlot", "netForestNav", "networkGraphNote", "networkForestNote"]) el(id).innerHTML = "";
+  networkState.page = 0;
+}
+
+const _pageSize = () => { const raw = el("netForestPageSize").value; return raw === "all" ? Infinity : +raw; };
+const _forestPage = page => drawNetworkForest(networkState.last, effectProfiles[networkState.last.measure], { page, pageSize: networkState.pageSize, theme: _deps.appState.plotTheme });
+const _renderForestNav = makeNavRenderer({
+  navId: "netForestNav", prevId: "netForestPrev", nextId: "netForestNext", plot: "network forest plot",
+  note: t => `All ${t} treatments except the reference, on the same axis`,
+  getKAll: () => networkState.last?.res.treatments.length ?? "?",
+  getPage: () => networkState.page,
+  setPage: page => { networkState.page = page; },
+  redraw: _forestPage,
+});
+function _drawForest() { _renderForestNav(_forestPage(networkState.page).totalPages); }
+
+export function redrawNetworkPlots() {
+  if (!networkState.last) return;
+  drawNetworkGraph(networkState.last, { theme: _deps.appState.plotTheme });
+  _drawForest();
 }
 
 // A header or a label of the summary: with the <em> of sections.js, the rest escaped
@@ -378,4 +408,7 @@ function _renderResults(args) {
   el("results").innerHTML = "";
   clearNetworkResults();
   for (const t of networkTables(args)) el(AREAS[t.id]).insertAdjacentHTML("beforeend", t.id === "summary" ? _summary(t) : _block(t));
+  redrawNetworkPlots();
+  el("networkGraphNote").textContent = networkGraphNote(args);
+  el("networkForestNote").textContent = networkForestNote(args);
 }

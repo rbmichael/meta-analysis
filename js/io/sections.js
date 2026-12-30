@@ -1819,7 +1819,7 @@ export function networkSummaryData(args) {
     studies, treatments,
     ["Designs", fmtCount(res.designs.length)],
     ["Comparisons with direct evidence", `${fmtCount(pairs)} of ${fmtCount(t * (t - 1) / 2)}`],
-    [measure === "IRR" ? "Person-time" : "Participants", Number.isInteger(total) ? fmtCount(total) : fmtEst(total)],
+    [measure === "IRR" ? "Person-time" : "Participants", networkTotal(total)],
     ["Reference treatment", res.treatments[reference]],
     tau,
     ["τ", noDf ? "—" : negligibleVar(res.tau2, res.typical) ? fmt(0) : fmtEst(Math.sqrt(res.tau2))],
@@ -1854,6 +1854,42 @@ export function networkEstimatesData(args) {
     res.df > 0 ? `Prediction interval: where the effect in a new study is expected to lie, from the t-distribution with df = ${res.df}.` : "There is no prediction interval without degrees of freedom.",
   ].filter(Boolean).join(" ");
   return { id: "estimates", title: `Estimates against ${ref}`, help: "net.estimates", headers: ["Comparison", "Direct studies", M.effect, `${level} CI`, "<em>p</em>", `${level} prediction interval`], rows, note };
+}
+
+// Participants or person-time: a typed n need not be a whole number
+export const networkTotal = n => Number.isInteger(n) ? fmtCount(n) : fmtEst(n);
+
+// The lines below the two plots, on the screen and in the reports
+export const networkGraphNote = ({ measure, res, arms }) =>
+  `Area of a circle = ${measure === "IRR" ? "number of studies" : "number of participants"} with the treatment; width of a line = number of studies that compare the two. No line: none of the studies used compares them directly.`
+  + (res.designs.some(d => d.treatments.length > 2) ? " A study with three arms or more counts in the line of each pair of its treatments." : "")
+  + (networkSizes({ measure, res, arms }).raised ? " The smallest circles or lines are drawn larger than their number, so that they can be seen." : "");
+export const networkForestNote = args =>
+  `Circle and solid line = network estimate and ${fmtLevel(args.alpha)} CI${args.res.df > 0 ? `; dashed line = ${fmtLevel(args.alpha)} prediction interval` : "; no prediction interval without degrees of freedom"}. `
+  + (args.ranking ? `Sorted by P-score, the best treatment first (${betterSide(args.smallIsGood).replace(/^./, c => c.toLowerCase())}).` : "In the order of the table.");
+
+/**
+ * What the network graph draws: areas in proportion to `size` and widths in proportion to `k`, but nothing so small that it cannot be seen
+ * @returns {{ R, nodes: { name, size, k, r }[], lines: { a, b, k, multi, width }[], raised }} R: radius of the circle on which the treatments stand, in px; size: participants, or studies for rate ratios (which have no n);
+ *   multi: how many of the k studies have more than two arms; raised: is something drawn larger than its number?
+ */
+export function networkSizes({ measure, res, arms }) {
+  const MOST_R = 24, LEAST_R = 3, MOST_W = 10, LEAST_W = 0.8, STEP = 2;                    // px; STEP: the width of one study, as long as the widest line allows it
+  const t = res.treatments.length, R = Math.max(t === 2 ? 70 : 120, 26 / Math.sin(Math.PI / t)), rMax = Math.min(MOST_R, 0.76 * R * Math.sin(Math.PI / t));   // neighbours never touch
+  const nodes = res.treatments.map(name => ({ name, k: 0, size: 0 })), lines = [], at = new Map(res.treatments.map((name, i) => [name, i])), multi = new Map();
+  for (const { arms: own } of arms.studies) for (const a of own) {
+    const i = at.get(a.treatment);
+    nodes[i].k++;
+    nodes[i].size += measure === "IRR" ? 1 : a.n;
+    if (own.length > 2) for (const b of own) if (at.get(b.treatment) > i) { const key = `${i} ${at.get(b.treatment)}`; multi.set(key, (multi.get(key) ?? 0) + 1); }
+  }
+  res.direct.forEach((row, a) => row.forEach((k, b) => { if (a < b && k) lines.push({ a, b, k, multi: multi.get(`${a} ${b}`) ?? 0 }); }));
+  const most = Math.max(...nodes.map(n => n.size)), unit = Math.min(STEP, MOST_W / Math.max(...lines.map(l => l.k)));
+  let raised = false;
+  const atLeast = (v, least) => { if (v < least) raised = true; return Math.max(v, least); };
+  for (const n of nodes) n.r = atLeast(rMax * Math.sqrt(n.size / most), LEAST_R);
+  for (const l of lines) l.width = atLeast(unit * l.k, LEAST_W);
+  return { R, nodes, lines, raised };
 }
 
 // Arranged as netleague() of the R package netmeta: below the diagonal the column treatment against the row treatment, above it the row against the column.

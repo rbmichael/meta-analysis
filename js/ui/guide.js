@@ -3917,6 +3917,8 @@ export const HELP_TO_GUIDE = {
   "net.direction":    "guide-network",
   "net.summary":      "guide-network",
   "net.estimates":    "guide-network",
+  "net.graph":        "guide-network",
+  "net.forest":       "guide-network",
   "net.league":       "guide-network",
   "net.ranking":      "guide-network",
   "net.tests":        "guide-network",

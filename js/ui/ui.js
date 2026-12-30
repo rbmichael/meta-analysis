@@ -133,7 +133,7 @@ import {
   renderMVModTags, rebuildMVTableHeaders, addMVRow,
   buildMVReportHTML, mvForestSVGs, mvDownloadHTML, mvOpenPrintPreview, clearMV, updateMVValidationWarnings,
 } from "./ui-mv.js";
-import { clearNetwork, clearNetworkResults, commitImportNetwork, fillNetworkTable, gatherNetworkState, initNetwork, networkCSV, networkState, populateNetworkExample, runNetworkAnalysis, setNetworkReference, updateNetworkWarnings } from "./ui-network.js";
+import { clearNetwork, clearNetworkResults, commitImportNetwork, fillNetworkTable, gatherNetworkState, initNetwork, networkCSV, networkState, populateNetworkExample, redrawNetworkPlots, runNetworkAnalysis, setNetworkReference, updateNetworkWarnings } from "./ui-network.js";
 import { exportSVG, exportPNG, exportTIFF, withLightColours } from "../io/export.js";
 import { HELP_LABELS } from "./help-labels.js";
 // report.js (81 KB) and docx.js (51 KB) are loaded on first export click.
@@ -918,6 +918,7 @@ defineModes({
     run:        _runStandardAnalysis,                                  // returns "" or, if there are no results, the reason
     reportHTML: _standardReportHTML,                                   // of the last run, which was one in this mode; null: no report, and its button is off
     reportWord: _standardReportWord,
+    pageKeys:   { ArrowLeft: "forestPrev", ArrowRight: "forestNext" }, // the buttons that these keys press while its results are shown
   },
   mv: {
     rows:       () => document.querySelectorAll("#mvTableBody tr"),
@@ -935,6 +936,7 @@ defineModes({
     run:        () => runMVAnalysis() ? "" : "No results: see the messages below the table.",
     reportHTML: _mvReportHTML,
     reportWord: _mvReportWord,
+    pageKeys:   {},                                                    // several plots, each with its own pages
   },
   network: {
     rows:       () => document.querySelectorAll("#netTableBody tr"),
@@ -948,6 +950,7 @@ defineModes({
     run:        () => runNetworkAnalysis() ? "" : "No results: see the messages below the table.",
     reportHTML: null,
     reportWord: null,
+    pageKeys:   { ArrowLeft: "netForestPrev", ArrowRight: "netForestNext" },
   },
 });
 
@@ -1229,13 +1232,9 @@ document.addEventListener("keydown", e => {
   const box = document.activeElement;                    // a box that scrolls sideways (ui-scroll.js) keeps them, also at its end
   if (box?.matches("[data-scrollbox]") && box.scrollWidth - box.clientWidth > 1) return;
 
-  if (e.key === "ArrowRight") {
-    const btn = document.getElementById("forestNext");
-    if (btn && !btn.disabled) { e.preventDefault(); btn.click(); }
-  } else if (e.key === "ArrowLeft") {
-    const btn = document.getElementById("forestPrev");
-    if (btn && !btn.disabled) { e.preventDefault(); btn.click(); }
-  }
+  // Of the plot that is shown: the results stay when the mode changes, and those of an earlier run in another mode are only hidden
+  const btn = appState.reportArgs && document.getElementById(modeActions(appState.reportArgs.mode).pageKeys[e.key]);
+  if (btn && !btn.disabled) { e.preventDefault(); btn.click(); }
 });
 
 // ---------------- JUMP PILL ----------------
@@ -2683,6 +2682,7 @@ function _drawBubblePlots() {
 function redrawCachedPlots() {
   const theme = appState.plotTheme;
   if (mvForestState?.lastRes) redrawAllMVForestPlots();
+  redrawNetworkPlots();
   if (forestPlot.args) {
     forestPlot.args.options = { ...forestPlot.args.options, theme };
     const { totalPages } = drawForest(forestPlot.args.studies, forestPlot.args.m, { ...forestPlot.args.options, page: forestPlot.page });

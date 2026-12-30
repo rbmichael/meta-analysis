@@ -111,6 +111,8 @@ export const HELP_LABELS = {
   "net.direction":         "Which values are better",
   "net.summary":           "Network results",
   "net.estimates":         "Estimates against the reference",
+  "net.graph":             "Network graph",
+  "net.forest":            "Network forest plot",
   "net.league":            "League table",
   "net.ranking":           "P-scores",
   "net.tests":             "Heterogeneity and inconsistency",

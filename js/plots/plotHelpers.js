@@ -6,6 +6,7 @@
 //
 //   textWidth(text, px, { bold, family })       width in px
 //   fitText(text, maxPx, px, { bold, family })  the text, or as much of it as fits with "…"
+//   wrapText(text, maxPx, px, { bold, family }) the whole text in lines, for a name that must not be cut off
 //   nameColumn(names, px, T, options)           width for a column of names
 //   effectDomain(values, { pad, reference })    ends of an axis of effects
 //   cutDomain(domain, profile, points)          the same, within the values that the measure can have
@@ -58,6 +59,17 @@ export function fitText(text, maxPx, px, options) {
     if (textWidth(parts.slice(0, mid).join("").trimEnd() + "…", px, options) <= maxPx) lo = mid; else hi = mid - 1;
   }
   return parts.slice(0, lo).join("").trimEnd() + "…";
+}
+
+// Broken at spaces, and within a word only if the word alone is too wide. A line keeps the space at its end, so that the lines together are the text
+export function wrapText(text, maxPx, px, options) {
+  const fits = s => textWidth(s.trimEnd(), px, options) <= maxPx, lines = [""];
+  for (const word of String(text ?? "").match(/\S+\s*/g) ?? []) {
+    if (fits(lines.at(-1) + word)) { lines[lines.length - 1] += word; continue; }
+    if (lines.at(-1)) lines.push("");
+    for (const part of fits(word) ? [word] : graphemes(word)) if (fits(lines.at(-1) + part) || !lines.at(-1)) lines[lines.length - 1] += part; else lines.push(part);
+  }
+  return lines;
 }
 
 // Width for a column of these names (px high, in the font of theme T): as they need, up to 280. gap: the space beside the names
