@@ -177,8 +177,9 @@ analyse <- function(net, type) {
   dat <- comparisons(p)
   nc <- quiet(netconnection(dat$t1, dat$t2, dat$study))
   if (nc$n.subnets > 1) {
-    part <- function(i) base::I(p$treatments[sort(which(apply(is.finite(nc$D.matrix[, i, drop = FALSE]), 1, any)))])
-    sub <- unique(lapply(seq_len(t), part)); stop_if(length(sub) != nc$n.subnets, "parts"); out$parts <- sub
+    D <- nc$D.matrix[code(seq_len(t)), code(seq_len(t))]                    # by name: netconnection() has an order of its own
+    part <- function(i) base::I(p$treatments[is.finite(D[, i])])
+    sub <- unique(lapply(seq_len(t), part)); stop_if(length(sub) != nc$n.subnets || !identical(sort(unlist(sub)), sort(p$treatments)) || !all(vapply(p$sets, function(d) any(vapply(sub, function(x) all(p$treatments[d] %in% x), TRUE)), TRUE)), name, ": the parts do not fit the studies"); out$parts <- sub
     return(out)
   }
   sets <- p$sets; X <- incidence(sets, t)[, -1, drop = FALSE]
