@@ -24,11 +24,13 @@ function guard(e) {
 }
 EVENTS.forEach(type => window.addEventListener(type, guard, true));
 
-// Resolves when what has just been written is on screen: after two frames. A tab that is not shown has none, so a
-// timer ends the wait there.
-const painted = () => new Promise(resolve => {
-  const timer = setTimeout(resolve, document.visibilityState === "hidden" ? 0 : 250);
-  requestAnimationFrame(() => requestAnimationFrame(() => { clearTimeout(timer); resolve(); }));
+// Resolves when the overlay is on its way to the screen: after two frames, and when its animation has begun, which on a
+// busy computer can be later. Work that starts before that would keep it from the screen until it ends. A tab that is not
+// shown has no frames, so a timer ends the wait there; in one that is shown it is long, for a window without any frames.
+const painted = overlay => new Promise(resolve => {
+  const timer = setTimeout(resolve, document.visibilityState === "hidden" ? 0 : 1000);
+  const begun = () => Promise.allSettled((overlay.getAnimations?.() ?? []).map(a => a.ready));     // jsdom has no animations
+  requestAnimationFrame(() => requestAnimationFrame(() => begun().then(() => { clearTimeout(timer); resolve(); })));
 });
 
 /**
@@ -45,7 +47,7 @@ export async function whileBusy(message, work, note = "") {
   overlay.hidden = false;                           // from hidden to shown: the wait of the animation starts anew
   announceNow(note ? `${message} ${note}` : message);
   try {
-    await painted();
+    await painted(overlay);
     return await work();
   } finally {
     if (!--_working) {

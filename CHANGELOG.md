@@ -19,6 +19,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - **Session files** now record the mode. Sessions saved by earlier versions still load in the right mode.
 
 ### Fixed
+- **Busy computers:** the sign that the app is calculating or making a report could stay away for the whole run, because the work began before the browser had drawn it.
 - **Import preview:** the green note that says a file’s columns fit is now dark enough to read in the light theme (contrast 4.0:1 before, at least 4.5:1 now).
 
 ---

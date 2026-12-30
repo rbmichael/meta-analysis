@@ -100,7 +100,25 @@ chk("a run ends without a frame", !shown() && !$("run").disabled);
 delete window.document.visibilityState;
 await run();                                                             // rAF still silent, the tab counted as visible
 chk("a run ends if no frame comes", !shown() && !$("run").disabled);
+// A busy computer: work that begins before the second frame would keep the overlay from the screen
+let frames = 0;
+globalThis.requestAnimationFrame = f => { setTimeout(() => { frames++; f(performance.now()); }, 300); return 1; };
+let before = null;
+atWork = () => { before = frames; };
+await run();
+chk("slow frames: the work waits until the overlay is drawn", before === 2 && !shown(), `it began after ${before} frames`);
 globalThis.requestAnimationFrame = frame;
+// The frames have come, but the animation that shows the overlay has not begun
+let begun = false;
+before = null;
+overlay.getAnimations = () => [{ ready: new Promise(r => setTimeout(() => { begun = true; r(); }, 200)) }];
+atWork = () => { before = begun; };
+await run();
+chk("an animation that begins late: the work waits for it", before === true && !shown(), `${before}`);
+overlay.getAnimations = () => [{ ready: Promise.reject(new Error("cancelled")) }];
+await run();
+chk("  and a cancelled one does not stop the run", !shown() && !$("run").disabled);
+delete overlay.getAnimations;
 
 console.log("\n===== The reports =====");
 let r = await duringReport(report);
