@@ -6,7 +6,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
-## [Unreleased]
+## [1.14.0] — 2026-12-30
 
 ### Added
 - **Network meta-analysis**, in a third mode, **Network**, beside Standard and Multivariate: three or more treatments are compared from direct and indirect evidence, from arm data (one row per study and treatment) for the odds ratio, risk ratio, risk difference, mean difference, standardised mean difference and rate ratio. The model has random effects with one τ² for all comparisons (REML, ML, DL or PM), normal or t intervals and prediction intervals; studies with three arms or more are allowed for. Studies and arms that cannot be used are named, with the reason.
