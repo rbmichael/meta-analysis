@@ -103,4 +103,10 @@ export const HELP_LABELS = {
   "mv.slopes":             "Slopes",
   "mv.rho":                "Within-study correlation ρ",
   "mv.forest":             "Forest plots",
+  // Network
+  "net.measure":           "Measure",
+  "net.method":            "τ² estimator",
+  "net.ci":                "CI method",
+  "net.reference":         "Reference treatment",
+  "net.direction":         "Which values are better",
 };

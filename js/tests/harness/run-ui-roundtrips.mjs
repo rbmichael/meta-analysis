@@ -5,7 +5,7 @@
 //
 // That a run after loading gives the same results as typing the data is tested in run-ui-sequences.mjs.
 // =============================================================================
-import { $, window, until, choose, cell, modCell, modColumns, fill, fillMV, addModerator, removeTag, upload, run, download, report, screenText, chk, finish } from "./ui-test-env.mjs";
+import { $, window, until, choose, cell, modCell, modColumns, fill, fillMV, fillNetwork, addModerator, removeTag, upload, run, download, report, screenText, chk, finish } from "./ui-test-env.mjs";
 import { currentMode, defineModes, isMode, modeActions, setMode } from "../../ui/ui-mode.js";
 
 const parse = text => JSON.parse(text.replace(/^\uFEFF/, ""));
@@ -13,7 +13,7 @@ const session = async () => parse(await download("saveSession"));
 const load = data => upload("sessionFile", "session.json", JSON.stringify(data));
 const importCSV = async text => { await upload("csvFile", "data.csv", text); $("previewImport").click(); };
 const rowsOf = rows => [...rows].map(r => [...r.querySelectorAll("input")].map(i => i.value).join("|"));
-const table = () => rowsOf([...$("inputTable").rows].slice(1)), mvTable = () => rowsOf($("mvTableBody").rows);
+const table = () => rowsOf([...$("inputTable").rows].slice(1)), mvTable = () => rowsOf($("mvTableBody").rows), netTable = () => rowsOf($("netTableBody").rows);
 const headers = () => [...$("inputTable").rows[0].cells].map(c => c.dataset.mod ?? c.firstChild.textContent.trim());
 // The same with each value next to the name of its column: columns used only for scale move to the end when loading
 const byColumn = () => [...$("inputTable").rows].slice(1).map(r => [...r.querySelectorAll("input")].map((el, i) => `${headers()[i]}${el.dataset.mod ? "*" : ""}=${el.value}`).sort().join("|")).join("\n");
@@ -24,8 +24,8 @@ const BLANK = { version: 1, settings: { effectType: "GENERIC" }, moderators: [],
 
 // Nothing of the last run may be visible or exportable
 const cleared = () => {
-  const shown = [...document.querySelectorAll("#forestSection, #mvForestSection, .results-section")].filter(el => el.style.display !== "none").map(el => el.id);
-  const problems = [shown.length && `visible: ${shown}`, $("results").textContent && "pooled result", $("outputPlaceholder").style.display === "none" && "no placeholder",
+  const shown = [...document.querySelectorAll("#forestSection, #mvForestSection, #networkSection, .results-section")].filter(el => el.style.display !== "none").map(el => el.id);
+  const problems = [shown.length && `visible: ${shown}`, ($("results").textContent || $("networkSummary").textContent) && "pooled result", $("outputPlaceholder").style.display === "none" && "no placeholder",
     !$("toggleResults").disabled && "Results tab", ...["exportReportHTML", "exportReportPDF", "exportReportDOCX"].filter(id => !$(id).disabled)].filter(Boolean);
   return problems.join("; ");
 };
@@ -40,6 +40,8 @@ const value = el => el.type === "checkbox" ? String(el.checked) : el.value;
 const values = () => Object.fromEntries(controls.map(el => [el.id, value(el)]));
 const differ = (a, b) => Object.keys(a).filter(id => a[id] !== b[id]).map(id => `${id}: ${a[id]} / ${b[id]}`).join(", ");
 const defaults = values();
+const ARMS = [["A", "x", 5, 50], ["A", "y", 8, 50], ["B", "y", 9, 60], ["B", "z", 4, 60], ["C", "x", 6, 40], ["C", "z", 7, 40]];
+fillNetwork("OR", ARMS); choose("netReference", ""); $("modeStandard").click();                    // so that the menu of reference treatments has a second choice
 const change = () => {
   for (const el of controls) {
     if (el.type === "checkbox") { el.checked = true; el.dispatchEvent(new window.Event("change", { bubbles: true })); continue; }
@@ -183,6 +185,31 @@ chk("decimal commas", mvTable().join(" ") === "s1|o1|-0.3|0.02|1.5 s1|o2|0.5|0.0
 await importCSV("Study,yi,vi\na,0.1,0.04\nb,0.5,0.05");
 chk("another kind of file opens in Standard mode, where its data are", $("modeStandard").classList.contains("active") && table().length === 2);
 
+console.log("--- Network ---");
+{
+  await load(BLANK);
+  chk("a session without Network data empties the table", netTable().join() === "|||" && $("netMeasure").value === "OR" && $("netReference").options.length === 1, netTable().join("\n"));
+  fillNetwork("MD", [["A", " x", 5, "1.10", 50], ["A", "y", "n/a", 2, 50], ["", "", "", "", ""], ["B", "y", 9, 2, 60], ["B", "z", 4, 2, 60]]);
+  choose("netMeasure", "OR"); choose("netReference", "z"); choose("netDirection", "large"); choose("netCiLevel", "99");
+  const kept = netTable().filter(r => r !== "|||").join("\n"), s = await session();
+  chk("only rows with something in them are saved, as typed", s.network.rows.length === 4 && s.network.rows[0].treatment === " x" && s.network.rows[0].sd === "1.10" && s.network.rows[1].mean === "n/a", JSON.stringify(s.network.rows));
+  await load(BLANK);
+  await load(s);
+  chk("session: the same table, also what another measure uses", netTable().join("\n") === kept && (choose("netMeasure", "MD"), netTable()[0] === "A| x|5|1.10|50"), netTable().join("\n"));
+  choose("netMeasure", "OR");
+  chk("  and saved again as before", JSON.stringify(await session()) === JSON.stringify(s));
+  chk("the level is one setting for all modes", $("ciLevel").value === "99" && $("mvCiLevel").value === "99" && $("netBadge").style.display === "");
+  $("resetNetwork").click();
+  chk("Reset gives the defaults, and keeps the measure and the table", ["netMethod", "netCiMethod", "netReference", "netDirection", "netCiLevel"].every(id => $(id).value === defaults[id]) && $("netMeasure").value === "OR" && netTable().join("\n") === kept && $("netBadge").style.display === "none");
+  // The reference is a name, also if no row has it
+  await load({ ...s, network: { ...s.network, reference: "gone" } });
+  chk("a reference treatment that the table lacks stays, and is shown as such", $("netReference").value === "gone" && $("netReference").selectedOptions[0].textContent === "gone (not in the table)" && (await session()).network.reference === "gone");
+  fillNetwork("OR", ARMS);
+  localStorage.removeItem(DRAFT);
+  await new Promise(r => setTimeout(r, 1300));
+  chk("saved as a draft", parse(localStorage.getItem(DRAFT) ?? "{}").network?.rows.length === 6);
+}
+
 console.log("--- The mode ---");
 {
   const buttons = [...$("analysisModeTabs").querySelectorAll("[data-mode]")], names = buttons.map(b => b.dataset.mode);
@@ -207,7 +234,7 @@ console.log("--- The mode ---");
     chk("  without a message", $("csvWarning").style.display === "none", screenText("csvWarning"));
   }
   $("modeMultivariate").click();
-  for (const unknown of ["network", "MV", "", "constructor", undefined, null, ["mv"]]) {
+  for (const unknown of ["Network", "MV", "", "constructor", undefined, null, ["mv"]]) {
     chk(`the mode ${JSON.stringify(unknown)} is refused, and nothing changes`, !isMode(unknown) && refused(() => setMode(unknown)) && (unknown === undefined || refused(() => modeActions(unknown))) && shown() === "mv", shown());
   }
   chk("so is a table in which a mode lacks an action", refused(() => defineModes({ standard: { run: () => "", clear: () => "" }, mv: { run: () => "" } })) && names.every(isMode));
@@ -220,7 +247,7 @@ console.log("--- The mode ---");
     same(`session of an older version, ${label}`, shown(), want);
     chk("  without a message", $("csvWarning").style.display === "none", screenText("csvWarning"));
   }
-  for (const unknown of ["network", "constructor", null, ["mv"]]) {
+  for (const unknown of ["Network", "constructor", null, ["mv"]]) {
     $("modeMultivariate").click();
     await load({ ...old, mode: unknown });
     chk(`a session with the mode ${JSON.stringify(unknown)} opens in Standard mode, with a message`, shown() === "standard" && screenText("csvWarning").includes("defaults apply instead: analysis mode"), `${shown()} / ${screenText("csvWarning")}`);
@@ -257,6 +284,17 @@ await run();
 chk("a Multivariate run shows results again", $("inputStaleBadge").hidden && $("mvForestSection").style.display === "" && !$("exportReportHTML").disabled);
 await load(BLANK);
 chkCleared("a session loaded after a Multivariate run");
+fillNetwork("OR", ARMS);
+await run();
+chk("a Network run shows its results", $("networkSection").style.display === "" && $("networkSummary").textContent.includes("3 studies") && $("mvForestSection").style.display === "none");
+fillNetwork("OR", ARMS.slice(0, 1));
+await run();
+chkCleared("after a Network run that fails");
+fillNetwork("OR", ARMS);
+await run();
+await load(BLANK);
+chkCleared("a session loaded after a Network run");
+fillNetwork("OR", ARMS); choose("netReference", "z"); choose("netDirection", "small"); choose("netMeasure", "RR"); $("modeStandard").click();
 addModerator("m", [1, 2, 3, 4, 5, 6, 8]);
 await run();
 choose("permIter", "99"); $("permRunBtn").click();
@@ -268,5 +306,6 @@ removeTag("scaleModTags", "z");
 $("draftStartFresh").click(); $("draftStartFresh").click();
 chkCleared("after discarding the draft");
 chk("  which also empties the tables and moderators", table().join() === "||||||||" && modColumns().length === 0 && mvTable().join() === "|||" && $("effectType").value === "SMD", `${table()} ${modColumns()} ${mvTable()}`);
+chk("  and those of Network mode", netTable().join() === "|||" && ["netMeasure", "netReference", "netDirection"].every(id => $(id).value === defaults[id]) && $("netReference").options.length === 1, `${netTable()} ${$("netReference").textContent}`);
 
 finish("round-trip tests");

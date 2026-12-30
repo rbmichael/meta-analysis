@@ -3869,6 +3869,34 @@ structure then.</p>`,
     ],
   },
 
+  // ------------------------------------------------------------------ //
+  {
+    id: "network-ma",
+    heading: "Network Meta-Analysis",
+    topics: [
+
+      {
+        id: "guide-network",
+        title: "Network Meta-Analysis",
+        body: `<p>A network meta-analysis compares three or more treatments in one model. It uses the direct
+comparisons within studies and the indirect ones: if studies compare A with C and others compare B with C, they also say
+something about A and B.</p>
+
+<p><strong>Input layout:</strong> Switch to <em>Network</em> mode at the top of the input panel. The table has one row
+for each arm of a study: the study, the treatment, and the numbers of that arm. The columns follow the measure. A study
+can have more than two arms.</p>
+
+<p><strong>Settings:</strong> the measure, the τ² estimator (one τ² for all comparisons), the CI method, the reference
+treatment, and whether small or large values are better. The last one is needed only to rank the treatments.</p>
+
+<p>The studies must connect all treatments. If the network has separate parts, there are no results, and a message
+below the table names the parts.</p>`,
+        citations: [],
+      },
+
+    ],
+  },
+
 ];
 
 // ------------------------------------------------------------------ //
@@ -3882,6 +3910,11 @@ export const HELP_TO_GUIDE = {
   "mv.method":        "guide-multivariate",
   "mv.rho":           "guide-multivariate",
   "mv.slopes":        "guide-multivariate",
+  "net.measure":      "guide-network",
+  "net.method":       "guide-network",
+  "net.ci":           "guide-network",
+  "net.reference":    "guide-network",
+  "net.direction":    "guide-network",
   "effect.SMD":       "guide-smd",
   "effect.SMDH":      "guide-smdh",
   "effect.SMD1":      "guide-smd1",

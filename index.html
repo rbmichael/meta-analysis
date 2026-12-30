@@ -106,6 +106,11 @@
           ℹ Multivariate data detected (study_id / outcome_id / yi / vi). Switch to <strong>Multivariate</strong> mode before importing to populate the multivariate input table.
         </div>
 
+        <!-- The same for a file with one row per study arm -->
+        <div id="previewNetworkHint" style="display:none">
+          ℹ Network data detected (one row per study arm). Switch to <strong>Network</strong> mode before importing to fill the network input table.
+        </div>
+
         <!-- Action buttons -->
         <div class="preview-actions">
           <button id="previewImport" class="btn--primary preview-import-btn">Import to Standard Table</button>
@@ -118,6 +123,7 @@
         <div id="analysisModeTabs" role="group" aria-label="Analysis mode">
           <button id="modeStandard"      class="toggle-btn active" data-mode="standard" aria-pressed="true">Standard</button>
           <button id="modeMultivariate"  class="toggle-btn" data-mode="mv" aria-pressed="false">Multivariate</button>
+          <button id="modeNetwork"       class="toggle-btn" data-mode="network" aria-pressed="false">Network</button>
         </div>
 
         <!-- Standard mode: effect/τ²/CI selects + Variables + Settings popover triggers -->
@@ -187,6 +193,38 @@
           </select></span>
           <button id="mvVariablesPanelBtn" class="strip-popover-btn" aria-expanded="false" data-popover="mvVariablesPanel" aria-controls="mvVariablesPanel">Variables ▾</button>
           <button id="mvSettingsBtn" class="strip-popover-btn" aria-expanded="false" data-popover="mvSettings" aria-controls="mvSettings">Settings<span id="mvBadge" class="advanced-badge" style="display:none" title="Some MV settings differ from defaults" aria-label="MV settings customized">●</span> ▾</button>
+        </div>
+
+        <!-- Network mode -->
+        <div id="netStripControls" data-for-mode="network" style="display:none">
+          <span class="io-sep" role="separator" aria-hidden="true"></span>
+          <span class="strip-label"><label for="netMeasure">Measure</label><button class="help-btn" data-help="net.measure" title="Help">?</button><select id="netMeasure">
+            <option value="OR" selected>Odds ratio (OR)</option>
+            <option value="RR">Risk ratio (RR)</option>
+            <option value="RD">Risk difference (RD)</option>
+            <option value="MD">Mean difference (MD)</option>
+            <option value="SMD">Standardized mean difference (SMD)</option>
+            <option value="IRR">Rate ratio (IRR)</option>
+          </select></span>
+          <span class="strip-label"><label for="netMethod">τ²</label><button class="help-btn" data-help="net.method" title="Help">?</button><select id="netMethod">
+            <option value="REML" selected>REML – Restricted Maximum Likelihood</option>
+            <option value="ML">ML – Maximum Likelihood</option>
+            <option value="DL">DL – DerSimonian-Laird</option>
+            <option value="PM">PM – Paule-Mandel</option>
+          </select></span>
+          <span class="strip-label"><label for="netCiMethod">CI</label><button class="help-btn" data-help="net.ci" title="Help">?</button><select id="netCiMethod">
+            <option value="normal" selected>Normal (z)</option>
+            <option value="t">t-distribution</option>
+          </select></span>
+          <span class="strip-label"><label for="netReference">Reference</label><button class="help-btn" data-help="net.reference" title="Help">?</button><select id="netReference">
+            <option value="" selected>First in the table</option>
+          </select></span>
+          <span class="strip-label"><label for="netDirection">Better</label><button class="help-btn" data-help="net.direction" title="Help">?</button><select id="netDirection">
+            <option value="" selected>Choose…</option>
+            <option value="small">Small values</option>
+            <option value="large">Large values</option>
+          </select></span>
+          <button id="netSettingsBtn" class="strip-popover-btn" aria-expanded="false" data-popover="netSettings" aria-controls="netSettings">Settings<span id="netBadge" class="advanced-badge" style="display:none" title="Some Network settings differ from defaults" aria-label="Network settings customized">●</span> ▾</button>
         </div>
       </div>
 
@@ -492,6 +530,25 @@
         </div>
       </div>
 
+      <!-- Network settings popover -->
+      <div id="netSettings" class="settings-popover" hidden role="group" aria-label="Settings">
+        <div class="settings-section settings-section--no-top">
+          <span class="settings-group-label">Analysis</span>
+          <div class="settings-section-controls">
+            <span class="inline"><label for="netCiLevel">CI width</label><button class="help-btn" data-help="ci.width" title="Help">?</button>:
+              <select id="netCiLevel" title="Confidence interval width">
+                <option value="90">90%</option>
+                <option value="95" selected>95%</option>
+                <option value="99">99%</option>
+              </select>
+            </span>
+          </div>
+        </div>
+        <div class="settings-footer">
+          <button id="resetNetwork" class="settings-reset-btn">Reset to defaults</button>
+        </div>
+      </div>
+
       <!-- MV variables popover -->
       <div id="mvVariablesPanel" class="settings-popover" hidden role="group" aria-label="Variables">
         <div class="advanced-settings-body">
@@ -513,6 +570,7 @@
       <div id="inputTableToolbar">
         <button id="addStudy" data-for-mode="standard">Add Study</button>
         <button id="mvAddRow" data-for-mode="mv" style="display:none">Add Row</button>
+        <button id="netAddRow" data-for-mode="network" style="display:none">Add Arm</button>
         <span class="io-sep" role="separator" aria-hidden="true"></span>
         <button id="run" class="btn--primary" title="Run analysis (Ctrl+Enter)">Run</button>
 
@@ -561,6 +619,17 @@
           </table>
         </div>
         <div id="mvValidationWarnings"></div>
+      </div>
+
+      <!-- Network input table: one row per study arm. Its columns are those of the measure, see ui-network.js -->
+      <div id="netTableWrap" data-for-mode="network" style="display:none">
+        <div id="netTableScroll" style="overflow-x:auto">
+          <table id="netTable" data-measure="OR" aria-label="Study data, one row per study and treatment">
+            <thead><tr id="netTableHead"></tr></thead>
+            <tbody id="netTableBody"></tbody>
+          </table>
+        </div>
+        <div id="netValidationWarnings"></div>
       </div>
 
     </div>
@@ -662,6 +731,11 @@
             </div>
             <div id="mvForestContainer"></div>
           </div>
+        </div>
+
+        <!-- ── Network mode ── -->
+        <div id="networkSection" data-results-of="network" style="display:none">
+          <div id="networkSummary"></div>
         </div>
 
         <!-- ── Section: Individual Studies (collapsed) ── -->

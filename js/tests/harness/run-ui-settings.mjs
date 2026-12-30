@@ -11,7 +11,7 @@
 // That the numbers are right is tested elsewhere (run-crosscheck.mjs, run-ui-datasets.mjs).
 // =============================================================================
 import { readFileSync } from "node:fs";
-import { $, window, until, choose, fill, fillMV, addModerator, run, report, screenText, htmlText, wordText, reportPlots, chk, finish } from "./ui-test-env.mjs";
+import { $, window, until, choose, fill, fillMV, fillNetwork, addModerator, run, report, screenText, htmlText, wordText, reportPlots, chk, finish } from "./ui-test-env.mjs";
 
 const REF = JSON.parse(readFileSync(new URL("../ui_reference.json", import.meta.url)));
 const PART = process.argv[2];
@@ -318,6 +318,29 @@ if (!PART || PART === "3") {
     const now = [...$("mvForestContainer").querySelectorAll("svg")].find(s => s.childNodes.length && s.closest("[style*=none]") === null).textContent, html = await report(), div = document.createElement("div");
     div.innerHTML = html;
     chk(`Multivariate: ${name}`, svg() !== before && [...div.querySelectorAll("svg")].some(s => s.textContent === now));
+  }
+
+  // Network mode, against the same settings in R: τ² and the limits of every comparison
+  console.log("--- Network ---");
+  const { networks, analyses } = JSON.parse(readFileSync(new URL("../crosscheck_network.json", import.meta.url)));
+  const { networkState } = await import("../../ui/ui-network.js"), near = (a, b) => Math.abs(a - b) <= 1e-4 * Math.max(1, Math.abs(b));
+  const { rows: data } = networks.find(n => n.name === "Dogliotti 2014"), refOf = measure => analyses.find(a => a.network === "Dogliotti 2014" && a.measure === measure);
+  fillNetwork("OR", data.study.map((s, i) => [s, data.treatment[i], data.events[i], data.n[i]]));
+  const START = { netMeasure: "OR", netMethod: "REML", netCiMethod: "normal", netReference: "", netDirection: "", netCiLevel: "95" }, texts = new Set();
+  const asInR = (measure, method, level, t) => {
+    const ref = refOf(measure), fit = ref.fits[method], { res } = networkState.last, at = ref.treatments.map(name => res.treatments.indexOf(name)), z = { 90: 1.644853627, 95: 1.959963985, 99: 2.575829304 }[level];
+    // With t only the width is compared: larger than with z. The quantile itself is compared with R in run-network.mjs
+    return near(res.tau2, fit.tau2) && fit.se.every((se, p) => near(res.se[at[ref.pairs.a[p]]][at[ref.pairs.b[p]]], se)) && (t ? res.dist === "t" && res.crit > z : near(res.crit, z));
+  };
+  for (const [id, value, says] of [["netMeasure", "RR", "Risk ratio (RR)"], ["netMeasure", "RD", "Risk difference (RD)"], ["netMethod", "ML", "(ML)"], ["netMethod", "DL", "(DL)"], ["netMethod", "PM", "(PM)"],
+    ["netCiMethod", "t", "t-distribution"], ["netCiLevel", "90", "90% CI"], ["netCiLevel", "99", "99% CI"], ["netReference", "Placebo/Control", "Reference treatment: Placebo/Control"],
+    ["netDirection", "small", "small values are better"], ["netDirection", "large", "large values are better"]]) {
+    for (const [other, start] of Object.entries(START)) choose(other, start);
+    choose(id, value);
+    await run();
+    const s = { ...START, [id]: value }, text = screenText("networkSummary");
+    chk(`${id} = ${value}: as in R, and the summary says so`, asInR(s.netMeasure, s.netMethod, s.netCiLevel, s.netCiMethod === "t") && text.includes(says) && !texts.has(text), text);
+    texts.add(text);
   }
 }
 

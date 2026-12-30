@@ -928,8 +928,9 @@ input[aria-invalid="true"] {
   flex: 1 1 auto;
 }
 
-/* MV-mode strip controls group */
-#mvStripControls {
+/* Strip controls of Multivariate and Network mode */
+#mvStripControls,
+#netStripControls {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -997,8 +998,9 @@ input[aria-invalid="true"] {
   margin-top: 0;
 }
 
-/* ---- MV-hint banner ---- */
-#previewMvHint {
+/* ---- Hint that a file is for another mode ---- */
+#previewMvHint,
+#previewNetworkHint {
   font-size: var(--font-size-base);
   color: var(--color-info);
   background: var(--accent-subtle);
@@ -1042,7 +1044,8 @@ input[aria-invalid="true"] {
 
 /* ---- Settings reset button: promote when custom settings are active ---- */
 .advanced-settings.settings-modified .settings-reset-btn,
-#mvSettings.settings-modified .settings-reset-btn {
+#mvSettings.settings-modified .settings-reset-btn,
+#netSettings.settings-modified .settings-reset-btn {
   color: var(--accent-light);
   border-color: var(--border-accent);
   background: var(--accent-subtle);

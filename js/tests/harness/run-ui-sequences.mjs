@@ -10,13 +10,15 @@
 // =============================================================================
 import { execFile } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { $, window, until, choose, fill, fillMV, addModerator, upload, run, download, report, screenText, htmlText, wordText, chk, finish } from "./ui-test-env.mjs";
+import { $, window, until, choose, fill, fillMV, fillNetwork, addModerator, upload, run, download, report, screenText, htmlText, wordText, chk, finish } from "./ui-test-env.mjs";
+import { currentMode } from "../../ui/ui-mode.js";
 
 const Y = [[.05, .01], [.12, .012], [-.1, .015], [.2, .02], [.35, .04], [.3, .05], [.62, .08], [.7, .1], [.95, .14], [1.1, .2]];
 const generic = (k, group = () => "", cluster = () => "") => Y.slice(0, k).map((r, i) => [`S${i + 1}`, ...r, group(i), cluster(i)]);
 const OR = [[4, 119, 11, 128], [6, 300, 29, 274], [3, 228, 11, 209], [62, 13536, 248, 12619], [33, 5036, 47, 5761], [180, 1361, 372, 1079], [8, 2537, 10, 619]]
   .map((r, i) => [`T${i + 1}`, ...r, "", ""]);
 const MV = [["s1", "a", -.3, .02], ["s1", "b", .5, .03], ["s2", "a", .1, .02], ["s2", "b", .7, .04], ["s3", "a", .2, .03], ["s3", "b", .9, .02], ["s4", "a", .4, .03], ["s4", "b", .3, .02]];
+const ARMS = [["A", "x", 5, 50], ["A", "y", 8, 50], ["B", "y", 9, 60], ["B", "z", 4, 60], ["C", "x", 6, 40], ["C", "z", 7, 40], ["D", "x", 9, 70], ["D", "y", 7, 72], ["D", "z", 12, 71]];
 const X = [44, 55, 42, 52, 13, 44, 19, 13, 27, 42], W = [2.1, 2.5, 2.4, 4.4, 4, 3.5, 3.6, 5.2, 4.2, 3.5];
 
 // `after` is done after the comparison, to leave as much as possible behind for the next analysis
@@ -34,6 +36,8 @@ const ANALYSES = {
   "Mantel-Haenszel": { type: "OR", rows: OR, set: { tauMethod: "MH" } },
   "multivariate UN": { mv: MV, mods: ["x"], values: [5, 5, 6, 6, 7, 7, 9, 9], set: { mvStruct: "UN", mvCiMethod: "t", mvSlopes: "common" }, after: "combined" },
   "multivariate CS": { mv: MV.slice(0, 6), set: { mvRho: "0" } },
+  "network, odds ratios": { net: "OR", rows: ARMS, set: { netReference: "z", netDirection: "small", ciLevel: "90" } },
+  "network, means": { net: "MD", rows: ARMS.map(([s, t, mean, n]) => [s, t, mean, 2 + mean / 10, n]), set: { netMethod: "PM", netCiMethod: "t" } },
   "a row left out": { type: "SMD", rows: [["A", 5, 1, 20, 4, 1.2, 22, "", ""], ["No SD", 6, "", 25, 5, 1.1, 25, "", ""], ["B", 5.5, 1.1, 30, 4.9, 1, 31, "", ""]], says: "Left out: No SD (" },
   "two studies": { type: "SMD", rows: [["A", 5, 1, 20, 4, 1.2, 22, "", ""], ["B", 5.5, 1.1, 30, 4.9, 1, 31, "", ""]] },
   "selection model": { type: "GENERIC", rows: generic(10), set: { selMode: "mle", selWeightFn: "power", bayesPreset: "sceptical" } },
@@ -43,7 +47,7 @@ const ANALYSES = {
 };
 
 const removeAll = id => { for (let b; (b = $(id).querySelector("button"));) b.click(); };
-const settings = [...$("inputControls").querySelectorAll("select, input"), $("cumulativeOrder")].filter(el => !/^(preview|modName|modType|interactTerm|scaleMod|robDomainInput|mvModName|bayesPreset|effectType)/.test(el.id));
+const settings = [...$("inputControls").querySelectorAll("select, input"), $("cumulativeOrder")].filter(el => !/^(preview|modName|modType|interactTerm|scaleMod|robDomainInput|mvModName|bayesPreset|effectType|netMeasure)/.test(el.id));
 const defaults = settings.map(el => el.type === "checkbox" ? el.checked : el.value);
 const setAll = (set = {}) => {
   const put = (el, v) => {
@@ -62,7 +66,8 @@ const type = a => {
   $("modeStandard").click();
   for (const id of ["modTags", "scaleModTags", "robDomainTags", "mvModTags"]) removeAll(id);
   setAll();
-  if (a.mv) fillMV(a.mv.map((r, i) => a.values ? [...r, a.values[i]] : r), a.mods);
+  if (a.net) fillNetwork(a.net, a.rows);
+  else if (a.mv) fillMV(a.mv.map((r, i) => a.values ? [...r, a.values[i]] : r), a.mods);
   else {
     fill(a.type, a.rows);
     // A median, SE or CI, through its window: [row, key of the group, values]
@@ -93,13 +98,14 @@ const visible = el => {
 const snapshot = async () => {
   setViews();
   await run();
-  const html = await report(), word = await wordText();        // building the report also draws the plots of closed panels
+  const net = currentMode() === "network";                      // no reports yet
+  const html = net ? "" : await report(), word = net ? "" : await wordText();        // building the report also draws the plots of closed panels
   await new Promise(r => setTimeout(r, 200));                  // panels fade out
   return {
-    settings: settings.map(el => `${el.id}=${el.type === "checkbox" ? el.checked : el.value}${el.closest("#mvSettings, #mvStripControls") ? "" : el.disabled ? " disabled" : ""}`),
-    hints: ["rveRhoDisplay", "advancedBadge", "mvBadge", "clusterSettings", "rveSettings"].map(id => `${id}: ${visible($(id))}`),
+    settings: settings.map(el => `${el.id}=${el.type === "checkbox" ? el.checked : el.value}${el.closest("#mvSettings, #mvStripControls, #netSettings, #netStripControls") ? "" : el.disabled ? " disabled" : ""}`),
+    hints: ["rveRhoDisplay", "advancedBadge", "mvBadge", "netBadge", "clusterSettings", "rveSettings"].map(id => `${id}: ${visible($(id))}`),
     screen: visible($("outputSection")).split("\n"), "jump list": visible($("jumpPill")).split("\n"),
-    messages: visible($($("modeStandard").classList.contains("active") ? "validationWarnings" : "mvValidationWarnings")).split("\n"),
+    messages: visible($({ standard: "validationWarnings", mv: "mvValidationWarnings", network: "netValidationWarnings" }[currentMode()])).split("\n"),
     HTML: htmlText(html).split(" | "), "plots in HTML": html.match(/<svg[\s\S]*?<\/svg>/g) ?? [], Word: word.split(" | "),
   };
 };
@@ -112,8 +118,8 @@ if (process.argv[2] === "fresh") {
 }
 
 const PART = process.argv[2];
-const FROM_SESSION = ["everything", "multivariate CS", "location-scale", "Mantel-Haenszel", "multivariate UN", "GLMM", "medians", "means", "GLMM regression", "selection model"];
-const FROM_CSV     = ["odds ratios", "regression", "multivariate UN", "fewer studies", "multivariate CS", "GLMM", "medians", "two studies"];
+const FROM_SESSION = ["everything", "network, odds ratios", "multivariate CS", "network, means", "location-scale", "Mantel-Haenszel", "multivariate UN", "GLMM", "medians", "means", "GLMM regression", "selection model"];
+const FROM_CSV     = ["odds ratios", "network, means", "network, odds ratios", "regression", "multivariate UN", "fewer studies", "multivariate CS", "GLMM", "medians", "two studies"];
 const queue = PART === "2" ? [...new Set([...FROM_SESSION, ...FROM_CSV])] : Object.keys(ANALYSES), fresh = {}, waiting = {};
 for (const name of queue) fresh[name] = new Promise(r => { waiting[name] = r; });
 for (let i = 0; i < 3; i++) (async () => {
@@ -163,6 +169,7 @@ for (const name of PART === "1" ? [] : FROM_SESSION) {
 }
 for (const name of PART === "1" ? [] : FROM_CSV) {
   if (ANALYSES[name].mv) $("modeMultivariate").click();
+  if (ANALYSES[name].net) { $("modeNetwork").click(); choose("netMeasure", ANALYSES[name].net); }     // the file fits OR, RR and RD alike
   await upload("csvFile", "data.csv", csv[name]);
   if (ANALYSES[name].type) choose("previewEffectType", ANALYSES[name].type);
   $("previewImport").click();

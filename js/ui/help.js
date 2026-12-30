@@ -16,10 +16,11 @@ export const HELP = {
            "column names (e.g. m1, sd1, n1, m2, sd2, n2 for MD; a, b, c, d for OR); you can change it in the preview. A " +
            "Study column with the study names is optional but recommended; a Group column assigns studies to subgroups, a " +
            "Cluster column to clusters. Every other named column becomes a moderator. The preview shows how the columns " +
-           "were matched before you import. Importing replaces the studies and moderators and removes the old results; the " +
+           "were matched before you import. For Network mode, switch to it first: the file needs one row per study arm, with the columns study and treatment, and " +
+           "events and n, or mean, sd and n, or events and time. Importing replaces the studies and moderators and removes the old results; the " +
            "settings stay as they are. It can be undone. UTF-8, UTF-16 and Windows-1252 files can be read. The preview says " +
            "what is not imported and why a file cannot be imported. Export CSV: download the current data table as a CSV " +
-           "file. It holds only the data, in the columns of the present effect type: to keep the settings, the type of each " +
+           "file. It holds only the data, in the columns of the present effect type or measure: to keep the settings, the type of each " +
            "moderator and the values that a change of effect type has set aside, save a session.",
   },
 
@@ -28,7 +29,7 @@ export const HELP = {
     body:  "Save Session: saves everything — data, effect type, " +
            "τ² estimator, CI method, moderators, scale moderators, interaction terms, " +
            "cumulative order, trim-and-fill settings, Bayesian priors, selection-model settings, " +
-           "the Multivariate table and settings, and RoB ratings — to a JSON file. " +
+           "the tables and settings of Multivariate and Network mode, and RoB ratings — to a JSON file. " +
            "Load Session: restores a previously saved session from that JSON file. It replaces all data and settings and " +
            "removes the old results, so click Run afterwards. It can be undone. " +
            "A typed setting is saved as shown, also if it cannot be used. A choice that the app does not have, or a value of the wrong kind, " +
@@ -757,7 +758,7 @@ export const HELP = {
            "prediction intervals and credible intervals, in the tables, plots and reports. The critical value is that " +
            "of the normal distribution, or of a t-distribution with the t and Knapp-Hartung methods. A higher level " +
            "gives wider intervals. The fail-safe N also uses it: with 90% it is about p > .10 instead of p > .05. " +
-           "Standard and Multivariate mode share this setting.",
+           "All modes share this setting.",
   },
 
   // ------------------------------------------------------------------ //
@@ -1646,6 +1647,45 @@ export const HELP = {
            "Try other values, for example 0 and 0.8, to see how much the results depend on it. " +
            "ρ must be between −0.999 and 0.999, and above −1/(m − 1) if a study has m different outcomes; otherwise there are no results. " +
            "It is not used if no study has two outcomes.",
+  },
+
+  // ------------------------------------------------------------------ //
+  // Network meta-analysis                                                //
+  // ------------------------------------------------------------------ //
+
+  "net.measure": {
+    title: "Measure (network)",
+    body:  "What the treatments are compared with. The columns of the table follow it, with one row for each arm of a study.\n\n" +
+           "Odds ratio, risk ratio and risk difference: events and n. Mean difference and standardized mean difference: mean, SD and n. " +
+           "Rate ratio: events and person-time.\n\n" +
+           "Write the name of a study the same way in all its rows, and the name of a treatment the same way in all studies. " +
+           "What you typed in a column that the new measure lacks is kept, and comes back with a measure that has it.",
+  },
+
+  "net.method": {
+    title: "τ² estimator (network)",
+    body:  "How the variance between studies, τ², is estimated. All comparisons of the network share one τ². " +
+           "REML is the default. ML gives lower values with few studies. DL (DerSimonian-Laird) and PM (Paule-Mandel) use " +
+           "the Q statistic of the whole network instead of a likelihood.",
+  },
+
+  "net.ci": {
+    title: "CI method (network)",
+    body:  "How the confidence intervals and p-values of the comparisons are calculated. Normal (z) is the default. " +
+           "The t-distribution gives wider intervals, and is the more careful choice if the network has few studies.",
+  },
+
+  "net.reference": {
+    title: "Reference treatment",
+    body:  "The treatment that the others are compared with, often placebo or usual care. Until you choose one, it is the first " +
+           "treatment of the table. The choice changes only which comparisons are shown first: the results of each comparison stay the same.",
+  },
+
+  "net.direction": {
+    title: "Which values are better",
+    body:  "Needed to rank the treatments. Choose Small values if a low value is good, for example with deaths or pain. Choose Large " +
+           "values if a high value is good, for example with patients who recovered. There is no default: until you choose, the treatments " +
+           "are not ranked. The comparisons do not depend on it.",
   },
 
 };

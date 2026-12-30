@@ -473,17 +473,19 @@ tr.row-pending-delete input {
 }
 
 /* ================================================================
-   MULTIVARIATE INPUT TABLE
+   INPUT TABLES OF MULTIVARIATE AND NETWORK MODE
    ================================================================ */
 
-#mvTable {
+#mvTable,
+#netTable {
   width: 100%;
   border-collapse: collapse;
   margin-bottom: 12px;
   font-size: var(--font-size-base);
 }
 
-#mvTable th {
+#mvTable th,
+#netTable th {
   background: var(--bg-elevated);
   color: var(--fg-muted);
   font-weight: 500;
@@ -496,14 +498,16 @@ tr.row-pending-delete input {
   box-shadow: inset 0 -1px 0 var(--border);
 }
 
-#mvTable td {
+#mvTable td,
+#netTable td {
   padding: 2px;
   border: 1px solid var(--border);
   background: transparent;
   text-align: center;
 }
 
-#mvTable td input {
+#mvTable td input,
+#netTable td input {
   width: 100%;
   box-sizing: border-box;
   background: transparent;
@@ -516,21 +520,26 @@ tr.row-pending-delete input {
   transition: background var(--t-fast);
 }
 
-#mvTable td input:focus {
+#mvTable td input:focus,
+#netTable td input:focus {
   outline: none;
   background: var(--accent-subtle);
   box-shadow: none;
 }
 
-#mvTable td:first-child input { text-align: left; }
-#mvTable td:nth-child(2) input { text-align: left; }
+#mvTable td:first-child input,
+#netTable td:first-child input { text-align: left; }
+#mvTable td:nth-child(2) input,
+#netTable td:nth-child(2) input { text-align: left; }
 
 
-#mvTableWrap {
+#mvTableWrap,
+#netTableWrap {
   overflow-x: auto;
 }
 
-#mvValidationWarnings {
+#mvValidationWarnings,
+#netValidationWarnings {
   margin-top: 6px;
   font-size: 0.85rem;
 }
@@ -552,12 +561,14 @@ tr.row-pending-delete input {
 
 /* ---- The cells of the input tables are fields: their borders show where they are (3:1), and which one has the focus ---- */
 #inputTable td,
-#mvTable td {
+#mvTable td,
+#netTable td {
   border-color: var(--border-field);
 }
 
 #inputTable td input:focus-visible,
-#mvTable td input:focus-visible {
+#mvTable td input:focus-visible,
+#netTable td input:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }

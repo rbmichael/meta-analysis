@@ -44,10 +44,12 @@
 //                     report.js, session.js, autosave.js,
 //                     export.js, io.js, help.js, utils.js,
 //                     ui-table.js, ui-render.js, ui-state.js,
-//                     ui-mv.js, ui-nav.js, ui-convert.js, ui-mode.js
+//                     ui-mv.js, ui-network.js, ui-nav.js, ui-convert.js, ui-mode.js
 //   ui-convert.js   → profiles.js, format.js, ui-state.js, ui-table.js, ui-settings.js, ui-a11y.js, help-labels.js
 //   ui-mv.js        → multivariate.js, utils.js, format.js, utils-html.js,
 //                     plotThemes.js, export.js, io.js, ui-table.js, ui-mode.js
+//   ui-network.js   → analysis.js, format.js, utils-html.js, sections.js, ui-a11y.js, ui-mode.js, ui-settings.js, ui-state.js, ui-table.js,
+//                     ui-warnings.js, network-examples.js
 //   ui-mode.js      (no imports — the current mode, what it shows and does)
 //   ui-nav.js       (no imports — pure DOM factory)
 //   ui-table.js     → profiles.js, ui-state.js, utils-html.js, csv.js, io.js
@@ -131,6 +133,7 @@ import {
   renderMVModTags, rebuildMVTableHeaders, addMVRow,
   buildMVReportHTML, mvForestSVGs, mvDownloadHTML, mvOpenPrintPreview, clearMV, updateMVValidationWarnings,
 } from "./ui-mv.js";
+import { clearNetwork, commitImportNetwork, fillNetworkTable, gatherNetworkState, initNetwork, networkCSV, networkState, populateNetworkExample, runNetworkAnalysis, setNetworkReference, updateNetworkWarnings } from "./ui-network.js";
 import { exportSVG, exportPNG, exportTIFF, withLightColours } from "../io/export.js";
 import { HELP_LABELS } from "./help-labels.js";
 // report.js (81 KB) and docx.js (51 KB) are loaded on first export click.
@@ -194,12 +197,13 @@ function _buildSession() {
   const session = gatherSessionState(moderators, scaleModerators, interactions, { domains: robPlotState.domains, data: robPlotState.data });
   session.mode = currentMode();
   session.mv = gatherMVState();
+  session.network = gatherNetworkState();
   return session;
 }
 
 // Return true if the session has any data worth preserving.
 function _autosaveHasData(session) {
-  if (session.studies?.length > 0) return true;
+  if (session.studies?.length > 0 || session.network?.rows?.length > 0) return true;     // both without empty rows
   return !!session.mv?.rows?.some(r => [r.study_id, r.outcome_id, r.yi, r.vi, ...Object.values(r.mods ?? {})].some(Boolean));
 }
 
@@ -912,7 +916,7 @@ defineModes({
     exportCSV:  _exportStandardCSV,
     runNote:    _standardRunNote,                                      // what the overlay adds during a run, or ""
     run:        _runStandardAnalysis,                                  // returns "" or, if there are no results, the reason
-    reportHTML: _standardReportHTML,                                   // of the last run, which was one in this mode
+    reportHTML: _standardReportHTML,                                   // of the last run, which was one in this mode; null: no report, and its button is off
     reportWord: _standardReportWord,
   },
   mv: {
@@ -932,6 +936,19 @@ defineModes({
     reportHTML: _mvReportHTML,
     reportWord: _mvReportWord,
   },
+  network: {
+    rows:       () => document.querySelectorAll("#netTableBody tr"),
+    validate:   () => updateNetworkWarnings(),
+    clearTable: () => clearNetwork(),
+    takesFile:  pending => !!pending?.network,
+    importName: "Import to Network Table",
+    importFile: pending => { commitImportNetwork(pending.parsed, pending.network); cancelImport(); },
+    exportCSV:  () => { const { headers, rows } = networkCSV(); downloadBlob(serializeCSV(headers, rows), "network_meta_data.csv", "text/csv;charset=utf-8;"); },
+    runNote:    () => "",
+    run:        () => runNetworkAnalysis() ? "" : "No results: see the messages below the table.",
+    reportHTML: null,
+    reportWord: null,
+  },
 });
 
 // Every change of the mode goes through here
@@ -947,7 +964,9 @@ const _importTarget = () => modeActions().takesFile(getPendingImport()) ? curren
 // Called when the mode or the preview changes
 function _nameImportButton() {
   document.getElementById("previewImport").textContent = modeActions(_importTarget()).importName;
-  document.getElementById("previewMvHint").style.display = getPendingImport()?.mvHeaders && currentMode() !== "mv" ? "" : "none";   // it says: change the mode first
+  const pending = getPendingImport(), advise = (id, on) => { document.getElementById(id).style.display = on ? "" : "none"; };   // they say: change the mode first
+  advise("previewMvHint", pending?.mvHeaders && currentMode() !== "mv");
+  advise("previewNetworkHint", pending?.network && currentMode() !== "network");
 }
 
 function _switchMode(mode) {
@@ -1354,7 +1373,7 @@ document.getElementById("draftStartFresh").addEventListener("click", () => {
   }
   _discardPending = false;
 
-  resetControls([...MAIN_SETTINGS, ...ADVANCED_SETTINGS, ...MV_SETTINGS, "plotTheme"]);
+  resetControls([...MAIN_SETTINGS, ...ADVANCED_SETTINGS, ...MV_SETTINGS, "netMeasure", ...NETWORK_SETTINGS, "plotTheme"]);
   appState.plotTheme = "default";
   storeItem("fosma-plot-theme", null);
   document.getElementById("effectType").value = "SMD";   // as on the first visit
@@ -1381,6 +1400,7 @@ document.getElementById("draftStartFresh").addEventListener("click", () => {
   addRow();
   hideDraftBanner();
   clearMV();
+  clearNetwork();
   _checkMvBadge();
   _checkAdvancedBadge();
   _hideCsvWarning();
@@ -1783,17 +1803,20 @@ const MAIN_SETTINGS     = ["tauMethod", "ciMethod"];
 const ADVANCED_SETTINGS = ["ciLevel", "mccMethod", "cumulativeOrder", "tfEstimator", "useTrimFill", "useTFAdjusted",
   "selMode", "selPreset", "selSides", "selWeightFn", "selDirection", "selCuts", "selWeights",
   "bayesPreset", "bayesMu0", "bayesSigmaMu", "bayesSigmaTau", "clusterCorrection", "rveWeighting", "rveRho", "threeLevelMethod", "fsnTrivial"];
-const MV_SETTINGS       = ["mvStruct", "mvMethod", "mvCiMethod", "mvSlopes", "mvRho"];   // and ciLevel, which both modes use
+const MV_SETTINGS       = ["mvStruct", "mvMethod", "mvCiMethod", "mvSlopes", "mvRho"];   // and ciLevel, which all modes use
+const NETWORK_SETTINGS  = ["netMethod", "netCiMethod", "netReference", "netDirection"];      // also ciLevel; and netMeasure, on which the table depends, like effectType
 
-// The confidence level has a menu in each mode. The analyses, sessions and reports read #ciLevel, so the other one must always show the same.
-// Called after every change of either; `from` is the one that was changed
+// The confidence level has a menu in each mode. The analyses, sessions and reports read #ciLevel, so the others must always show the same.
+// Called after every change of one; `from` is the one that was changed
+const CI_LEVELS = ["ciLevel", "mvCiLevel", "netCiLevel"];
 function _syncCiLevel(from = "ciLevel") {
   const { value } = document.getElementById(from);
-  for (const id of ["ciLevel", "mvCiLevel"]) document.getElementById(id).value = value;
+  for (const id of CI_LEVELS) document.getElementById(id).value = value;
   _checkAdvancedBadge();
   _checkMvBadge();
+  _checkNetworkBadge();
 }
-["ciLevel", "mvCiLevel"].forEach(id => document.getElementById(id).addEventListener("change", () => { _syncCiLevel(id); markStale(); }));
+CI_LEVELS.forEach(id => document.getElementById(id).addEventListener("change", () => { _syncCiLevel(id); markStale(); }));
 
 // Back to the defaults in index.html
 function resetControls(ids) {
@@ -1854,6 +1877,19 @@ function resetMvSettings() {
 
 document.getElementById("resetMv").addEventListener("click", resetMvSettings);
 
+// The badge is for what is behind the Settings button of Network mode; its other settings are in sight
+function _checkNetworkBadge() {
+  const custom = document.getElementById("netCiLevel").value !== "95";
+  document.getElementById("netBadge").style.display = custom ? "" : "none";
+  document.getElementById("netSettings").classList.toggle("settings-modified", custom);
+}
+
+// The measure stays, as the effect type does
+document.getElementById("resetNetwork").addEventListener("click", () => {
+  resetControls([...NETWORK_SETTINGS, "ciLevel"]);
+  updateNetworkWarnings();
+  markStale();
+});
 
 // ---------------- RVE ρ SLIDER + WEIGHTING SELECT ----------------
 {
@@ -1933,7 +1969,7 @@ function applySession(session) {
   // Apply settings. Those that the session lacks (older versions) get their default, not the value of the previous data.
   // So does a choice that is not one of the choices here, and a value of the wrong kind: these are listed in `unusable`.
   // A typed value is taken as it was typed, also if it cannot be used; the field then says why.
-  resetControls([...MAIN_SETTINGS, ...ADVANCED_SETTINGS, ...MV_SETTINGS]);
+  resetControls([...MAIN_SETTINGS, ...ADVANCED_SETTINGS, ...MV_SETTINGS, "netMeasure", ...NETWORK_SETTINGS]);
   const s = settings;
   const unusable = [];
   const el = id => document.getElementById(id);
@@ -2050,10 +2086,11 @@ function applySession(session) {
   renderRoBDomainTags();
   renderRoBDataGrid();
 
-  // Restore the mode, and the data of Multivariate mode
-  const mode = sessionMode(session), mv = session.mv;
+  // Restore the mode, and the data of the other modes
+  const mode = sessionMode(session), { mv, network } = session;
   if (!isMode(mode)) unusable.push("analysis mode");
   clearMV();
+  clearNetwork();
   _applyMode(isMode(mode) ? mode : "standard");
   if (mv) {
     choose("mvStruct",   mv.struct,   "multivariate Ψ structure");
@@ -2081,6 +2118,15 @@ function applySession(session) {
     }
     if (!document.getElementById("mvTableBody").children.length) addMVRow();
     updateMVValidationWarnings();
+  }
+  if (network) {
+    choose("netMeasure",   network.measure,   "network measure");
+    choose("netMethod",    network.method,    "network τ² method");
+    choose("netCiMethod",  network.ciMethod,  "network CI method");
+    choose("netDirection", network.direction, "network direction (which values are better)");
+    fillNetworkTable(el("netMeasure").value, network.rows ?? []);
+    if (isText(network.reference)) setNetworkReference(String(network.reference));       // also one that the table lacks: a message says so
+    else if (network.reference !== undefined) unusable.push("network reference treatment");
   }
 
   syncTrimFillState();
@@ -2343,12 +2389,24 @@ function init() {
     undoable,
   });
 
+  // Inject callbacks into ui-network.js (required before its table or session operations)
+  initNetwork({
+    appState,
+    markStale,
+    getCiAlpha,
+    showConvergenceToast,
+    onRunSuccess: () => { showFreshResults(); _buildJumpPill(); },
+    undoable,
+    examples: USE_EXAMPLES,
+  });
+
   // Wire the shared tooltip element into plots.js (removes "#tooltip" coupling)
   setTooltipElement(document.getElementById("tooltip"));
 
   // Names that change with the content, and messages that appear (ui-a11y.js)
   watchInputTable(document.getElementById("inputTable"), 1);
   watchInputTable(document.getElementById("mvTable"), 2);
+  watchInputTable(document.getElementById("netTable"), 2, "arm");
   watchContent(document.getElementById("outputSection"));
   watchContent(document.getElementById("importPreview"));
   watchScrollBoxes();
@@ -2395,7 +2453,7 @@ function init() {
   if (document.getElementById("mvTableBody").children.length === 0) {
     if (USE_EXAMPLES) populateMVExample(); else addMVRow();
   }
-
+  if (USE_EXAMPLES && !draft) populateNetworkExample();
 
   // Validate all rows
   document.querySelectorAll("#inputTable tr").forEach((row, i) => {
@@ -2882,7 +2940,11 @@ function showFreshResults() {
   _toggleResults.disabled = false;
   _toggleResults.removeAttribute("aria-disabled");
   _toggleResults.removeAttribute("title");
-  _reportButtons.forEach(btn => { btn.disabled = false; });
+  const { reportHTML, reportWord } = modeActions();              // of the run that has just ended
+  _reportButtons.forEach(btn => {
+    btn.disabled = !(btn.id === "exportReportDOCX" ? reportWord : reportHTML);
+    btn.title = btn.disabled ? "There is no report for this mode yet" : "";
+  });
 }
 
 // Back to the state before the first run: after loading a session, importing a file, or a run that fails. The old results
@@ -2895,10 +2957,10 @@ function clearResults(problem = "") {
   // What redrawCachedPlots() and the plot controls would draw again
   forestPlot.args = funnelPlot.args = caterpillarPlot.args = cumForestPlot.args = cumForestPlot.sourceStudies = null;
   cumFunnelPlot.studies = blupPlot.result = bayesState.result = pCurvePlot.result = pUniformPlot.result = null;
-  diagnosticsState.influence = bubblePlotState.bubbleResult = robOfRun = mvForestState.lastRes = null;
+  diagnosticsState.influence = bubblePlotState.bubbleResult = robOfRun = mvForestState.lastRes = networkState.last = null;
   _deferredDraws.clear();
 
-  document.getElementById("results").innerHTML = "";
+  document.getElementById("results").innerHTML = document.getElementById("networkSummary").innerHTML = "";
   hideResults();
   _buildJumpPill();
   staleBanner.style.display = "none";

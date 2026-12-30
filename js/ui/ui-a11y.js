@@ -86,10 +86,10 @@ export function rescueFocus(had, fallbacks = () => []) {
 }
 
 // Where rows and tags are removed and written again: their buttons and fields are found again by their place
-const BOXES = "#inputTable, #mvTableBody, #modTags, #scaleModTags, #interactionTags, #robDomainTags, #mvModTags";
+const BOXES = "#inputTable, #mvTableBody, #netTableBody, #modTags, #scaleModTags, #interactionTags, #robDomainTags, #mvModTags";
 
 /** The first cell of the table that is shown, or else Run */
-const tableStart = () => [...document.querySelectorAll("#inputTable input"), ...document.querySelectorAll("#mvTableBody input"), document.getElementById("run")];
+const tableStart = () => [...document.querySelectorAll("#inputTable input"), ...document.querySelectorAll("#mvTableBody input, #netTableBody input"), document.getElementById("run")];
 
 /**
  * The place of the element that has the focus. Call it before an action that may remove the element: it returns what can
@@ -156,8 +156,9 @@ const _inputTables = [];
  * a label), and keeps the names right when rows are added, removed or moved and when the columns change.
  * @param {HTMLTableElement} table      first row: the column headers
  * @param {number}           idColumns  how many columns at the left name the row (their own cells are named by number)
+ * @param {string}           what       what a row is
  */
-export function watchInputTable(table, idColumns) {
+export function watchInputTable(table, idColumns, what = "study") {
   const name = () => {
     const [head, ...all] = table.querySelectorAll("tr");
     if (!head) return;
@@ -175,7 +176,7 @@ export function watchInputTable(table, idColumns) {
       for (let c = 0; c < row.cells.length; c++) {
         for (const el of row.cells[c].children) {
           const text = el.classList.contains("convert-btn") ? `Median, SE or CI, ${rowName}`
-            : el.classList.contains("remove-btn") ? (label ? `Remove study, ${rowName}` : `Remove ${number}`)
+            : el.classList.contains("remove-btn") ? (label ? `Remove ${what}, ${rowName}` : `Remove ${number}`)
             : el.classList.contains("clear-btn") ? (label ? `Clear row, ${rowName}` : `Clear ${number}`)
             // A mean or SD that was not typed: where it comes from (data-from, set in ui-state.js)
             : `${columns[c]}, ${c < idColumns ? number : rowName}${el.dataset.from ? `, ${SOURCES[el.dataset.from]}` : ""}`;

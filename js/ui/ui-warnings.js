@@ -2,7 +2,7 @@
 // ui-warnings.js — Shared validation-panel primitives (leaf module)
 //
 // No ui.js import — avoids circular dependency.
-// Both Standard and Multivariate modes call renderWarningBlocks so styling
+// All modes call renderWarningBlocks so styling
 // and glyph conventions stay identical across modes.
 // =============================================================================
 
@@ -34,6 +34,8 @@ export function renderWarningBlocks(targetEl, { errors = [], warnings = [], hint
 export const EMPTY_HINT    = "Type one study per row, or import a CSV file. Then click Run.";
 export const EMPTY_HINT_MV = "Type one row per study and outcome, or import a CSV file. Then click Run.";
 
+export const EMPTY_HINT_NETWORK = "Type one row per study and treatment, or import a CSV file. Then click Run.";
+
 // Below the rows that are left out, if one of them lacks only a mean or SD of a group
 export const CONVERT_HINT = "Does a study report a median, SE or CI instead of a mean or SD? Click ± in its row to enter it.";
 
@@ -64,13 +66,53 @@ export const msgRepeatedOutcome = (label) =>
   `${escapeHTML(label)}: a second row with this Study ID and Outcome ID. Only the first one is used.`;
 
 // Values that a change of effect type took off the screen. keys: as from keyOf() in ui-table.js; groups: names of the groups
-// for which a median, SE or CI was entered (`groups` in profiles.js)
+// for which a median, SE or CI was entered (`groups` in profiles.js); by: what the columns depend on
 const KEPT_NAMES = { r: "r (correlation)", r_pre_post: "r (pre-post)", p: "p (number of predictors)", p_group1: "p (proportion in group 1)" };
 const listed = names => names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
-export const msgKept = (keys, groups = []) => [
-  keys.length && `Values typed under ${escapeHTML(listed(keys.map(k => KEPT_NAMES[k] ?? k)))} are not used by this effect type. They are kept, and come back with an effect type that has ${keys.length === 1 ? "this column" : "these columns"}.`,
+export const msgKept = (keys, groups = [], by = "effect type") => [
+  keys.length && `Values typed under ${escapeHTML(listed(keys.map(k => KEPT_NAMES[k] ?? k)))} are not used by this ${by}. They are kept, and come back with ${by === "measure" ? "a" : "an"} ${by} that has ${keys.length === 1 ? "this column" : "these columns"}.`,
   groups.length && `The median, SE or CI entered for ${escapeHTML(listed(groups.map(name => name || "a single group")))} is not used by this effect type. It is kept, and comes back with an effect type that has ${groups.length === 1 ? "this group" : "these groups"}.`,
 ].filter(Boolean).join(" ");
+
+// ── Network mode ──
+const quoted = names => listed(names.map(name => `“${escapeHTML(name)}”`));
+const RATIOS = { OR: "odds ratio", RR: "risk ratio", IRR: "rate ratio" };
+
+export const msgArmTwice = (study, treatment) =>
+  `${escapeHTML(study)}: more than one row with the treatment “${escapeHTML(treatment)}”. A study can have only one arm per treatment.`;
+
+// reason: as from networkArms() in network.js
+export const msgStudyLeftOut = (study, reason, measure) => `${escapeHTML(study)}: ${{
+  few_arms:   "a comparison needs two arms with complete data",
+  no_events:  `no arm has events, so the study says nothing about the ${RATIOS[measure]}`,
+  all_events: `in every arm all participants have the event, so the study says nothing about the ${RATIOS[measure]}`,
+  extreme:    "the numbers are too large or too small to calculate with",
+}[reason]}. This study is left out.`;
+
+export const msgTreatmentsLeftOut = names =>
+  `Not in the network, because no study that is used has ${names.length === 1 ? "it" : "them"}: ${names.map(escapeHTML).join(", ")}.`;
+
+// what: "treatments" or "studies"
+export const msgAlike = (names, what) =>
+  `${quoted(names)} are read as different ${what}, but the names differ only in capitals or spaces. If they are the same, write them the same way.`;
+
+export const msgZeroCells = (studies, measure) =>
+  `${measure === "IRR" ? "An arm has no events, so 0.5 is added to the events of all arms" : "In an arm nobody or everybody has the event, so 0.5 is added to the numbers with and without the event in all arms"}: ${studies.map(escapeHTML).join(", ")}.`;
+
+export const msgLowVariances = studies =>
+  `The variance is set to 1e-8, the lowest that the app uses, and the study can get a very large weight: ${studies.map(escapeHTML).join(", ")}.`;
+
+export const msgTwoTreatments = () =>
+  "The network has only two treatments, so this is an ordinary meta-analysis. Standard mode has more for it, such as tests for publication bias.";
+
+export const msgNoReference = (chosen, used, inTable) =>
+  `The reference treatment “${escapeHTML(chosen)}” is ${inTable ? "in no study that is used" : "not in the table"}. The results use “${escapeHTML(used)}” instead, until you choose another one.`;
+
+export const msgNoT = () =>
+  "The network has no degrees of freedom left, so there is no t-distribution to use. The intervals use the normal distribution.";
+
+export const msgNotRanked = () =>
+  "The treatments are not ranked. Choose under Better whether small or large values are better, then click Run.";
 
 export const msgLoneGroup = (group, label) =>
   `Group “${escapeHTML(group)}” has only one study (${escapeHTML(label)}).`;

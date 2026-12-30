@@ -10,6 +10,7 @@
 const BOXES = [
   ["#inputTableWrap", "Study data table"],
   ["#mvTableScroll", "Multivariate data table"],
+  ["#netTableScroll", "Network data table"],
   [".preview-table-wrap", "Rows of the file"],
   ["#robDataGrid", null],
   ["#jumpPill", null],

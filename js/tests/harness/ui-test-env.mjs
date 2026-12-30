@@ -82,6 +82,18 @@ export const fillMV = (rows, moderators = []) => {
     values.forEach((v, i) => { inputs[i].value = String(v); });
   });
 };
+// Network mode. rows: [study, treatment, ...the numbers of the measure]
+export const fillNetwork = (measure, rows) => {
+  $("modeNetwork").click();
+  if ($("netMeasure").value !== measure) choose("netMeasure", measure);
+  $("netTableBody").replaceChildren();
+  rows.forEach(values => {
+    $("netAddRow").click();
+    const inputs = $("netTableBody").lastElementChild.querySelectorAll("input");
+    values.forEach((v, i) => { inputs[i].value = String(v); });
+  });
+  choose("netReference", $("netReference").value);               // checks the table at once, so that the menu has the treatments
+};
 export const removeTag = (containerId, name) => [...$(containerId).children].find(tag => tag.textContent.includes(name)).querySelector("button").click();
 export const upload = async (inputId, name, text) => {
   Object.defineProperty($(inputId), "files", { configurable: true, value: [new window.File([text], name)] });
