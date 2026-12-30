@@ -57,7 +57,7 @@ chk("Dogliotti, OR: as in R", !differs("Dogliotti 2014", "OR"), differs("Dogliot
 chk("the summary: studies, treatments, τ²", /19 studies · 8 treatments · τ² = 0\.023 \(REML\)/.test(screenText("networkSummary")), screenText("networkSummary"));
 chk("without a direction no ranking, and the reason", networkState.last.ranking === null && screenText("networkSummary").includes("The treatments are not ranked. Choose under Better"), screenText("networkSummary"));
 chk("only the results of this mode are shown", $("networkSection").style.display === "" && $("results").innerHTML === "" && [...document.querySelectorAll("[data-results-of]:not([data-results-of=network])")].every(el => el.style.display === "none"));
-chk("no report is offered, and the buttons say why", ["exportReportHTML", "exportReportPDF", "exportReportDOCX"].every(id => $(id).disabled && $(id).title));
+chk("all three reports are offered", ["exportReportHTML", "exportReportPDF", "exportReportDOCX"].every(id => !$(id).disabled && !$(id).title));
 chk("the study without events is left out, with the reason", messages("warning").includes("WASPO, 2007: no arm has events, so the study says nothing about the odds ratio. This study is left out."), messages());
 chk("  and the run keeps that message as plain text", networkState.last.messages.length === 1 && networkState.last.messages[0].startsWith("WASPO, 2007:"), networkState.last.messages.join());
 const { arms, inconsistency, reference, mode, measure, alpha, res } = networkState.last;

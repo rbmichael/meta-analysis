@@ -90,12 +90,15 @@ export const studyLeftOutReason = (reason, measure) => ({
 }[reason]);
 export const msgStudyLeftOut = (study, reason, measure) => `${escapeHTML(study)}: ${studyLeftOutReason(reason, measure)}. This study is left out.`;
 
+// forReport, here and below: the text for a report, which cannot say what to do on the page
+export const msgArmLeftOut = (label, reason) => `${escapeHTML(label)}: ${escapeHTML(reason)}. This arm is left out.`;
+
 export const msgTreatmentsLeftOut = names =>
   `Not in the network, because no study that is used has ${names.length === 1 ? "it" : "them"}: ${names.map(escapeHTML).join(", ")}.`;
 
 // what: "treatments" or "studies"
-export const msgAlike = (names, what) =>
-  `${quoted(names)} are read as different ${what}, but the names differ only in capitals or spaces. If they are the same, write them the same way.`;
+export const msgAlike = (names, what, forReport = false) =>
+  `${quoted(names)} are read as different ${what}, but the names differ only in capitals or spaces.${forReport ? "" : " If they are the same, write them the same way."}`;
 
 export const msgZeroCells = (studies, measure) =>
   `${measure === "IRR" ? "An arm has no events, so 0.5 is added to the events of all arms" : "In an arm nobody or everybody has the event, so 0.5 is added to the numbers with and without the event in all arms"}: ${studies.map(escapeHTML).join(", ")}.`;
@@ -103,11 +106,11 @@ export const msgZeroCells = (studies, measure) =>
 export const msgLowVariances = studies =>
   `The variance is set to 1e-8, the lowest that the app uses, and the study can get a very large weight: ${studies.map(escapeHTML).join(", ")}.`;
 
-export const msgTwoTreatments = () =>
-  "The network has only two treatments, so this is an ordinary meta-analysis. Standard mode has more for it, such as tests for publication bias.";
+export const msgTwoTreatments = (forReport = false) =>
+  `The network has only two treatments, so this is an ordinary meta-analysis.${forReport ? "" : " Standard mode has more for it, such as tests for publication bias."}`;
 
-export const msgNoReference = (chosen, used, inTable) =>
-  `The reference treatment “${escapeHTML(chosen)}” is ${inTable ? "in no study that is used" : "not in the table"}. The results use “${escapeHTML(used)}” instead, until you choose another one.`;
+export const msgNoReference = (chosen, used, inTable, forReport = false) =>
+  `The reference treatment “${escapeHTML(chosen)}” is ${inTable ? "in no study that is used" : forReport ? "not in the data" : "not in the table"}. The results use “${escapeHTML(used)}” instead${forReport ? "" : ", until you choose another one"}.`;
 
 export const msgNoT = () =>
   "The network has no degrees of freedom left, so there is no t-distribution to use. The intervals use the normal distribution.";

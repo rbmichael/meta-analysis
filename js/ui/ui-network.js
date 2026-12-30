@@ -30,7 +30,7 @@ import { hBtn } from "./ui-render.js";
 import { cellNumber, cellProblem, isMissingText } from "./ui-settings.js";
 import { isEmptyRow } from "./ui-state.js";
 import { commitPendingDelete, hideUndoToast, moveNeighbour, networkFileMeasure, refreshPreviewUI, registerDeleteCompanion, showUndoToast } from "./ui-table.js";
-import { describeProblems, EMPTY_HINT_NETWORK, msgAlike, msgArmTwice, msgExcluded, msgKept, msgLowVariances, msgNoReference, msgNoT, msgNotRanked, msgStudyLeftOut, msgTreatmentsLeftOut, msgTwoTreatments,
+import { describeProblems, EMPTY_HINT_NETWORK, msgAlike, msgArmLeftOut, msgArmTwice, msgExcluded, msgKept, msgLowVariances, msgNoReference, msgNoT, msgNotRanked, msgStudyLeftOut, msgTreatmentsLeftOut, msgTwoTreatments,
   msgZeroCells, renderWarningBlocks, studyLeftOutReason } from "./ui-warnings.js";
 import { networkExample } from "./network-examples.js";
 
@@ -242,9 +242,12 @@ function _isConnected({ studies, treatments }) {
 }
 
 // Checks the table: marks its cells, and returns the arms (networkArms()), the reference treatment that applies, the messages (escaped HTML) and what is left out
-// ({ label, reason }, plain text, for the study table and the reports). Used by the messages below the table and by the run, so that both say the same.
+// ({ label, reason, report }, plain text, for the study table; report: the reason without the advice on what to type, as in Standard mode).
+// Used by the messages below the table and by the run, so that both say the same. reportWarnings: the messages for the reports, in other words
+// where those for the page say what to do there
 function _prepare() {
-  const measure = tableMeasure(), columns = columnsOf(measure), errors = [], warnings = [], typed = [], excluded = [];
+  const measure = tableMeasure(), columns = columnsOf(measure), errors = [], warnings = [], typed = [], excluded = [], reportWarnings = [];
+  const warn = (message, inReport = message) => { warnings.push(message); reportWarnings.push(inReport); };
   _rows().forEach((row, i) => {
     row.classList.remove("row-error");
     row.querySelectorAll("input").forEach(input => input.classList.remove("input-error"));
@@ -256,16 +259,18 @@ function _prepare() {
 
   // Rows that cannot be used
   arms.arms.forEach(({ row: i, errors: wrong }) => {
-    const { row, texts, label } = typed[i], problems = columns.filter(field => wrong[field]).map(field => {
-      _cell(row, field).classList.add("input-error");
+    const { row, texts, label } = typed[i], wrongFields = columns.filter(field => wrong[field]);
+    const problem = forReport => field => {
       const text = texts[field], name = LABELS[field];
       if (isMissingText(text)) return `${name} is missing`;
-      return field in COLUMNS && !Number.isFinite(cellNumber(text)) ? cellProblem(name, text) : wrong[field].replace(field, name);
-    });
-    row.classList.toggle("row-error", problems.length > 0);
-    if (!problems.length) return;
-    warnings.push(msgExcluded(label, describeProblems(problems)));
-    excluded.push({ label, reason: describeProblems(problems) });
+      return field in COLUMNS && !Number.isFinite(cellNumber(text)) ? cellProblem(name, text, forReport) : wrong[field].replace(field, name);
+    };
+    wrongFields.forEach(field => _cell(row, field).classList.add("input-error"));
+    row.classList.toggle("row-error", wrongFields.length > 0);
+    if (!wrongFields.length) return;
+    const reason = describeProblems(wrongFields.map(problem(false))), inReport = describeProblems(wrongFields.map(problem(true)));
+    warn(msgExcluded(label, reason), msgArmLeftOut(label, inReport));
+    excluded.push({ label, reason, report: inReport });
   });
   for (const { study, treatment } of arms.duplicates) {
     errors.push(msgArmTwice(study, treatment));
@@ -274,22 +279,22 @@ function _prepare() {
 
   // Studies and treatments
   for (const { study, reason } of arms.leftOut) {
-    warnings.push(msgStudyLeftOut(study, reason, measure));
+    warn(msgStudyLeftOut(study, reason, measure));
     excluded.push({ label: study, reason: studyLeftOutReason(reason, measure) });
   }
-  if (arms.studies.length && arms.treatmentsLeftOut.length) warnings.push(msgTreatmentsLeftOut(arms.treatmentsLeftOut));
+  if (arms.studies.length && arms.treatmentsLeftOut.length) warn(msgTreatmentsLeftOut(arms.treatmentsLeftOut));
   const namesOf = field => [...new Set(typed.map(({ texts }) => texts[field]).filter(Boolean))], names = namesOf("treatment");
-  for (const list of _alike(names)) warnings.push(msgAlike(list, "treatments"));
-  for (const list of _alike(namesOf("study"))) warnings.push(msgAlike(list, "studies"));
-  if (arms.zero.length) warnings.push(msgZeroCells(arms.zero, measure));
-  if (arms.clamped.length) warnings.push(msgLowVariances(arms.clamped));
+  for (const list of _alike(names)) warn(msgAlike(list, "treatments"), msgAlike(list, "treatments", true));
+  for (const list of _alike(namesOf("study"))) warn(msgAlike(list, "studies"), msgAlike(list, "studies", true));
+  if (arms.zero.length) warn(msgZeroCells(arms.zero, measure));
+  if (arms.clamped.length) warn(msgLowVariances(arms.clamped));
 
   // The network
   if (typed.length && arms.error && !arms.duplicates.length)
     errors.push(arms.leftOut.some(s => s.reason !== "few_arms") ? "No study can be used, for the reasons given below." : escapeHTML(arms.error));
   if (arms.studies.length) {
     if (!_isConnected(arms)) errors.push(escapeHTML(networkMeta(arms.studies).error));
-    else if (arms.treatments.length === 2) warnings.push(msgTwoTreatments());
+    else if (arms.treatments.length === 2) warn(msgTwoTreatments(), msgTwoTreatments(true));
   }
 
   const first = arms.treatments[0] ?? names[0];
@@ -297,8 +302,8 @@ function _prepare() {
   const chosen = el("netReference").value;
   let reference = first;
   if (chosen && arms.treatments.includes(chosen)) reference = chosen;
-  else if (chosen && arms.treatments.length) warnings.push(msgNoReference(chosen, first, names.includes(chosen)));
-  return { measure, arms, reference, errors, warnings, excluded, isEmpty: !typed.length };
+  else if (chosen && arms.treatments.length) warn(msgNoReference(chosen, first, names.includes(chosen)), msgNoReference(chosen, first, names.includes(chosen), true));
+  return { measure, arms, reference, errors, warnings, excluded, reportWarnings, isEmpty: !typed.length };
 }
 
 function _showMessages({ errors, warnings, isEmpty }) {
@@ -314,7 +319,7 @@ export function updateNetworkWarnings() {
 // ── Run ──────────────────────────────────────────────────────────────────────
 export function runNetworkAnalysis() {
   clearTimeout(_timer);
-  const checked = _prepare(), { measure, arms, reference, errors, warnings, excluded, isEmpty } = checked;
+  const checked = _prepare(), { measure, arms, reference, errors, warnings, excluded, reportWarnings, isEmpty } = checked;
   const failed = problem => { if (problem) errors.push(escapeHTML(problem)); _showMessages(checked); return false; };
   if (isEmpty || errors.length) return failed();
 
@@ -332,11 +337,12 @@ export function runNetworkAnalysis() {
   _showMessages(checked);
   if (!res.convergence.converged) _deps.showConvergenceToast([res.convergence.source]);
 
-  // The messages are escaped HTML; the reports take plain text
+  // The messages are escaped HTML; the results take plain text
   const toText = html => { const box = document.createElement("div"); box.innerHTML = html; return box.textContent; };
+  const texts = list => [...list, ...(res.noT ? [msgNoT()] : [])].map(toText);
   networkState.last = _deps.appState.reportArgs = {
     mode: "network", measure, method, ciMethod, alpha, smallIsGood, reference: res.treatments.indexOf(reference),
-    arms, res, inconsistency, ranking, notRanked: ranking ? "" : toText(msgNotRanked()), excluded, messages: [...warnings, ...(res.noT ? [msgNoT()] : [])].map(toText),
+    arms, res, inconsistency, ranking, notRanked: ranking ? "" : toText(msgNotRanked()), excluded, messages: texts(warnings), reportMessages: texts(reportWarnings),
   };
   networkState.pageSize = _pageSize();                      // a browser may have put back an earlier choice when the page was loaded
   showResultsOf("network");

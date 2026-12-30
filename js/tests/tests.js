@@ -16,12 +16,12 @@ import { parseCSV, detectCsvFormat, parseNumberWithDecimal } from "../io/csv.js"
 import { goshCompute, GOSH_MAX_ENUM_K, GOSH_MAX_K, GOSH_DEFAULT_MAX_SUBSETS } from "../stats/gosh.js";
 // ── Export-parity harness imports ────────────────────────────────────────────
 import { fmt, fmtBy, fmtEst, fmtSE, fmtVar, fmtSigned, fmtInterval, fmtPct, fmtReported, fmtWeight, fmtIC, fmtCount, fmtBF, fmtP, fmtP_APA, fmtLevel } from "../core/format.js";
-import { runAnalysisHeadless, computeStudies, buildReportArgs } from "./analysis-headless.js";
+import { runAnalysisHeadless, computeStudies, buildReportArgs, runNetworkHeadless } from "./analysis-headless.js";
 import { summaryData, pubBiasData, regressionData, regressionFittedData, locationScaleData, locationScaleNote, influenceData, subgroupData, studyTableData, conversionData,
          selModelData, pCurveData, puniformData, rveData, threeLevelData, bayesData,
-         mvPooledData, mvHeterogeneityData, mvCovarianceData, mvCorrelationData, mvTestsData, regressionProblem, exactFitNote, noWaapTest, noBiasTest, noRobustBiasTest, noBeggTest, sensitivityData, clusterProblem, rveNote, robustDf } from "../io/sections.js";
-import { buildTableAPA } from "../io/report.js";
-import { docSectionXML, docMVSectionXML } from "../io/docx.js";
+         mvPooledData, mvHeterogeneityData, mvCovarianceData, mvCorrelationData, mvTestsData, regressionProblem, exactFitNote, noWaapTest, noBiasTest, noRobustBiasTest, noBeggTest, sensitivityData, clusterProblem, rveNote, robustDf, networkReportTables } from "../io/sections.js";
+import { buildTableAPA, networkTableHTML } from "../io/report.js";
+import { docSectionXML, docMVSectionXML, networkTableDocx } from "../io/docx.js";
 import fixtureSmReml     from "./fixtures/fixture_smd_reml_normal.mjs";
 import fixtureSmKh       from "./fixtures/fixture_smd_reml_kh.mjs";
 import fixtureBcgReg     from "./fixtures/fixture_bcg_regression.mjs";
@@ -39,6 +39,7 @@ import fixtureGlmm       from "./fixtures/fixture_glmm.mjs";
 import fixtureGlmmReg    from "./fixtures/fixture_glmmRegression.mjs";
 import fixtureConvert    from "./fixtures/fixture_convert.mjs";
 import fixtureLocScale, { perModerator as fixtureLocScaleTests } from "./fixtures/fixture_location_scale.mjs";
+import fixturesNetwork from "./fixtures/fixture_network.mjs";
 
 // Tolerances vary by field:
 //   FE, RE  — absolute 0.01   (pooled estimates are on a stable scale)
@@ -9390,11 +9391,47 @@ for (const [name, benchmarks, run] of [["P-CURVE", PCURVE_BENCHMARKS, pCurve], [
     return "";
   }
 
+  // Network mode: the fixture has rows of a table, cell by cell, which must be in that table of the HTML report and of the Word report
+  function runNetworkParityFixture({ rawData, type, opts, expected, says = [] }) {
+    const args = runNetworkHeadless(rawData, type, opts);
+    const tables = networkReportTables(args);
+    // The rows of a table as lists of the texts of their cells, from the markup of each report
+    const unescape = s => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
+    const tidy = s => unescape(s).replace(/\s+/g, " ").trim();
+    const read = {
+      HTML: xml => [...xml.matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map(r => [...r[1].matchAll(/<td>([\s\S]*?)<\/td>/g)].map(c => tidy(c[1].replace(/<[^>]+>/g, "")))),
+      DOCX: xml => [...xml.matchAll(/<w:tr>([\s\S]*?)<\/w:tr>/g)].map(r => [...r[1].matchAll(/<w:tc>([\s\S]*?)<\/w:tc>/g)].map(c => tidy([...c[1].matchAll(/<w:t[^>]*>([^<]*)<\/w:t>/g)].map(t => t[1]).join("")))),
+    };
+    const report = section => {
+      const parts = tables.filter(t => t.id === section);
+      return { HTML: parts.map(t => networkTableHTML(t, 1)).join(""), DOCX: parts.map(t => networkTableDocx(t, 1).join("")).join("") };
+    };
+    let fixtureOk = expected.length > 0;
+    for (const { section, cells } of expected) {
+      const xml = report(section), wanted = JSON.stringify(cells);
+      const missing = Object.keys(read).filter(where => !read[where](xml[where]).some(row => JSON.stringify(row) === wanted));
+      if (missing.length) { console.log(`  FAIL [${cells[0]}]: the row ${wanted} is not in ${section} ${missing.join(" + ")}`); fixtureOk = false; }
+      else console.log(`  ok  ${section}: ${cells[0]}`);
+    }
+    for (const { section, text } of says) {
+      const xml = report(section);
+      const missing = [["HTML", tidy(xml.HTML.replace(/<[^>]+>/g, ""))], ["DOCX", extractWt(xml.DOCX)]].filter(([, t]) => !t.includes(text)).map(([where]) => where);
+      if (missing.length) { console.log(`  FAIL: '${text}' is not in ${section} ${missing.join(" + ")}`); fixtureOk = false; }
+    }
+    if (!fixtureOk) onParityFail();
+  }
+
   // Run one fixture: compute → build reportArgs → check each expected field.
   // Supports fixture.mode === 'mv' for the multivariate pipeline.
   // Expected entries may include an optional 'd' field (decimal places for fmt).
   function runParityFixture(fixture) {
     console.log(`--- ${fixture.name} ---`);
+
+    // ── Network path ─────────────────────────────────────────────────────────
+    if (fixture.mode === "network") {
+      runNetworkParityFixture(fixture);
+      return;
+    }
 
     // ── Multivariate path ────────────────────────────────────────────────────
     if (fixture.mode === "mv") {
@@ -9519,6 +9556,7 @@ for (const [name, benchmarks, run] of [["P-CURVE", PCURVE_BENCHMARKS, pCurve], [
   runParityFixture(fixtureLocScale);
   runParityFixture(fixtureLocScaleTests);
   runParityFixture(fixtureConvert);
+  fixturesNetwork.forEach(runParityFixture);
 
   console.log(parityPass
     ? "\n✅ ALL EXPORT PARITY TESTS PASSED"

@@ -3891,7 +3891,16 @@ treatment, and whether small or large values are better. The last one is needed 
 
 <p>The studies must connect all treatments. If the network has separate parts, there are no results, and a message
 below the table names the parts.</p>`,
-        citations: [],
+        citations: [
+          "Dias, S., Welton, N. J., Caldwell, D. M., &amp; Ades, A. E. (2010). Checking consistency in mixed treatment comparison meta-analysis. <em>Statistics in Medicine, 29</em>(7–8), 932–944.",
+          "Higgins, J. P. T., Jackson, D., Barrett, J. K., Lu, G., Ades, A. E., &amp; White, I. R. (2012). Consistency and inconsistency in network meta-analysis: Concepts and models for multi-arm studies. <em>Research Synthesis Methods, 3</em>(2), 98–110.",
+          "Jackson, D., White, I. R., &amp; Riley, R. D. (2013). A matrix-based method of moments for fitting the multivariate random effects model for meta-analysis and meta-regression. <em>Biometrical Journal, 55</em>(2), 231–245.",
+          "Krahn, U., Binder, H., &amp; König, J. (2013). A graphical tool for locating inconsistency in network meta-analyses. <em>BMC Medical Research Methodology, 13</em>, 35.",
+          "König, J., Krahn, U., &amp; Binder, H. (2013). Visualizing the flow of evidence in network meta-analysis and characterizing mixed treatment comparisons. <em>Statistics in Medicine, 32</em>(30), 5414–5429.",
+          "Rücker, G. (2012). Network meta-analysis, electrical networks and graph theory. <em>Research Synthesis Methods, 3</em>(4), 312–324.",
+          "Rücker, G., &amp; Schwarzer, G. (2014). Reduce dimension or reduce weights? Comparing two approaches to multi-arm studies in network meta-analysis. <em>Statistics in Medicine, 33</em>(25), 4353–4369.",
+          "Rücker, G., &amp; Schwarzer, G. (2015). Ranking treatments in frequentist network meta-analysis works without resampling methods. <em>BMC Medical Research Methodology, 15</em>, 58.",
+        ],
       },
 
     ],

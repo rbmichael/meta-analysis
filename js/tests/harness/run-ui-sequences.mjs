@@ -98,8 +98,7 @@ const visible = el => {
 const snapshot = async () => {
   setViews();
   await run();
-  const net = currentMode() === "network";                      // no reports yet
-  const html = net ? "" : await report(), word = net ? "" : await wordText();        // building the report also draws the plots of closed panels
+  const html = await report(), word = await wordText();           // building the report also draws the plots of closed panels
   await new Promise(r => setTimeout(r, 200));                  // panels fade out
   return {
     settings: settings.map(el => `${el.id}=${el.type === "checkbox" ? el.checked : el.value}${el.closest("#mvSettings, #mvStripControls, #netSettings, #netStripControls") ? "" : el.disabled ? " disabled" : ""}`),

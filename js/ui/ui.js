@@ -916,7 +916,7 @@ defineModes({
     exportCSV:  _exportStandardCSV,
     runNote:    _standardRunNote,                                      // what the overlay adds during a run, or ""
     run:        _runStandardAnalysis,                                  // returns "" or, if there are no results, the reason
-    reportHTML: _standardReportHTML,                                   // of the last run, which was one in this mode; null: no report, and its button is off
+    reportHTML: _standardReportHTML,                                   // of the last run, which was one in this mode
     reportWord: _standardReportWord,
     pageKeys:   { ArrowLeft: "forestPrev", ArrowRight: "forestNext" }, // the buttons that these keys press while its results are shown
   },
@@ -948,8 +948,8 @@ defineModes({
     exportCSV:  () => { const { headers, rows } = networkCSV(); downloadBlob(serializeCSV(headers, rows), "network_meta_data.csv", "text/csv;charset=utf-8;"); },
     runNote:    () => "",
     run:        () => runNetworkAnalysis() ? "" : "No results: see the messages below the table.",
-    reportHTML: null,
-    reportWord: null,
+    reportHTML: _networkReportHTML,
+    reportWord: _networkReportWord,
     pageKeys:   { ArrowLeft: "netForestPrev", ArrowRight: "netForestNext" },
   },
 });
@@ -1493,6 +1493,20 @@ async function _mvReportHTML(build) {
     { reportCSS, buildTableAPA, buildFigureAPA, rho: appState.reportArgs.mvRho, messages: appState.reportArgs.mvMessages },
   ));
   return { html, downloadHTML: mvDownloadHTML, openPrintPreview: mvOpenPrintPreview };
+}
+
+// The arguments of the last run, with the look and the page of the plots as they are now
+const _networkReportArgs = () => ({ ...appState.reportArgs, plotTheme: appState.plotTheme, forestPage: { pageSize: networkState.pageSize, currentPage: networkState.page } });
+
+async function _networkReportHTML(build) {
+  const { buildNetworkReport, downloadHTML, openPrintPreview } = await getReport();
+  const html = build(() => buildNetworkReport(_networkReportArgs()));
+  const name = "network-meta-analysis-report.html";
+  return { html, downloadHTML: text => downloadHTML(text, name), openPrintPreview: text => openPrintPreview(text, name) };
+}
+
+function _networkReportWord({ buildNetworkDocx }) {
+  return buildNetworkDocx({ ..._networkReportArgs(), exportScale: appState.exportScale });
 }
 
 async function _standardReportHTML(build) {
@@ -2940,11 +2954,7 @@ function showFreshResults() {
   _toggleResults.disabled = false;
   _toggleResults.removeAttribute("aria-disabled");
   _toggleResults.removeAttribute("title");
-  const { reportHTML, reportWord } = modeActions();              // of the run that has just ended
-  _reportButtons.forEach(btn => {
-    btn.disabled = !(btn.id === "exportReportDOCX" ? reportWord : reportHTML);
-    btn.title = btn.disabled ? "There is no report for this mode yet" : "";
-  });
+  _reportButtons.forEach(btn => { btn.disabled = false; });
 }
 
 // Back to the state before the first run: after loading a session, importing a file, or a run that fails. The old results

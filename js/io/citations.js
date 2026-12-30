@@ -5,6 +5,7 @@
 //
 //   collectCitations(args, plotShown) → keys of CITATIONS for the methods used. args: as for buildReport()
 //   mvCitations()                     → the same for the Multivariate reports
+//   networkCitations(args)            → the same for the Network reports. args: appState.reportArgs after a run in Network mode
 //   references(keys)                  → their texts as HTML, in alphabetical order
 
 import { conversionWorks, hasHTZ, pCurveProblem, regressionProblem, selModelProblem } from "./sections.js";
@@ -105,6 +106,16 @@ export const CITATIONS = {
   ORCHARD: `Nakagawa, S., Lagisz, M., O'Dea, R. E., Rutkowska, J., Yang, Y., Noble, D. W. A., &amp; Senior, A. M. (2021). The orchard plot: Cultivating a forest plot for use in ecology, evolution, and beyond. <em>Research Synthesis Methods, 12</em>(1), 4–12. <a href="https://doi.org/10.1002/jrsm.1424">https://doi.org/10.1002/jrsm.1424</a>`,
   GOSH: `Olkin, I., Dahabreh, I. J., &amp; Trikalinos, T. A. (2012). GOSH — a graphical display of study heterogeneity. <em>Research Synthesis Methods, 3</em>(3), 214–223. <a href="https://doi.org/10.1002/jrsm.1053">https://doi.org/10.1002/jrsm.1053</a>`,
 
+  // Network meta-analysis
+  NET: `Rücker, G. (2012). Network meta-analysis, electrical networks and graph theory. <em>Research Synthesis Methods, 3</em>(4), 312–324. <a href="https://doi.org/10.1002/jrsm.1058">https://doi.org/10.1002/jrsm.1058</a>`,
+  NET_MULTIARM: `Rücker, G., &amp; Schwarzer, G. (2014). Reduce dimension or reduce weights? Comparing two approaches to multi-arm studies in network meta-analysis. <em>Statistics in Medicine, 33</em>(25), 4353–4369. <a href="https://doi.org/10.1002/sim.6236">https://doi.org/10.1002/sim.6236</a>`,
+  NET_RANK: `Rücker, G., &amp; Schwarzer, G. (2015). Ranking treatments in frequentist network meta-analysis works without resampling methods. <em>BMC Medical Research Methodology, 15</em>, 58. <a href="https://doi.org/10.1186/s12874-015-0060-8">https://doi.org/10.1186/s12874-015-0060-8</a>`,
+  NET_DL: `Jackson, D., White, I. R., &amp; Riley, R. D. (2013). A matrix-based method of moments for fitting the multivariate random effects model for meta-analysis and meta-regression. <em>Biometrical Journal, 55</em>(2), 231–245. <a href="https://doi.org/10.1002/bimj.201200152">https://doi.org/10.1002/bimj.201200152</a>`,
+  NET_Q: `Krahn, U., Binder, H., &amp; König, J. (2013). A graphical tool for locating inconsistency in network meta-analyses. <em>BMC Medical Research Methodology, 13</em>, 35. <a href="https://doi.org/10.1186/1471-2288-13-35">https://doi.org/10.1186/1471-2288-13-35</a>`,
+  NET_DESIGN: `Higgins, J. P. T., Jackson, D., Barrett, J. K., Lu, G., Ades, A. E., &amp; White, I. R. (2012). Consistency and inconsistency in network meta-analysis: Concepts and models for multi-arm studies. <em>Research Synthesis Methods, 3</em>(2), 98–110. <a href="https://doi.org/10.1002/jrsm.1044">https://doi.org/10.1002/jrsm.1044</a>`,
+  NET_SPLIT: `Dias, S., Welton, N. J., Caldwell, D. M., &amp; Ades, A. E. (2010). Checking consistency in mixed treatment comparison meta-analysis. <em>Statistics in Medicine, 29</em>(7–8), 932–944. <a href="https://doi.org/10.1002/sim.3767">https://doi.org/10.1002/sim.3767</a>`,
+  NET_SHARE: `König, J., Krahn, U., &amp; Binder, H. (2013). Visualizing the flow of evidence in network meta-analysis and characterizing mixed treatment comparisons. <em>Statistics in Medicine, 32</em>(30), 5414–5429. <a href="https://doi.org/10.1002/sim.6001">https://doi.org/10.1002/sim.6001</a>`,
+
   // Bayesian analysis
   BAYES: `Gelman, A., Carlin, J. B., Stern, H. S., Dunson, D. B., Vehtari, A., &amp; Rubin, D. B. (2013). <em>Bayesian data analysis</em> (3rd ed.). CRC Press.`,
   BAYES_PRIOR: `Friede, T., Röver, C., Wandel, S., &amp; Neuenschwander, B. (2017). Meta-analysis of few small studies in orphan diseases. <em>Research Synthesis Methods, 8</em>(1), 79–91. <a href="https://doi.org/10.1002/jrsm.1217">https://doi.org/10.1002/jrsm.1217</a>`,
@@ -204,6 +215,23 @@ export function collectCitations(args, plotShown = () => false) {
 }
 
 export const mvCitations = () => ["MV", "MV2", "MV3", "Q", "I2", "REML", "AIC", "BIC"];
+
+// The model, then only what the run did: without degrees of freedom there is no τ², Q, I² or prediction interval, and a test or a ranking that was not made has no paper
+export function networkCitations({ method, res, ranking, inconsistency: inc }) {
+  const keys = new Set(["NET"]), add = (...names) => names.forEach(name => keys.add(name));
+  if (res.designs.some(d => d.treatments.length > 2)) add("NET_MULTIARM");
+  if (res.df > 0) add(ESTIMATOR[method], ...method === "DL" ? ["NET_DL"] : [], "Q", "I2", "PI");
+  if (res.dist === "t") add("T");
+  if (!inc.error) {
+    if (!inc.within.reason || !inc.between.reason) add("NET_Q");       // Q within and between designs
+    if (!inc.between.reason) add("NET_DESIGN");                        // the design-by-treatment test
+    if (!inc.random.reason && inc.within.df > 0) add("DL", "NET_DL");  // τ² within designs, by moments whatever the estimator is
+    if (inc.comparisons.some(c => c.k && !c.reason)) add("NET_SPLIT");                     // direct against indirect
+    if (inc.comparisons.some(c => c.k && c.reason !== "one_design")) add("NET_SHARE");     // a share of direct evidence is shown
+  }
+  if (ranking) add("NET_RANK");
+  return [...keys];
+}
 
 const plain = html => html.replace(/<[^>]+>/g, "").replace(/&amp;/g, "&");
 export const references = keys => [...new Set(keys.map(key => CITATIONS[key]).filter(Boolean))].sort((a, b) => plain(a).localeCompare(plain(b), "en"));

@@ -17,14 +17,16 @@
 // =============================================================================
 
 import { setup, makeSvg, makeContainer } from "./plot-test-env.mjs";
-import { computeStudies, runAnalysisHeadless, buildReportArgs } from "../analysis-headless.js";
-import { buildReport, reportCSS, buildTableAPA, buildFigureAPA } from "../../io/report.js";
-import { buildDocx, buildDocxBodyXML, docSectionXML, buildMVDocx } from "../../io/docx.js";
+import { computeStudies, runAnalysisHeadless, buildReportArgs, runNetworkHeadless } from "../analysis-headless.js";
+import { buildReport, reportCSS, buildTableAPA, buildFigureAPA, buildNetworkReport } from "../../io/report.js";
+import { buildDocx, buildDocxBodyXML, docSectionXML, buildMVDocx, buildNetworkDocx, buildNetworkDocxBodyXML } from "../../io/docx.js";
+import { effectProfiles } from "../../core/profiles.js";
 import { buildMVReportHTML, mvForestSVGs, mvForestState, initMV } from "../../ui/ui-mv.js";
 import { vcalc, mvMeta } from "../../stats/multivariate.js";
 import { goshCompute } from "../../stats/gosh.js";
-import { drawBayesMuPosterior, drawFunnel, drawInfluencePlot, drawBaujatPlot, drawQQPlot, drawOrchardPlot, drawGoshPlot, drawLabbe } from "../../plots/plots.js";
-import { fmt, fmtP, fmtP_APA, fmtPct } from "../../core/format.js";
+import { drawBayesMuPosterior, drawFunnel, drawInfluencePlot, drawBaujatPlot, drawQQPlot, drawOrchardPlot, drawGoshPlot, drawLabbe, drawNetworkGraph, drawNetworkForest } from "../../plots/plots.js";
+import { fmt, fmtP, fmtP_APA, fmtPct, fmtEst, fmtInterval } from "../../core/format.js";
+import { textTwips } from "../../io/sections.js";
 import { readFileSync } from "fs";
 
 // Concatenate all <w:t> text runs in an OOXML string.
@@ -33,6 +35,254 @@ function extractWt(xml) {
   return [...xml.matchAll(/<w:t[^>]*>([^<]*)<\/w:t>/g)]
     .map(m => m[1])
     .join("");
+}
+
+// ── The reports of Network mode ───────────────────────────────────────────────
+// Networks and R's numbers from crosscheck_network.json.
+const CROSSCHECK = () => JSON.parse(readFileSync(new URL('../crosscheck_network.json', import.meta.url), 'utf8'));
+const NETWORK_TITLES = ['Network meta-analysis: ', 'Estimates against ', 'League table', 'Ranking by P-score', 'Heterogeneity and inconsistency',
+  'Direct and indirect evidence', 'Study data'];
+
+async function networkReportTests(chk) {
+  const json = CROSSCHECK();
+  const rowsOf = name => {
+    const { rows } = json.networks.find(n => n.name === name);
+    return rows.study.map((_, i) => Object.fromEntries(Object.keys(rows).map(key => [key, rows[key][i]])));
+  };
+  // The arguments of a run, with its two plots on the page as after a run
+  const network = (rows, measure, opts = {}, pageSize = 30) => {
+    const args = { ...runNetworkHeadless(rows, measure, opts), plotTheme: 'default', forestPage: { pageSize, currentPage: 0 } };
+    drawNetworkGraph(args, {});
+    drawNetworkForest(args, effectProfiles[measure], { page: 0, pageSize });
+    return args;
+  };
+  const parse = html => new window.DOMParser().parseFromString(html, 'text/html');
+  const squeeze = s => s.replace(/\s+/g, ' ').trim();
+  // Both reports of a run, and their tables as lists of rows of cell texts, the header first
+  const reports = args => {
+    const html = buildNetworkReport(args), body = buildNetworkDocxBodyXML(args);
+    const page = parse(html);
+    const tables = [...page.querySelectorAll('table.apa-table')].map(table => ({
+      title: table.closest('.apa-table-wrap').previousElementSibling.textContent,
+      rows: [...table.querySelectorAll('thead tr, tbody tr')].map(tr => [...tr.cells].map(cell => squeeze(cell.textContent))),
+    }));
+    const xml = new window.DOMParser().parseFromString(`<root xmlns:w="w" xmlns:r="r" xmlns:wp="wp" xmlns:a="a" xmlns:pic="pic">${body}</root>`, 'application/xml');
+    const text = node => [...node.getElementsByTagName('w:t')].map(t => t.textContent).join('');
+    const word = [...xml.getElementsByTagName('w:tbl')].map(table => {
+      let title = table.previousElementSibling;
+      return {
+        title: text(title), widths: [...table.getElementsByTagName('w:gridCol')].map(col => Number(col.getAttribute('w:w'))),
+        rows: [...table.getElementsByTagName('w:tr')].map(tr => [...tr.getElementsByTagName('w:tc')].map(cell => squeeze(text(cell)))),
+      };
+    });
+    // Which cells are bold, table by table
+    const boldHTML = [...page.querySelectorAll('table.apa-table')].map(table => [...table.querySelectorAll('thead tr, tbody tr')].map(tr => [...tr.cells].map(cell => !!cell.querySelector('strong'))));
+    const boldWord = [...xml.getElementsByTagName('w:tbl')].map(table => [...table.getElementsByTagName('w:tr')].map(tr => [...tr.getElementsByTagName('w:tc')].map(cell => cell.getElementsByTagName('w:b').length > 0)));
+    return { html, body, page, xml, tables, word, boldHTML, boldWord, wellFormed: !xml.getElementsByTagName('parsererror').length };
+  };
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  // HTML and Word have the same tables with the same cells, and no table of Word is wider than the page. markup: names of the data could look like it
+  const bothAlike = (name, r, { markup = true } = {}) => {
+    chk(`network ${name} — Word is well-formed, and has the tables of the HTML report cell by cell`,
+      r.wellFormed && r.tables.length > 0 && same(r.tables, r.word.map(({ title, rows }) => ({ title, rows }))));
+    chk(`network ${name} — no Word table is wider than the page`, r.word.length > 0 && r.word.every(t => t.widths.length === t.rows[0].length && t.widths.reduce((a, b) => a + b) <= 9360));
+    if (markup)
+      chk(`network ${name} — no undefined, NaN or markup in either report`, [r.page.body.textContent.replace(/https:\S+/g, ''), extractWt(r.body)]
+        .every(text => !/undefined|NaN|\[object|<\/?(em|span|br|strong)\b/.test(text)));
+  };
+
+  // Every pair of treatments of a league table split into parts, once, under its own names, with R's numbers below the diagonal
+  const leagueChecks = (name, r, analysis, args, fit) => {
+    const { treatments: names, pairs } = analysis, { est, se } = fit, z = 1.959963984540054;
+    const parts = r.tables.filter(t => t.title.startsWith('League table'));
+    const order = parts.flatMap(t => t.rows[0].slice(1));
+    chk(`network ${name} — league: the columns of the parts are the treatments, each once, in the order of the rows`,
+      parts.length > 0 && same([...order].sort(), [...names].sort()) && parts.every(t => t.rows[0].length <= 9 && same(t.rows.slice(1).map(row => row[0]), order)));
+    const cells = new Map();
+    for (const part of parts)
+      for (const row of part.rows.slice(1)) part.rows[0].slice(1).forEach((column, j) => cells.set(`${row[0]}|${column}`, (cells.get(`${row[0]}|${column}`) ?? []).concat(row[j + 1])));
+    const wrong = [];
+    let below = 0;
+    order.forEach((row, i) => order.forEach((column, j) => {
+      const found = cells.get(`${row}|${column}`);
+      if (found?.length !== 1) { wrong.push(`${row} | ${column}: ${found?.length ?? 0} cells`); return; }
+      if (i === j) { if (found[0] !== row) wrong.push(`${row}: diagonal ${found[0]}`); return; }
+      if (i < j) return;
+      below++;
+      const a = names.indexOf(column), b = names.indexOf(row);                          // the column treatment against the row treatment
+      const k = pairs.a.findIndex((p, m) => p === Math.min(a, b) && pairs.b[m] === Math.max(a, b));
+      const value = a < b ? est[k] : -est[k], lo = value - z * se[k], hi = value + z * se[k];
+      const expected = `${fmtEst(Math.exp(value))} ${fmtInterval(Math.exp(lo), Math.exp(hi))}`;
+      if (found[0] !== expected) wrong.push(`${row} | ${column}: ${found[0]}, R ${expected}`);
+    }));
+    chk(`network ${name} — league: every cell once, ${below} with R's estimate and interval ${wrong.slice(0, 3).join('; ')}`,
+      below === names.length * (names.length - 1) / 2 && !wrong.length);
+    // Each part says in its title which columns it has
+    let from = 0;
+    const titled = parts.map(t => {
+      const to = from + t.rows[0].length - 1, columns = to - from === 1 ? `column ${to}` : `columns ${from + 1} to ${to}`;
+      from = to;
+      return t.title === (parts.length === 1 ? 'League table' : `League table (${columns} of ${names.length})`);
+    });
+    chk(`network ${name} — league: the title of each part names its columns`, titled.length > 0 && titled.every(Boolean) && from === names.length);
+    // Below the header, a cell is bold where a treatment meets itself, and nowhere else
+    for (const [report, bold] of [['HTML', r.boldHTML], ['Word', r.boldWord]]) {
+      const cells = r.tables.flatMap((t, k) => !t.title.startsWith('League table') ? [] : t.rows.slice(1).flatMap((row, i) =>
+        row.map((_, j) => ({ where: `${row[0]} | ${t.rows[0][j]}`, want: j > 0 && t.rows[0][j] === row[0], got: bold[k][i + 1][j] }))));
+      const off = cells.filter(c => c.got !== c.want);
+      chk(`network ${name} — league: in ${report} the cells of a treatment with itself are bold, and no others ${off.slice(0, 2).map(c => c.where).join('; ')}`,
+        cells.filter(c => c.want).length === names.length && !off.length);
+    }
+    return parts.length;
+  };
+  const headings = (name, r, ranked) => {
+    const titles = [...r.page.querySelectorAll('.apa-table-subtitle')].map(p => p.textContent);
+    chk(`network ${name} — every table and both plots, numbered in order`, NETWORK_TITLES.every(title => titles.some(t => t.startsWith(title)) && extractWt(r.body).includes(title))
+      && same([...r.page.querySelectorAll('.apa-table-title')].map(p => p.textContent), r.tables.map((_, i) => `Table ${i + 1}`))
+      && same([...r.page.querySelectorAll('.apa-figure-num')].map(p => p.textContent), ['Figure 1', 'Figure 2'])
+      && same([...r.page.querySelectorAll('.apa-figure-title')].map(p => p.textContent), ['Network graph', r.page.querySelectorAll('.apa-figure-title')[1].textContent])
+      && r.page.querySelectorAll('.apa-figure-title')[1].textContent.startsWith('Network estimates against ')
+      && r.page.querySelector('h1').textContent === 'Network Meta-Analysis Report' && [...r.page.querySelectorAll('h2')].some(h => h.textContent === 'References')
+      && r.tables.some(t => t.title === 'Ranking by P-score') === ranked);
+  };
+
+  // The whole Word file, without a zip or a canvas; drawn: the SVG of each image, in the order of the file
+  const wordFile = async args => {
+    class Zip { files = {}; file(name, content) { this.files[name] = content; } async generateAsync() { return this.files; } }
+    const realZip = window.JSZip, realImage = globalThis.Image, drawn = [];
+    window.JSZip = Zip;
+    globalThis.Image = class { set src(url) { drawn.push(decodeURIComponent(url.slice(url.indexOf(',') + 1))); this.onload(); } };
+    const files = await buildNetworkDocx(args);
+    window.JSZip = realZip;
+    globalThis.Image = realImage;
+    const doc = files['word/document.xml'];
+    return { files, doc, drawn, images: (doc.match(/<pic:pic/g) ?? []).length, media: Object.keys(files).filter(key => key.startsWith('word/media/')).length };
+  };
+
+  // 8 treatments, ranked, with a study left out
+  {
+    const analysis = json.analyses.find(a => a.network === 'Dogliotti 2014' && a.measure === 'OR');
+    const excluded = [{ label: 'WASPO, 2007', reason: 'no arm has events' }];
+    const args = network(rowsOf('Dogliotti 2014'), 'OR', { smallIsGood: true, excluded, messages: ['for the page'], reportMessages: ['WASPO, 2007: for the report.'] });
+    const r = reports(args);
+    headings('Dogliotti', r, true);
+    bothAlike('Dogliotti', r);
+    const kept = [...r.xml.getElementsByTagName('w:tbl')].map(t => [...t.getElementsByTagName('w:tr')].slice(1).map(tr => tr.getElementsByTagName('w:keepNext').length > 0));
+    chk('network Dogliotti — Word keeps a short table on one page, and the rows of each study together',
+      kept.length === r.tables.length && kept.slice(0, -1).every(rows => rows.slice(0, -1).every(Boolean) && !rows.at(-1))
+      && same(kept.at(-1).flatMap((on, i) => on ? [] : [r.tables.at(-1).rows[i + 1][0]]), [...new Set(r.tables.at(-1).rows.slice(1).map(row => row[0]))]));
+    chk('network Dogliotti — long names: the league table is in parts', leagueChecks('Dogliotti', r, analysis, args, analysis.fits.REML) === 2);
+    chk('network Dogliotti — the message of the report and the study left out are in both, the message of the page is not',
+      [r.page.body.textContent, extractWt(r.body)].every(text => text.includes('⚠ WASPO, 2007: for the report.') && text.includes('Left out: WASPO, 2007 (no arm has events).') && !text.includes('for the page')));
+    chk('network Dogliotti — the line below the title, and the plots in the HTML report',
+      [r.page.querySelector('.report-meta').textContent, extractWt(r.body)].every(t => t.includes('k = 19 studies, 8 treatments · Odds ratio (OR) · REML'))
+      && r.page.querySelectorAll('figure svg, .apa-figure svg, .svg-wrap svg').length === 2);
+    chk('network Dogliotti — the references under a heading in both', ['Rücker, G. (2012)', 'Ranking treatments in frequentist', 'Reduce dimension or reduce weights']
+      .every(text => r.page.body.textContent.includes(text) && extractWt(r.body).includes(text)));
+    chk('network Dogliotti — the rows of a study are together, the header row of a table is repeated',
+      r.page.querySelectorAll('tbody.apa-group').length === 19 && [...r.page.querySelectorAll('tbody.apa-group')].every(body => new Set([...body.rows].map(tr => tr.cells[0].textContent)).size === 1)
+      && /tbody?|\.apa-group \{ break-inside: avoid/.test(r.html) && r.html.includes('.apa-group { break-inside: avoid; }')
+      && [...r.xml.getElementsByTagName('w:tbl')].every(t => t.getElementsByTagName('w:tblHeader').length === 1));
+
+    // The body tested above has no images, and so no figures
+    const file = await wordFile(args), inFile = new window.DOMParser().parseFromString(file.doc, 'application/xml');
+    chk('network Dogliotti — the Word file has the tables of the body tested above, two figures, and an image for each plot',
+      reports(args).word.length === inFile.getElementsByTagName('w:tbl').length && ['Figure 1', 'Network graph', 'Figure 2', 'Network estimates against VKAs']
+        .every(text => extractWt(file.doc).includes(text)) && file.images === 2 && file.media === 2 && file.files['[Content_Types].xml'].includes('png'));
+  }
+
+  // 22 treatments, large values better, and a forest plot with pages
+  {
+    const analysis = json.analyses.find(a => a.network === 'Linde 2016' && a.measure === 'OR');
+    const args = network(rowsOf('Linde 2016'), 'OR', { smallIsGood: false }, 10);
+    const r = reports(args);
+    headings('Linde 2016', r, true);
+    bothAlike('Linde 2016', r);
+    chk('network Linde 2016 — 22 treatments are in 3 or more parts', leagueChecks('Linde 2016', r, analysis, args, analysis.fits.REML) >= 3);
+    const plots = [...r.page.querySelectorAll('svg')].map(svg => svg.textContent).join(' ');
+    chk('network Linde 2016 — every page of the forest plot', r.page.querySelectorAll('svg').length === 4 && analysis.treatments.every(name => plots.includes(name)));
+
+    // Another plot style, with its font, and page 2 of the forest plot on screen
+    const styled = { ...args, plotTheme: 'cochrane', forestPage: { pageSize: 10, currentPage: 1 } };
+    drawNetworkGraph(styled, { theme: 'cochrane' });
+    drawNetworkForest(styled, effectProfiles.OR, { theme: 'cochrane', page: 1, pageSize: 10 });
+    const file = await wordFile(styled), pages = file.drawn.slice(1);
+    chk(`network Linde 2016 — the Word file has an image of the graph and of each of the 3 pages of the forest plot (${file.images} images)`,
+      file.images === 4 && file.media === 4 && file.drawn.length === 4 && new Set(pages).size === 3 && analysis.treatments.every(name => pages.join().includes(name)));
+    const inHTML = [...parse(buildNetworkReport(styled)).querySelectorAll('svg')].map(svg => svg.outerHTML);
+    chk('network Linde 2016 — the plots of both reports are drawn in the chosen style',
+      file.drawn.length > 1 && inHTML.length === 4 && [...file.drawn, ...inHTML].every(svg => svg.includes('Times New Roman')));
+  }
+
+  // Not ranked
+  {
+    const r = reports(network(rowsOf('Pagliaro 1992'), 'OR'));
+    headings('Pagliaro, unranked', r, false);
+    bothAlike('Pagliaro, unranked', r);
+    chk('network unranked — the ranking has a note and no table, and no paper of P-scores',
+      [r.page.body.textContent, extractWt(r.body)].every(text => text.includes('The treatments are not ranked, because it was not said whether small or large values are better.')
+        && !text.includes('then click Run') && !text.includes('Ranking treatments in frequentist')));
+    chk('network Pagliaro — three treatments: one league table', r.tables.filter(t => t.title === 'League table').length === 1);
+    chk('network unranked — the order is that of the data, in the league table and the forest plot, in both reports', [r.page.body.textContent, extractWt(r.body)]
+      .every(text => text.includes('The treatments are listed in the order of the data.') && !/order of the table/i.test(text)));
+    // The note of the forest plot stands below its image, which the body tested above does not have
+    const figure = await wordFile(network(rowsOf('Pagliaro 1992'), 'OR'));
+    chk('network unranked — the note below the forest plot, in both reports', [r.page.body.textContent, extractWt(figure.doc)]
+      .every(text => text.includes('In the order of the data.') && !/order of the table/i.test(text)));
+  }
+
+  // No degrees of freedom
+  {
+    const r = reports(network(rowsOf('tree, one study each'), 'MD', { smallIsGood: true }));
+    headings('df = 0', r, true);
+    bothAlike('df = 0', r);
+    chk('network df = 0 — both say why there is no τ² and no prediction interval, and cite no estimator and no test',
+      [r.page.body.textContent, extractWt(r.body)].every(text => text.includes('The network has no degrees of freedom left') && text.includes('— (cannot be estimated)')
+        && !/Viechtbauer|DerSimonian|Cochran|Higgins|Krahn|Dias, S\./.test(text)));
+  }
+
+  // τ² that does not converge with REML, and does with ML: the data of run-network.mjs
+  {
+    const md = (study, treatment, mean, sd, n) => ({ study, treatment, mean, sd, n });
+    const rows = [md('1', 'A', 0.01, 5.1, 2), md('1', 'B', 0.95, 0.067, 24), md('2', 'B', -0.94, 0.007, 20), md('2', 'C', 1.6, 0.027, 13), md('3', 'A', 0.45, 29, 24), md('3', 'B', -2.46, 0.016, 22)];
+    for (const method of ['REML', 'ML']) {
+      const args = network(rows, 'MD', { method }), r = reports(args);
+      const inHTML = [...r.page.querySelectorAll('.convergence-warning')].map(p => squeeze(p.textContent));
+      const inWord = [...r.xml.getElementsByTagName('w:p')].map(p => squeeze(p.textContent)).filter(text => text.includes('did not converge'));
+      const said = list => list.length === 1 && /^⚠ Optimizer did not converge( \(\d+\/\d+ iters\))? \[tau2_REML\]$/.test(list[0]);
+      chk(`network ${method} — ${method === 'REML' ? 'both reports say that τ² did not converge' : 'no report says that τ² did not converge'}`,
+        args.res.convergence.converged === (method === 'ML') && (method === 'REML' ? said(inHTML) && said(inWord) && inHTML[0] === inWord[0]
+          && r.html.indexOf('did not converge') < r.html.indexOf('<table') && r.body.indexOf('did not converge') < r.body.indexOf('<w:tbl>') : !inHTML.length && !inWord.length));
+    }
+  }
+
+  // Two treatments
+  {
+    const r = reports(network(rowsOf('two treatments'), 'OR', { smallIsGood: true }));
+    headings('two treatments', r, true);
+    bothAlike('two treatments', r);
+    chk('network two treatments — one comparison', r.tables.find(t => t.title.startsWith('Estimates against')).rows.length === 2);
+  }
+
+  // Names are typed by the user
+  {
+    const odd = ['A & "B" <c>', '<script>x()</script>', 'D <em>e</em>', `Long${'o'.repeat(60)}ng`];
+    const rows = [['S <1> & "2"', 0, 1], ['S2', 1, 2], ['S3', 2, 3], ['S4', 0, 3], ['S5', 0, 1]].flatMap(([study, a, b], i) =>
+      [{ study, treatment: odd[a], events: 4 + i, n: 50 }, { study, treatment: odd[b], events: 9 + 2 * i, n: 55 }]);
+    const excluded = [{ label: '<b>row</b>', reason: 'Events: “<i>” is not a number' }];
+    const r = reports(network(rows, 'OR', { smallIsGood: true, excluded, reportMessages: ['“<u>x</u>” & more'] }));
+    bothAlike('escaping', r, { markup: false });
+    chk('network escaping — no typed name is read as markup in the HTML report, also in the plots',
+      !r.page.querySelector('script, c, em em, b, i, u') && !/<script>x|<c>|<b>row|<u>x|<em>e<\/em>/.test(r.html)
+      && [...odd, 'S <1> & "2"'].every(name => r.page.body.textContent.includes(name)) && r.page.body.textContent.includes('“<u>x</u>” & more'));
+    chk('network escaping — Word has the names as typed', r.wellFormed && [...odd, 'S <1> & "2"', '<b>row</b>'].every(name => [...r.xml.getElementsByTagName('w:p')].some(p => p.textContent.includes(name))));
+    chk('network escaping — a word without a space may be broken', [...r.page.querySelectorAll('.long-word')].some(span => span.textContent === odd[3]));
+    // A name of one long word must not leave the numbers beside it too little room: at 8 pt, the smallest size, with margins of 60
+    let numbers = 0;
+    const narrow = r.word.flatMap(t => t.rows.slice(1).flatMap(row => row.flatMap((cell, i) =>
+      (cell.match(/^(\[[^\]]*\]|[<\s.\d%-]+)$/g) ?? []).filter(number => (numbers++, textTwips(number) * 16 / 24 + 120 > t.widths[i])).map(number => `${t.title}: ${number} in ${t.widths[i]}`))));
+    chk(`network escaping — every one of ${numbers} numbers in Word fits its column ${narrow.slice(0, 2).join('; ')}`, numbers > 50 && !narrow.length);
+  }
 }
 
 // ── Fixture datasets ──────────────────────────────────────────────────────────
@@ -676,6 +926,11 @@ export async function runExportTests() {
     }
   }
   window.JSZip = realZip;
+
+  console.log('--- Network mode ---');
+  makeSvg('networkGraph');
+  makeSvg('networkForestPlot');
+  await networkReportTests(chk);
 
   const total = pass + fail;
   console.log(`\n${fail === 0 ? 'PASSED' : 'FAILED'} ${pass}/${total} export integration tests`);

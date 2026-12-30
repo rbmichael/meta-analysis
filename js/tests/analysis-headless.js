@@ -348,9 +348,10 @@ export function buildReportArgs(r, settings = {}) {
 /**
  * Network mode without the page: what runNetworkAnalysis() in ui-network.js puts in appState.reportArgs; or { error }.
  * rows: one object per arm, with the numbers as numbers (see networkArms()); reference: a name, by default the first treatment.
- * The page makes excluded, messages (lists) and notRanked (a text) from the table: here they are empty unless they are given in the options.
+ * The page makes excluded, messages (lists) and notRanked (a text) from the table, and reportMessages, the words of the messages for the reports:
+ * here they are empty unless they are given in the options.
  */
-export function runNetworkHeadless(rows, measure, { method = "REML", ciMethod = "normal", alpha = 0.05, smallIsGood = null, reference, excluded = [], messages = [], notRanked = "" } = {}) {
+export function runNetworkHeadless(rows, measure, { method = "REML", ciMethod = "normal", alpha = 0.05, smallIsGood = null, reference, excluded = [], messages = [], notRanked = "", reportMessages } = {}) {
   const arms = networkArms(rows, measure);
   if (arms.error) return { error: arms.error };
   const res = networkMeta(arms.studies, { method, ciMethod, alpha });
@@ -359,6 +360,6 @@ export function runNetworkHeadless(rows, measure, { method = "REML", ciMethod = 
   if (position < 0) return { error: `The reference "${reference}" is not one of the treatments of the studies that are used.` };
   return {
     mode: "network", measure, method, ciMethod, alpha, smallIsGood, reference: position, arms, res,
-    inconsistency: networkInconsistency(res), ranking: smallIsGood === null ? null : networkRanking(res, smallIsGood), notRanked, excluded, messages,
+    inconsistency: networkInconsistency(res), ranking: smallIsGood === null ? null : networkRanking(res, smallIsGood), notRanked, excluded, messages, reportMessages,
   };
 }

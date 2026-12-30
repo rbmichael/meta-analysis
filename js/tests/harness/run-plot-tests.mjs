@@ -283,8 +283,8 @@ function networkChecks(expect, smoke) {
   })());
   const tree = load('tree, one study each', 'MD');
   drawNetworkForest(tree.args, tree.profile);
-  expect('forest plot without degrees of freedom: no prediction interval, in the order of the table', !texts('networkForestPlot').some(t => /rediction/.test(t)) && !$$('#networkForestPlot [stroke-dasharray="6,3"]').length && networkForestNote(tree.args).includes('no prediction interval without degrees of freedom')
-    && $$('#networkForestPlot .net-name').map(t => t.textContent).join() === tree.args.res.treatments.filter(t => t !== 'A').join() && networkForestNote(tree.args).endsWith('In the order of the table.'));
+  expect('forest plot without degrees of freedom: no prediction interval, in the order of the data', !texts('networkForestPlot').some(t => /rediction/.test(t)) && !$$('#networkForestPlot [stroke-dasharray="6,3"]').length && networkForestNote(tree.args).includes('no prediction interval without degrees of freedom')
+    && $$('#networkForestPlot .net-name').map(t => t.textContent).join() === tree.args.res.treatments.filter(t => t !== 'A').join() && networkForestNote(tree.args).endsWith('In the order of the data.'));
 
   const nasty = '<img src=x onerror=1> & "quoted" name of a treatment that goes on and on', arm = (study, treatment, events) => ({ study, treatment, events, n: 40 });
   const named = runNetworkHeadless([arm('1', nasty, 5), arm('1', 'B', 8), arm('2', 'B', 9), arm('2', 'C', 4), arm('3', nasty, 9), arm('3', 'C', 7)], 'OR', { reference: 'B' });

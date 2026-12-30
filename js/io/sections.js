@@ -1866,7 +1866,7 @@ export const networkGraphNote = ({ measure, res, arms }) =>
   + (networkSizes({ measure, res, arms }).raised ? " The smallest circles or lines are drawn larger than their number, so that they can be seen." : "");
 export const networkForestNote = args =>
   `Circle and solid line = network estimate and ${fmtLevel(args.alpha)} CI${args.res.df > 0 ? `; dashed line = ${fmtLevel(args.alpha)} prediction interval` : "; no prediction interval without degrees of freedom"}. `
-  + (args.ranking ? `Sorted by P-score, the best treatment first (${betterSide(args.smallIsGood).replace(/^./, c => c.toLowerCase())}).` : "In the order of the table.");
+  + (args.ranking ? `Sorted by P-score, the best treatment first (${betterSide(args.smallIsGood).replace(/^./, c => c.toLowerCase())}).` : "In the order of the data.");
 
 /**
  * What the network graph draws: areas in proportion to `size` and widths in proportion to `k`, but nothing so small that it cannot be seen
@@ -1913,7 +1913,7 @@ export function networkLeagueData(args) {
       : "Above the diagonal, direct estimates from the studies that compare the two, with the τ² of the network: the row treatment against the column treatment; — = no direct evidence. So both cells of a pair compare the treatment listed first with the one listed later.",
     `For example, the cell in row ${name(order[1])}, column ${name(order[0])} is the ${effect} of ${name(order[0])} against ${name(order[1])}: ${rows[1][1]}.`,
     `${M.a} ${effect} below ${one} means ${M.low} with the first of the two, above ${one} ${M.high}.`,
-    ranking ? "The treatments are listed by P-score, best first." : "The treatments are listed in the order of the table.",
+    ranking ? "The treatments are listed by P-score, best first." : "The treatments are listed in the order of the data.",
     inconsistency.error ?? "",
   ].filter(Boolean).join(" ");
   return { id: "league", title: "League table", help: "net.league", headers: ["Treatment", ...order.map(name)], rows, note };
@@ -2000,7 +2000,9 @@ export function networkSplitData(args) {
 /** The arms of the studies that are used, and what is left out (args.excluded: { label, reason }) */
 export function networkStudyData(args) {
   const { measure, alpha, arms, excluded = [] } = args, M = NETWORK_MEASURES[measure], inputs = NETWORK_INPUTS[measure], z = normalQuantile(1 - alpha / 2);
-  const rows = arms.studies.flatMap(study => {
+  const groups = [];                                        // the first row of each study
+  const rows = arms.studies.flatMap((study, s) => {
+    groups.push(s ? groups[s - 1] + arms.studies[s - 1].arms.length : 0);
     const { yi, V } = studyContrasts(study);
     return study.arms.map((arm, i) => {
       const est = yi[i - 1], se = i ? Math.sqrt(V[i - 1][i - 1]) : NaN;
@@ -2012,12 +2014,73 @@ export function networkStudyData(args) {
     "Each arm is compared with the first arm of its study, which has —. The CIs of single studies use the normal distribution.",
     measure === "SMD" ? "The SMD uses one SD for each study, pooled over all its arms." : "",
     arms.studies.some(s => s.zero) ? "* A study with a zero cell: 0.5 is added before the effects are calculated. The numbers are shown as typed." : "",
-    excluded.length ? `Left out: ${excluded.map(e => `${e.label} (${e.reason})`).join("; ")}.` : "",
+    excluded.length ? `Left out: ${excluded.map(e => `${e.label} (${e.report ?? e.reason})`).join("; ")}.` : "",
   ].filter(Boolean).join(" ");
-  return { id: "studies", title: "Study data", help: "net.studies", headers: ["Study", "Treatment", ...inputs.map(key => NETWORK_LABELS[key]), `${M.effect} vs first arm`, `${fmtLevel(alpha)} CI`], rows, textColumns: [1], note };
+  return { id: "studies", title: "Study data", help: "net.studies", headers: ["Study", "Treatment", ...inputs.map(key => NETWORK_LABELS[key]), `${M.effect} vs first arm`, `${fmtLevel(alpha)} CI`], rows, textColumns: [1], groups, note };
 }
 
 // Every result table of Network mode. The screen and both reports take them from here
 export function networkTables(args) {
   return [networkSummaryData, networkEstimatesData, networkLeagueData, networkRankingData, networkTestsData, networkSplitData, networkStudyData].map(data => data(args));
 }
+
+// ---- The reports of Network mode ----
+// They have the tables of the screen, with three differences: what says what to do on the page is worded for a report (reportMessages of the run,
+// NOT_RANKED), the messages of the run stand at the top of the report and not below the summary, and a league table that a page cannot hold is split
+// into parts.
+
+const NOT_RANKED = "The treatments are not ranked, because it was not said whether small or large values are better.";
+
+/** The arguments of a run with the texts of a report */
+export const networkReportArgs = args => ({
+  ...args, messages: args.reportMessages ?? args.messages ?? [], notRanked: args.ranking ? "" : NOT_RANKED,
+});
+
+export const networkReportTables = args => networkTables({ ...networkReportArgs(args), messages: [] }).flatMap(t => t.id === "league" ? leagueParts(t) : [t]);
+
+/** Estimated width in twips of a text in 12 pt Times New Roman, for the column widths of Word and for the parts of the league table */
+export const textTwips = (s, isBold) => [...s].reduce((w, c) =>
+  w + (c === "W" ? 240 : /[ .,;:'|!ijltfI\-()[\]·]/.test(c) ? 75 : /[A-Zmw%—+=<>≥≤]/.test(c) ? 165 : 120), 0) * (isBold ? 1.07 : 1);
+
+const PAGE_TWIPS = 9360;                                     // the width of the text on a page in portrait: 6.5 inches in Word, about as much in print
+const LEAGUE_MOST = 8;                                       // treatments in one part of the league table
+
+// The league table as parts that a page can hold at 8 pt, each with every row, the names in its first column, and up to 8 of the other columns.
+// first: the number of columns before those of a part
+function leagueParts(table) {
+  const n = table.headers.length - 1;
+  // The widest piece of the texts that is not broken over two lines: a word of a name, an estimate or an interval. A very long word is broken anyway
+  const width = texts => Math.min(PAGE_TWIPS / 4, Math.max(...texts.flatMap(text => text.match(/\[[^\]]*\]|[^ ]+/g) ?? []).map(w => textTwips(w, true)))) * 2 / 3 + 160;   // 2/3: 8 pt, not 12; 160: the margins of a cell
+  const names = width([table.headers[0], ...table.rows.map(row => row[0])]);
+  const columns = table.headers.slice(1).map((name, j) => width([name, ...table.rows.map(row => row[j + 1])]));
+  const fits = size => columns.every((_, i) => i % size || columns.slice(i, i + size).reduce((sum, w) => sum + w, names) <= PAGE_TWIPS);
+  let size = Math.min(LEAGUE_MOST, n);
+  while (size > 1 && !fits(size)) size--;
+  const parts = Math.ceil(n / size), even = Math.ceil(n / parts);
+  if (fits(even)) size = even;                               // parts of about the same width, if that fits too
+  if (parts === 1) return [{ ...table, first: 0 }];
+  return Array.from({ length: parts }, (_, p) => {
+    const from = p * size, to = Math.min(n, from + size);
+    return {
+      ...table, first: from, title: `${table.title} (${to - from === 1 ? `column ${to}` : `columns ${from + 1} to ${to}`} of ${n})`,
+      headers: [table.headers[0], ...table.headers.slice(1 + from, 1 + to)], rows: table.rows.map(row => [row[0], ...row.slice(1 + from, 1 + to)]),
+      note: p ? "A part of the league table: the note below its first part says how to read it." : `${table.note} The table is in ${parts} parts, each with every row and some of the columns.`,
+    };
+  });
+}
+
+/** In a table of networkReportTables(): is this the cell of the league table that has a name, where a treatment meets itself? */
+export const isLeagueDiagonal = (table, row, column) => table.id === "league" && column > 0 && table.first + column - 1 === row;
+/** The lines of a cell of networkReportTables(): in the league table an interval goes below its estimate */
+export const networkCellLines = (table, text, row, column) => table.id === "league" && column && !isLeagueDiagonal(table, row, column) ? text.split(/ (?=\[[^[]*\]$)/) : [text];
+/** The lines of a note: in the split table each reason starts a line with its mark */
+export const networkNoteLines = table => !table.note ? [] : table.id === "split" ? table.note.split(/ (?=[ᵃᵇᶜ] )/) : [table.note];
+
+/** Title and note of each plot in the reports */
+export const networkFigureTexts = args => ({
+  graph:  ["Network graph", networkGraphNote(args)],
+  forest: [`Network estimates against ${args.res.treatments[args.reference]}`, networkForestNote(args)],
+});
+/** The line below the title of a report */
+export const networkReportLine = ({ res, measure, method }) =>
+  `k = ${fmtCount(res.k)} ${res.k === 1 ? "study" : "studies"}, ${fmtCount(res.treatments.length)} treatments · ${NETWORK_MEASURES[measure].name} · ${method}`;

@@ -24,8 +24,10 @@ export function cellNumber(text) {
 }
 
 // What is wrong with a cell that cellNumber() cannot read
-export function cellProblem(name, text) {
+// forReport: without the advice on what to type, which a report cannot give
+export function cellProblem(name, text, forReport = false) {
   const s = String(text).trim();
+  if (forReport) return `${name}: “${s}” ${THOUSANDS.test(s.replace(/−/g, "-")) ? "can be read as two different numbers" : "is not a number"}`;
   if (THOUSANDS.test(s.replace(/−/g, "-")))
     return `${name}: “${s}” is not clear: type ${s.replace(",", "")} or ${s.replace(",", ".")} with a point`;
   return `${name}: “${s}” is not a number${/^[-−+]?\d*,\d+$/.test(s) ? " (use a decimal point)" : ""}`;

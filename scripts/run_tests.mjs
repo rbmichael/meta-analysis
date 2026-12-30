@@ -210,7 +210,27 @@ runTests();
       onFail(`docx.js bodyChunks array missing call: ${name}()`);
   }
 
-  if (wiringPass) origLog("  ✅ All section*/doc* functions wired in body arrays");
+  // Network mode: every table of sections.js is in networkTables(), and both reports print all of those, the two plots and the references
+  const sectionsSrc = readFileSync(join(ROOT, "js", "io", "sections.js"), "utf8").replace(/\r/g, "");
+  const tablesBody = sectionsSrc.match(/export function networkTables\(args\) \{[\s\S]*?\n\}/)?.[0] ?? "";
+  const networkData = [...sectionsSrc.matchAll(/^export function (network\w+Data)\(/gm)].map(m => m[1]);
+  if (networkData.length < 7) onFail(`sections.js: ${networkData.length} network*Data functions found`);
+  for (const name of networkData)
+    if (!new RegExp(`\\b${name}\\b`).test(tablesBody)) onFail(`sections.js networkTables() lacks ${name}`);
+  const slice = (src, from, to) => {
+    const start = src.indexOf(from), end = src.indexOf(to, start + from.length);
+    return start >= 0 && end > start ? src.slice(start, end) : "";
+  };
+  for (const [file, what, text, calls] of [
+    ["report.js", "buildNetworkReport()", slice(reportSrc, "export function buildNetworkReport(", "export function buildReport("),
+      ["networkReportTables(", "networkTableHTML(", 'liveSVG("networkGraph")', 'collectPagedSVGs("networkForestPlot", drawNetworkForest', "sectionReferences(networkCitations("]],
+    ["docx.js", "the Word report of Network mode", slice(docxSrc, "function networkBodyChunks(", "docSectionXML — headless"),
+      ["networkReportTables(", "networkTableDocx(", 'liveSVG("networkGraph")', 'collectPagedSVGs("networkForestPlot", drawNetworkForest', "docReferences(networkCitations("]],
+  ])
+    for (const call of calls)
+      if (!text.includes(call)) onFail(`${file}: ${what} lacks ${call}`);
+
+  if (wiringPass) origLog("  ✅ All section*/doc* functions wired in body arrays, and all network tables in both reports");
 }
 
 // ===== CSS VARIABLES =====
