@@ -3816,6 +3816,26 @@ binomial approximation in the same table (0.11) it does not (0.094), so it is no
 
 ---
 
+## SMDs of a study with more than two arms
+
+For network meta-analysis from arm data (`scripts/crosscheck_network.R`, function `smd_study()`, and its result `js/tests/crosscheck_network.json`). The contrasts of arms 2, 3, … with arm 1 of the same study share arm 1, so they are correlated:
+
+- One SD for the study, pooled over all its *m* arms: s² = Σ(nᵢ − 1)sᵢ² / (N − m), N = Σnᵢ.
+- gᵢ = J(N − m)·(x̄ᵢ − x̄₁)/s, with the exact J (gamma functions).
+- var(gᵢ) = 1/nᵢ + 1/n₁ + gᵢ²/(2N); cov(gᵢ, gⱼ) = 1/n₁ + gᵢgⱼ/(2N).
+
+**Source.** Gleser & Olkin (2009). The chapter is not in `docs/references/`; metafor's page [analyses:gleser2009](https://www.metafor-project.org/doku.php/analyses:gleser2009) recalculates its example, with N = all participants of the study and d without J.
+
+**What it is checked against** (by the script, which stops at a difference; 2026-12-30, metafor 5.2.1, netmeta 3.9-0):
+
+- without J, the printed values of that example, study 1: variances 0.11261102 and 0.09793508, covariance 0.06017432;
+- two arms: `escalc(measure = "SMD")`;
+- without J, the effects and SEs of all pairs of arms that netmeta's `pairwise(sm = "SMD")` gives, for every study of the file.
+
+**Known difference from netmeta:** netmeta pools the SD over all arms and uses the same variances, but its `pairwise()` leaves out J (Cohen's d), so its effects are a little larger in small studies. With J a study with two arms has the same effect as in Standard mode.
+
+---
+
 ## Means and SDs from medians, SEs and CIs
 
 `js/core/convert.js` calculates the mean and SD of a group that a study does not report, for the 12 effect types that need them (MD, SMD, SMDH, ROM, CVR, VR, MD_paired, SMD_paired, SMCC, SMD1, MN, MNLN).
