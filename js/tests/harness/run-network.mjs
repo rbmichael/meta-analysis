@@ -1,17 +1,17 @@
 // =============================================================================
 // run-network.mjs — network meta-analysis: the app against netmeta and metafor's rma.mv(), and relations that must hold for any data
 //
-//   node js/tests/harness/run-network.mjs               (about 7 s, also part of run_tests.mjs)
+//   node js/tests/harness/run-network.mjs               (about 15 s, also part of run_tests.mjs)
 //
 // Reference values: js/tests/crosscheck_network.json, written by scripts/crosscheck_network.R. What its fields mean is in its `about`.
 // =============================================================================
 import { readFileSync } from "node:fs";
-import { networkArms, networkContrasts, networkMeta, networkComparison, networkInconsistency, networkRanking, studyContrasts, compute, meta, NETWORK_INPUTS, NETWORK_EFFECTS, NETWORK_RATIOS } from "../../stats/analysis.js";
+import { networkArms, networkContrasts, networkMeta, networkComparison, networkInconsistency, networkRanking, networkFunnel, studyContrasts, compute, meta, eggerTest, robustWlsResult, NETWORK_INPUTS, NETWORK_EFFECTS, NETWORK_RATIOS } from "../../stats/analysis.js";
 import { validateStudy } from "../../core/profiles.js";
 import { MIN_VAR } from "../../core/constants.js";
 import { runNetworkHeadless } from "../analysis-headless.js";
 
-const { networks, analyses, contrasts } = JSON.parse(readFileSync(new URL("../crosscheck_network.json", import.meta.url), "utf8"));
+const { networks, analyses, contrasts, funnelCases } = JSON.parse(readFileSync(new URL("../crosscheck_network.json", import.meta.url), "utf8"));
 const METHODS = ["REML", "ML", "DL", "PM"];
 let checks = 0, failed = 0, shown = 0;
 function claim(where, ok, got = "") {
@@ -140,6 +140,78 @@ function againstInterval(at, a, m, level) {
   intervals[high === 0 ? "zero" : low === 0 ? "fromZero" : "above"]++;
   if (m.tau2 < low * (1 - 1e-6) || m.tau2 > high * (1 + 1e-6)) intervals.outside++;
 }
+// ---- The funnel plot and its test: see about.funnel and about.order of the file ----
+const CHOICES = ["reference", "all"], TEST = ["est", "se", "t", "df", "p", "slope"], funnels = { points: 0, multi: 0, tests: 0, turned: 0 };
+const noNumbers = test => TEST.every(f => Number.isNaN(test[f]));
+// What holds for every plot: what it says of its points and comparisons fits together, and there is either a test or a reason
+function wholeFunnel(at, f, m, studies) {
+  claim(`${at}: error`, f.error === undefined, f.error); if (f.error) return;
+  const { points, comparisons, counts, test } = f, arms = m.blocks.map(b => b.arms.map(x => x.t)), wanted = (a, b) => f.choice === "all" ? a > b : a !== b && b === f.reference;
+  same(`${at}: a point for each pair of arms`, points.map(p => [p.study, p.a, p.b].join()).sort(), arms.flatMap((set, i) => set.flatMap(a => set.filter(b => wanted(a, b)).map(b => [i, a, b].join()))).sort());
+  claim(`${at}: points`, points.every(p => { const c = comparisons.find(c => c.a === p.a && c.b === p.b); return p.name === studies[p.study].study && p.x === p.effect - p.centre && p.se > 0 && (c.alone ? p.x === 0 : p.centre === c.direct); }));
+  claim(`${at}: comparisons`, comparisons.every(c => c.k === m.direct[c.a][c.b] && c.k === points.filter(p => p.a === c.a && p.b === c.b).length && c.alone === (c.k === 1) && c.seDirect > 0) && new Set(comparisons.map(c => `${c.a} ${c.b}`)).size === comparisons.length);
+  same(`${at}: counts`, [counts, test.k, test.points], [{ studies: new Set(points.map(p => p.study)).size, points: points.length, comparisons: comparisons.length, alone: comparisons.filter(c => c.k === 1).length }, counts.studies, counts.points]);
+  claim(`${at}: a test or a reason`, test.reason === null ? TEST.every(x => Number.isFinite(test[x])) && test.se > 0 && test.df > 0 && test.p >= 0 && test.p <= 1 : typeof test.reason === "string" && noNumbers(test), JSON.stringify(test));
+}
+function againstFunnel(where, a, data) {
+  const m = networkMeta(data.studies), at = `${where}, funnel`, name = i => a.treatments[i], { study, pair, x, se, tests } = a.funnel, rank = i => a.order.indexOf(i), first = a.order[0];
+  same(`${at}: order of the treatments`, m.treatments, a.order.map(name));
+  claim(`${at}, reference: points`, pair.length === study.length && count(x, study.length) && count(se, study.length) && study.length === data.studies.reduce((n, s) => n + s.arms.length * (s.arms.length - 1) / 2, 0));
+  for (const choice of CHOICES) {
+    const f = networkFunnel(m, { comparisons: choice }), want = tests[choice], here = `${at}, ${choice}`; wholeFunnel(here, f, m, data.studies);
+    const own = pair.flatMap((p, i) => choice === "all" || a.pairs.a[p] === first || a.pairs.b[p] === first ? [i] : []);
+    claim(`${here}: number of points`, f.points.length === own.length && f.test.points === want.points && f.test.k === want.k, `${f.points.length} ${own.length}`);
+    for (const i of own) {
+      const [later, earlier] = [a.pairs.a[pair[i]], a.pairs.b[pair[i]]].sort((p, q) => rank(q) - rank(p)), point = f.points.find(p => p.study === study[i] && m.treatments[p.a] === name(later) && m.treatments[p.b] === name(earlier));
+      near(`${here}, point ${i}: x`, point?.x, x[i], se[i], 1e-6); near(`${here}, point ${i}: SE`, point?.se, se[i], se[i], 1e-6);
+      funnels.points++; funnels.turned += later < earlier; if (a.pairs.k[pair[i]] === 1) claim(`${here}, point ${i}: alone`, point?.x === 0 && x[i] === 0, point?.x);
+    }
+    claim(`${here}: reason`, f.test.reason === (want.reason ?? null), `: app ${f.test.reason}, expected ${want.reason ?? null}`);
+    funnels[f.test.reason ?? "tests"] = (funnels[f.test.reason ?? "tests"] ?? 0) + 1;
+    if (want.reason) continue;
+    funnels.multi += want.points > want.k;
+    near(`${here}: intercept`, f.test.est, want.est, want.se, 1e-6); near(`${here}: SE`, f.test.se, want.se, want.se, 1e-6); near(`${here}: t`, f.test.t, want.t, Math.max(1, Math.abs(want.t)), 1e-6);
+    near(`${here}: df`, f.test.df, want.df, want.df, 1e-6); near(`${here}: p`, f.test.p, want.p, 1, 1e-6);
+  }
+  if (!a.splits) return;
+  // Around the direct estimates with the τ² of the chosen estimator, from netsplit()
+  for (const method of ["REML", "DL"]) for (const c of networkFunnel(networkMeta(data.studies, { method }), { comparisons: "all" }).comparisons) {
+    const [p, q] = [c.a, c.b].map(i => a.treatments.indexOf(m.treatments[i])), i = a.pairs.a.findIndex((v, j) => v === Math.min(p, q) && a.pairs.b[j] === Math.max(p, q)), j = a.splits.direct.indexOf(i), { dir, seDir } = a.splits[method];
+    near(`${at}, ${method}: direct estimate`, c.direct, p < q ? dir[j] : -dir[j], seDir[j], 1e-6); near(`${at}, ${method}: its SE`, c.seDirect, seDir[j], seDir[j], 1e-6);
+  }
+}
+// Is it the same plot in another form? g: the effects times `unit` (negative: also turned round), study i at position place(i)
+function sameFunnel(where, f, g, unit = 1, place = i => i) {
+  const size = Math.abs(unit); let ok = f.points.length === g.points.length && !g.error;
+  for (const p of f.points) { const q = g.points.find(q => q.study === place(p.study) && q.a === p.a && q.b === p.b); ok &&= !!q && Math.abs(q.x / unit - p.x) <= 1e-6 * p.se && Math.abs(q.se / size - p.se) <= 1e-9 * p.se && q.name === p.name; }
+  claim(`${where}: points`, ok, g.error); same(`${where}: reason`, [g.test.reason, g.counts], [f.test.reason, f.counts]);
+  if (!f.test.reason) sameTest(where, g.test, f.test, Math.sign(unit));
+}
+function sameTest(where, got, want, sign = 1) {
+  near(`${where}: intercept`, got.est, sign * want.est, want.se, 1e-6); near(`${where}: t`, got.t, sign * want.t, Math.max(1, Math.abs(want.t)), 1e-6);
+  for (const [f, unit] of [["se", want.se], ["df", want.df], ["p", 1]]) near(`${where}: ${f}`, got[f], want[f], unit, 1e-6);
+}
+// Units, sign, order of the studies, and another reference. With DL, whose τ² is a formula: REML stops at a τ² that is off by up to 3e-7 in other units, which moves a point with a small SE by
+// more than 1e-6 SE. The random numbers of the other checks stay as they are
+const inUnits = (studies, unit) => studies.map(x => ({ ...x, arms: x.arms.map(arm => ({ ...arm, yi: unit * arm.yi, ...(x.variances ? {} : { vi: unit ** 2 * arm.vi }) })), shared: x.shared, variances: x.variances?.map(row => row.map(v => unit ** 2 * v)) }));
+function funnelRelations(where, studies) {
+  const before = seed, at = `${where}, funnel`, meta = studies => networkMeta(studies, { method: "DL" }), m = meta(studies), plots = CHOICES.map(comparisons => networkFunnel(m, { comparisons })), order = shuffled(studies.map((_, i) => i));
+  seed = before;
+  for (const [what, changed, unit, place] of [...[1e-30, 1e-3, 1e3, 1e30, -1].map(unit => [`times ${unit}`, inUnits(studies, unit), unit]), ["other order of the studies", order.map(i => studies[i]), 1, i => order.indexOf(i)]]) {
+    const other = meta(changed);
+    CHOICES.forEach((comparisons, i) => sameFunnel(`${at}, ${what}, ${comparisons}`, plots[i], networkFunnel(other, { comparisons }), unit, place));
+  }
+  // Another reference: the points of "all" with this treatment, turned round where the reference is the later one. And the same as if it were the first treatment in the table
+  const key = p => `${p.study} ${p.a} ${p.b}`, all = new Map(plots[1].points.map(p => [key(p), p]));
+  m.treatments.forEach((name, r) => {
+    const f = networkFunnel(m, { reference: r }); wholeFunnel(`${at}, reference ${name}`, f, m, studies);
+    claim(`${at}, reference ${name}: points`, f.points.every(p => { const later = p.a > r, q = all.get(later ? key(p) : key({ ...p, a: r, b: p.a })); return p.b === r && Math.abs(p.x - (later ? q?.x : -q?.x)) <= 1e-9 * p.se && p.se === q.se; }));
+    if (r === 0 || r > 3) return;
+    const first = meta(studies.map(s => ({ ...s, arms: s.arms.map(arm => arm.treatment === name ? { ...arm, place: -1, row: -1 } : arm) }))), g = networkFunnel(first), known = networkFunnel(first, { comparisons: "all" }).points.filter(p => p.b === 0);
+    claim(`${at}, ${name} first in the table`, first.treatments[0] === name && known.length === f.points.length && known.every(p => { const q = f.points.find(q => q.study === p.study && m.treatments[q.a] === first.treatments[p.a]); return Math.abs(p.x - q?.x) <= 1e-6 * p.se; }));
+    claim(`${at}, ${name} first in the table: reason`, g.test.reason === f.test.reason); if (!f.test.reason) sameTest(`${at}, ${name} first in the table`, g.test, f.test);
+  });
+}
 // The network itself, for the four estimators. data: from networkArms() or networkContrasts()
 function againstR(where, a, data) {
   if (a.parts) {
@@ -197,6 +269,7 @@ function againstR(where, a, data) {
       near(`${at}: vcov`, m.vcov[x][x] + m.vcov[y][y] - 2 * m.vcov[x][y], m.se[x][y] ** 2, m.vcov[x][x] + m.vcov[y][y], 1e-9);
     }
   }
+  againstFunnel(where, a, data); funnelRelations(where, data.studies);
   for (const level of [90, 99]) againstInterval(where, a, networkMeta(data.studies, { alpha: 1 - level / 100 }), level);
   // In other units, so with effects and SEs times `unit`: the limits of τ² times unit², those of I² as before
   const m = networkMeta(data.studies);
@@ -479,6 +552,24 @@ for (const type of Object.keys(NETWORK_INPUTS)) for (const k of [2, 3, 8, 20]) {
   }
 }
 
+// Two treatments: an ordinary funnel plot, whose centre does not change the test. So it is Egger's test of Standard mode with each study as a cluster
+{
+  const before = seed; let compared = 0;
+  for (const type of Object.keys(NETWORK_INPUTS)) for (const k of [2, 3, 4, 10, 40]) for (let i = 0; i < 5; i++) {
+    const data = networkArms(Array.from({ length: k }, (_, i) => shuffled(["A", "B"]).map(treatment => ({ study: `S${i}`, treatment, ...someArm(type) }))).flat(), type), n = networkMeta(data.studies), [first, second] = n.treatments, where = `two treatments, ${type}, k = ${k}, funnel`;
+    const studies = data.studies.map(({ study, arms }) => ({ ...compute(TWO[type](...[first, second].map(name => arms.find(x => x.treatment === name))), type), cluster: study })), egger = eggerTest(studies), centre = networkComparison(n, 1, 0).est;
+    for (const comparisons of CHOICES) {
+      const f = networkFunnel(n, { comparisons }), { test } = f; wholeFunnel(where, f, n, data.studies);
+      f.points.forEach((p, i) => { near(`${where}: x`, p.x, studies[i].yi - centre, p.se, 1e-6); near(`${where}: SE`, p.se, studies[i].se, p.se, 1e-9); });
+      if (k < 3) { claim(`${where}: too few studies`, test.reason === "few_studies"); continue; }
+      compared++; claim(`${where}: reason`, test.reason === null, test.reason);
+      sameTest(where, test, { est: egger.robustInterceptSE * egger.robustInterceptZ, se: egger.robustInterceptSE, t: egger.robustInterceptZ, df: egger.robustInterceptDf, p: egger.robustInterceptP });
+      near(`${where}: intercept without clusters`, test.est, egger.intercept, test.se, 1e-6); near(`${where}: the line`, test.slope, egger.slope - centre, networkComparison(n, 1, 0).se, 1e-6);
+    }
+  }
+  claim("two treatments: tests compared with Egger's test", compared === 240, compared); seed = before;
+}
+
 // ---- Inconsistency: relations and results by hand ----
 {
   const md = (study, treatment, mean, v) => ({ study, treatment, mean, sd: Math.sqrt(v), n: 1 }), net = (rows, opts) => { const m = networkMeta(networkArms(rows, "MD").studies, opts); return { ...m, tau2: 0, dist: "z" }; };
@@ -559,8 +650,12 @@ for (const type of Object.keys(NETWORK_INPUTS)) for (const k of [2, 3, 8, 20]) {
   for (const bad of [networkMeta(parts), networkMeta(good, { method: "HE" }), networkMeta([])]) {
     const inc = networkInconsistency(bad), r = networkRanking(bad, true), empty = x => Object.values(x).every(v => v === null || Number.isNaN(v));
     claim("inconsistency without a network", inc.error === bad.error && inc.comparisons.length === 0 && ["within", "between", "random"].every(f => empty(inc[f]) && Object.keys(inc[f]).sort().join() === Object.keys(whole[f]).sort().join()) && Object.keys(whole).every(f => f in inc), JSON.stringify(inc));
+    const f = networkFunnel(bad), fine = networkFunnel(networkMeta(good));
+    claim("funnel plot without a network", f.error === bad.error && !f.points.length && !f.comparisons.length && noNumbers(f.test) && f.test.reason === null && Object.values(f.counts).every(Number.isNaN) && ["test", "counts"].every(x => Object.keys(f[x]).join() === Object.keys(fine[x]).join()) && Object.keys(fine).every(x => x in f), JSON.stringify(f));
     claim("ranking without a network", r.error === bad.error && r.smallIsGood === true && r.ranking.length === 0, JSON.stringify(r));
   }
+  for (const opts of [{ comparisons: "both" }, { comparisons: null }, { reference: -1 }, { reference: 10 }, { reference: 0.5 }, { reference: "plac" }, { reference: NaN }]) { const f = networkFunnel(networkMeta(good), opts); claim(`funnel plot with ${JSON.stringify(opts)}`, typeof f.error === "string" && !f.points.length && noNumbers(f.test), f.error); }
+  claim("funnel plot: the reference does not count for all comparisons", networkFunnel(networkMeta(good), { comparisons: "all", reference: -1 }).reference === null);
 }
 
 // ---- Arms that cannot be used: the rules of the effect types for the same inputs, and a reason for each ----
@@ -653,6 +748,7 @@ for (const [type, inputs] of Object.entries(NETWORK_INPUTS)) {
   same("τ² without convergence", [stopped.converged, stopped.reason, stopped.source], [false, "max_iters", "tau2_REML"]); same("τ² with convergence", [done.converged, done.reason, done.source], [true, null, "tau2_ML"]);
   const { tauCI, I2CI } = networkMeta(loop), withML = networkMeta(loop, { method: "ML" });
   claim("an interval without convergence", [...tauCI, ...I2CI].every(Number.isNaN) && [...withML.tauCI, ...withML.I2CI].every(Number.isFinite), JSON.stringify([tauCI, I2CI, withML.tauCI]));
+  for (const comparisons of CHOICES) wholeFunnel("funnel plot without convergence", networkFunnel(networkMeta(loop), { comparisons }), networkMeta(loop), loop);
   // Extreme numbers: a result or a reason
   for (const type of Object.keys(NETWORK_INPUTS)) for (const size of [1e-320, 1e-200, 1e-100, 1e-9, 1e9, 1e100, 1e200, 1e308]) for (const f of NETWORK_INPUTS[type]) {
     const rows = [["1", "A"], ["1", "B"], ["1", "C"], ["2", "A"], ["2", "B"], ["3", "B"], ["3", "C"], ["4", "A"], ["4", "C"]].map(([study, treatment], i) => { const arm = fineArm(type), first = NETWORK_INPUTS[type][0]; arm[first] += i % 3; return { study, treatment, ...arm, [f]: arm[f] * (i < 3 ? size : 1) }; });
@@ -660,6 +756,7 @@ for (const [type, inputs] of Object.entries(NETWORK_INPUTS)) {
     claim(`${type}, ${f} × ${size}`, m === null || (m.error ? typeof m.error === "string" : [m.tau2, m.Q, m.Qp, m.I2, ...m.est.flat(), ...m.se.flat()].every(Number.isFinite)), JSON.stringify([x.leftOut, m?.error]));
     if (!m || m.error) continue;
     claim(`${type}, ${f} × ${size}: interval`, m.tauCI.every(Number.isNaN) || 0 <= m.tauCI[0] && m.tauCI[0] <= m.tauCI[1] && m.tauCI[1] < Infinity && m.I2CI.every(x => x >= 0 && x <= 100), JSON.stringify([m.tauCI, m.I2CI]));
+    for (const comparisons of CHOICES) wholeFunnel(`${type}, ${f} × ${size}: funnel, ${comparisons}`, networkFunnel(m, { comparisons }), m, x.studies);
     const inc = networkInconsistency(m), { ranking } = networkRanking(m, true);
     claim(`${type}, ${f} × ${size}: inconsistency`, inc.error ? typeof inc.error === "string" : [inc.within.Q, inc.between.p, inc.random.tau2, inc.random.Q, inc.random.p].every(Number.isFinite) && inc.comparisons.every(c => c.reason === "extreme" || ["direct", "seDirect", "indirect", "seIndirect", "diff", "seDiff", "stat", "pval"].every(x => Number.isFinite(c[x]))), JSON.stringify(inc));
     claim(`${type}, ${f} × ${size}: ranking`, ranking.length === 3 && ranking.every(x => x.score >= 0 && x.score <= 1), JSON.stringify(ranking));
@@ -729,6 +826,44 @@ for (const c of contrasts) {
   }
 }
 claim("reported effects: networks and studies compared with R", contrasts.length === 29 && compared === 104 + 27 && used > 350 && multi > 60, `${contrasts.length} ${compared} ${used} ${multi}`);
+
+// The reasons for no test that no other network has. From the rows, because the SEs from equal CIs are only equal but for rounding errors
+for (const c of funnelCases) { const data = networkContrasts(rowsOf(c), c.measure), where = `funnel plot: ${c.name}`; claim(`${where}: error`, !data.error && !data.leftOut.length); againstFunnel(where, c, data); funnelRelations(where, data.studies); }
+claim("funnel plots compared with R", funnelCases.length === 9 && funnels.points > 4500 && funnels.turned > 2000 && funnels.tests === 231 && funnels.multi > 100
+  && funnels.few_studies === 20 && funnels.all_zero === 8 && funnels.one_difference === 6 && funnels.equal_se === 4 && funnels.undetermined === 4 && funnels.uninformative === 5 && funnels.no_variance === 2, JSON.stringify(funnels));
+// Is there a test exactly where other effects, with the same SEs and τ², would give another |t|? In small networks with few different SEs this is often not so; with SEs that all differ it always
+// is, but for one difference (0.2 and 0.3: some SEs per study, or one per comparison). |t| is calculated here for the points of the plot with other effects
+{
+  const before = seed, seen = { tests: 0, uninformative: 0, ordinary: 0 };
+  const tOf = points => { const { intercept, slope } = eggerTest(points.map(p => ({ yi: p.x, se: p.se }))); return Math.abs(robustWlsResult(points.map(p => [1, 1 / p.se]), points.map(() => 1), points.map(p => p.x / p.se), [intercept, slope], points.map(p => `${p.study}`)).robustZ[0]); };
+  for (let i = 0; i < 900; i++) {
+    const names = ["A", "B", "C", "D"].slice(0, 2 + Math.floor(3 * random())), few = i % 3 > 0, one = () => few ? [0.2, 0.3][Math.floor(2 * random())] : 0.2 + 0.1 * random(), rows = [], fixed = new Map();
+    const ofPair = (a, b) => { const pair = [a, b].sort().join(); if (!fixed.has(pair)) fixed.set(pair, one()); return fixed.get(pair); };     // the same SE in every study
+    for (let study = 0; study < 3 + i % 4; study++) {
+      const set = shuffled(names).slice(0, 2 + Math.floor((names.length - 1) * random())), y = set.map(random), equal = few && random() < 0.6 && one();
+      set.forEach((treat1, p) => set.slice(p + 1).forEach((treat2, q) => rows.push({ study: `${study}`, treat1, treat2, effect: y[p] - y[p + 1 + q], se: i % 3 === 2 ? ofPair(treat1, treat2) : equal || one() })));
+    }
+    const m = networkMeta(networkContrasts(rows, "MD").studies);
+    if (!m.error) for (const comparisons of CHOICES) {
+      const { reason } = networkFunnel(m, { comparisons }).test;
+      if (reason !== null && reason !== "uninformative") continue;
+      const others = [0, 1, 2].map(() => tOf(networkFunnel({ ...m, blocks: m.blocks.map(b => ({ ...b, arms: b.arms.map(arm => ({ ...arm, yi: random() })) })) }, { comparisons }).points)), change = Math.max(...others) - Math.min(...others);
+      claim(`does the test depend on the effects? Network ${i}, ${comparisons}`, reason ? few && change < 1e-9 * Math.max(1, ...others) : change > 1e-3, `${reason} ${others}`);
+      seen[reason ?? (few ? "tests" : "ordinary")]++;
+    }
+  }
+  claim("tests that depend on the effects, and tests that would not", seen.tests > 100 && seen.uninformative > 20 && seen.ordinary > 100, JSON.stringify(seen)); seed = before;
+}
+// Identical differences between large means: what the subtraction leaves is not a point beside 0
+for (const se of [1e-2, 1e-3, 1.5e-4]) for (const [size, digits] of [[1, 1], [1000, 1], [1e6, 1]]) {
+  const rows = [0.1, 0.3, 0.7, 0.9, 1.3].flatMap((x, i) => [["A", size + x], ["B", size + x + 0.3]].map(([treatment, mean]) => ({ study: `${i}`, treatment, mean: +mean.toFixed(digits), sd: se * (1 + i % 3), n: 2 })));
+  same(`identical effects, means of ${size}, SE ${se}`, networkFunnel(networkMeta(networkArms(rows, "MD").studies)).test.reason, "all_zero");
+}
+// One difference: only the comparisons of the plot count, and as soon as one of them has another study there is a test
+{
+  const row = (study, treat1, treat2, effect, se) => ({ study, treat1, treat2, effect, se }), rows = [row("1", "A", "B", 0.1, 0.2), row("2", "B", "A", 0.9, 0.3), row("3", "C", "A", 0.4, 0.25), row("4", "C", "B", 0.3, 0.4)], of = (more, opts) => networkFunnel(networkMeta(networkContrasts([...rows, ...more], "MD").studies), opts).test.reason;
+  same("one difference", [of([]), of([], { comparisons: "all" }), of([row("5", "C", "B", 0.8, 0.35)]), of([row("5", "C", "B", 0.8, 0.35)], { comparisons: "all" }), of([row("5", "B", "A", 0.4, 0.35)])], ["one_difference", "one_difference", "one_difference", null, null]);
+}
 
 // ---- Arm data entered as effects, with all digits: the results of the arm data. For SMD the variances of the pairs are not sums of variances of arms ----
 // from: rows of effects from the studies of networkArms(), or of networkContrasts()
@@ -840,12 +975,14 @@ claim("no hazard ratios from arm data", !("HR" in NETWORK_INPUTS));
     claim(where, !d.error && (m.error ? typeof m.error === "string" : [m.tau2, m.Q, m.Qp, m.I2, ...m.est.flat(), ...m.se.flat()].every(Number.isFinite)), JSON.stringify([d.leftOut, m.error]));
     claim(`${where}: studies`, d.leftOut.every(l => l.reason === "extreme") && d.studies.every(s => Number.isFinite(s.misfit) && s.variances.flat().every(Number.isFinite)), JSON.stringify(d.leftOut));
     if (m.error) continue;
+    for (const comparisons of CHOICES) wholeFunnel(`${where}: funnel, ${comparisons}`, networkFunnel(m, { comparisons }), m, d.studies);
     const inc = networkInconsistency(m); claim(`${where}: inconsistency`, inc.error ? typeof inc.error === "string" : inc.comparisons.every(c => c.reason === "extreme" || ["direct", "seDirect", "indirect", "seIndirect", "diff", "seDiff", "stat", "pval"].every(x => Number.isFinite(c[x]))), JSON.stringify(inc));
   }
 
   // ---- The run without a page ----
   const run = runNetworkHeadless(base, "HR", { data: "effects", smallIsGood: true, reference: "B" }), res = networkMeta(networkContrasts(base, "HR").studies);
   claim("runNetworkHeadless() with effects", run.data === "effects" && run.measure === "HR" && run.reference === 1 && run.arms.data === "effects" && run.ranking.ranking.length === 3); same("runNetworkHeadless() with effects: numbers", [run.res.est, run.res.se, run.inconsistency], [res.est, res.se, networkInconsistency(res)]);
+  same("runNetworkHeadless(): funnel plot", [run.funnel, runNetworkHeadless(base, "HR", { data: "effects", comparisons: "all" }).funnel], [networkFunnel(res, { reference: 1 }), networkFunnel(res, { comparisons: "all" })]);
   claim("runNetworkHeadless() with an error", /got "GOR"/.test(runNetworkHeadless(base, "GOR", { data: "effects" }).error) && /got "rows"/.test(runNetworkHeadless(base, "HR", { data: "rows" }).error) && /got "HR"/.test(runNetworkHeadless(base, "HR").error));
   const arms = rowsOf(networks.find(n => n.name === "Senn 2013")); claim("runNetworkHeadless() with arms, the default", runNetworkHeadless(arms, "MD").data === "arms"); same("runNetworkHeadless() with arms", runNetworkHeadless(arms, "MD", { data: "arms" }), runNetworkHeadless(arms, "MD"));
 }

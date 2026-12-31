@@ -14,6 +14,7 @@
 //   networkComparison(res, a, b)     one comparison: estimate, SE, test, confidence and prediction interval
 //   networkInconsistency(res)        Q within and between designs, the random-effects test, and direct against indirect evidence for every comparison
 //   networkRanking(res, smallIsGood) P-scores, from best to worst
+//   networkFunnel(res, opts)         points of the comparison-adjusted funnel plot, and the test of small-study effects
 //
 // The arm values
 // --------------
@@ -44,14 +45,22 @@
 // indirect one comes from the studies without both and from the contrasts of multi-arm studies with both that are independent of the difference between the two. It is the same as
 // "back-calculation" from the network estimate, 1/V_ind = 1/V_net − 1/V_dir, but keeps its digits if nearly all evidence is direct.
 //
-// Dependencies: utils.js, constants.js, linalg.js, regression.js (tau2_metaReg, typicalVariance, qProfileLimits). That import is circular (regression → analysis → network →
-// regression) but safe: the two are only called inside function bodies.
+// Funnel plot
+// -----------
+// Comparison-adjusted (Chaimani & Salanti 2012): x is the effect of a pair of arms minus the direct estimate of that comparison, so that all comparisons have their centre at 0, and y its
+// SE. The test is Egger's regression of the points, x/SE on 1/SE, with a robust SE (CR2, Satterthwaite df) in which a study is a cluster, because the points of a multi-arm study depend
+// on each other.
+//
+// Dependencies: utils.js, constants.js, linalg.js, regression.js (tau2_metaReg, typicalVariance, qProfileLimits), robust.js (robustWlsResult), pubbias.js (eggerTest). The last three
+// imports are circular (regression → analysis → network → regression) but safe: they are only called inside function bodies.
 // =============================================================================
 
 import { hedgesJ, normalSF, normalQuantile, tCDF, tCritical, chiSquareCDF } from "../core/utils.js";
 import { MIN_VAR } from "../core/constants.js";
 import { wls, separateHeavy, cholFactor, jacobiEigen, symmetricEigen } from "../core/linalg.js";
 import { tau2_metaReg, typicalVariance, qProfileLimits } from "./regression.js";
+import { robustWlsResult } from "./robust.js";
+import { eggerTest } from "./pubbias.js";
 
 const dot = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) s += a[i] * b[i]; return s; };
 const matrix = (rows, cols, value) => Array.from({ length: rows }, (_, i) => Array.from({ length: cols }, (_, j) => value(i, j)));
@@ -333,7 +342,7 @@ function forward(L, M) {
 }
 const transpose = A => A[0].map((_, j) => A.map(row => row[j]));
 
-// A study as independent effects y with variances v (+ τ²): { set, C, y, v }. set: the treatments of its arms, as numbers; row i of C: how y[i] is made from the values of
+// A study as independent effects y with variances v (+ τ²): { set, C, y, v }, and its name and data (`data` below). set: the treatments of its arms, as numbers; row i of C: how y[i] is made from the values of
 // these arms, so also how it depends on the treatments. The first arm of the set is the one with the smallest variance, and the others follow in that order: then
 // V keeps its digits, however different the variances are, and jacobiEigen() finds them. With reported effects an arm has no variance of its own; the sums of the variances of its pairs
 // have the same order.
@@ -341,7 +350,7 @@ const transpose = A => A[0].map((_, j) => A.map(row => row[j]));
 function independentEffects(study, numberOf) {
   const { shared, variances } = study, t = a => numberOf.get(a.treatment), bySize = list => list.sort((a, b) => a.size - b.size || a.arm.t - b.arm.t).map(x => x.arm);
   const arms = bySize(study.arms.map(a => variances ? { size: variances[a.index].reduce((s, x) => s + x, 0), arm: { yi: a.yi, index: a.index, t: t(a) } } : { size: a.vi, arm: { yi: a.yi, vi: a.vi, t: t(a) } }));
-  const set = arms.map(a => a.t), data = { arms, shared, variances }, { yi, V } = studyContrasts(data), m = yi.length, contrasts = matrix(m, m + 1, (i, j) => j === 0 ? -1 : +(j === i + 1));
+  const set = arms.map(a => a.t), data = { study: study.study, arms, shared, variances }, { yi, V } = studyContrasts(data), m = yi.length, contrasts = matrix(m, m + 1, (i, j) => j === 0 ? -1 : +(j === i + 1));
   if (m === 1) {                                                             // always in the same direction, so that two treatments are a pooling, with a column of ones
     const sign = set[1] > set[0] ? 1 : -1;
     return { set, C: [[-sign, sign]], y: [sign * yi[0]], v: [V[0][0]], ...data };
@@ -350,6 +359,9 @@ function independentEffects(study, numberOf) {
   const times = M => { const T = transpose(forward(L, M)); return Array.from(U, u => T.map(column => dot(u, column))); };
   return { set, C: times(contrasts), y: times(yi.map(y => [y])).map(row => row[0]), v: Array.from(values), ...data };
 }
+
+// The variance of the difference between two arms of a study of `blocks`, whose effects differ by y
+const pairVariance = ({ shared, variances }, p, q, y) => variances ? variances[p.index][q.index] : p.vi + q.vi + shared * y * y;
 
 // The covariance of two contrasts [p, q], p minus q, of the arms of a study of `blocks`, with τ². From arm data the arms have the variances vᵢ + τ²/2, which is the model with V + τ²B;
 // with reported effects every pair has S + τ², which is the same
@@ -543,10 +555,10 @@ function designTests({ blocks, designs, treatments, df }) {
 // The studies with both treatments: Σwy/Σw of the differences between the two arms, w = 1/(v + τ²): { est, v }
 function directEvidence({ blocks, tau2 }, a, b) {
   let sum = 0, weights = 0;
-  for (const { arms, shared, variances } of blocks) {
-    const p = arms.find(x => x.t === a), q = arms.find(x => x.t === b);
+  for (const block of blocks) {
+    const p = block.arms.find(x => x.t === a), q = block.arms.find(x => x.t === b);
     if (!p || !q) continue;
-    const y = p.yi - q.yi, w = 1 / ((variances ? variances[p.index][q.index] : p.vi + q.vi + shared * y * y) + tau2);
+    const y = p.yi - q.yi, w = 1 / (pairVariance(block, p, q, y) + tau2);
     sum += w * y; weights += w;
   }
   return { est: sum / weights, v: 1 / weights };
@@ -651,4 +663,109 @@ export function networkRanking(res, smallIsGood) {
   const others = res.treatments.length - 1, rounded = x => Math.round(x * 1e12);
   const ranking = res.est.map((row, a) => ({ treatment: a, score: row.reduce((s, est, b) => b === a ? s : s + upperTail(res, (smallIsGood ? est : -est) / res.se[a][b]), 0) / others }));
   return { smallIsGood, ranking: ranking.sort((p, q) => rounded(q.score) - rounded(p.score) || p.treatment - q.treatment) };
+}
+
+// ================= FUNNEL PLOT =================
+/**
+ * The comparison-adjusted funnel plot (Chaimani & Salanti 2012): one point per pair of arms of every study, and Egger's regression as a test of small-study effects.
+ * @param {Object} res - from networkMeta()
+ * @param {{ comparisons?: "reference"|"all", reference?: number }} [opts] - "reference": only the comparisons with this treatment (its position in `treatments`), as the effect of the other
+ *   one minus that of the reference. "all": every comparison, as the effect of the treatment that comes later in the table minus that of the earlier one
+ * @returns {Object}
+ *   error         absent, or why there is no plot: an error of res, or an option that cannot be used. points and comparisons are then empty, and all numbers NaN. Without convergence of τ²
+ *                 there is a plot, as there are the other results: the numbers are those of the last step
+ *   choice, reference     as in opts; reference is null with "all"
+ *   points        { study, name, a, b, effect, centre, x, se }: study is the position in `studies` and name its name; the effect is a minus b, treatments as numbers, on the scale of the
+ *                 analysis; centre is the direct estimate of the comparison, x = effect − centre, and se the SE of the effect without τ². By study
+ *   comparisons   { a, b, k, direct, seDirect, alone }: k studies compare the two, direct is their pooled effect (weights 1/(se² + τ²), as in networkInconsistency()).
+ *                 alone: only one study, so that x is 0, whatever the study found
+ *   counts        { studies, points, comparisons, alone }: studies with a point, and comparisons with one study
+ *   test          { k, points, est, se, t, df, p, slope, reason }: k studies, and the intercept of the regression of x/se on 1/se. est > 0: small studies favour larger x. The line in the plot is
+ *                 x = slope + est·se. The SE is robust (CR2, a study is a cluster), with Satterthwaite df. If there is a reason, there is no test and the numbers are NaN:
+ *                   "few_studies"     fewer than 3 studies
+ *                   "all_zero"        every point is at 0
+ *                   "one_difference"  only one comparison has more than one study, and it has two. Their points are then d·w₂/(w₁ + w₂) and −d·w₁/(w₁ + w₂) and all others are 0, so |t|, df
+ *                                     and p are the same for every difference d between the two studies: they show only the SEs and τ²
+ *                   "equal_se"        all SEs are equal
+ *                   "undetermined"    without one of the studies the intercept could not be estimated, as with equal SEs in all others
+ *                   "uninformative"   |t|, df and p would be the same for any other effects in the same studies, with these SEs and τ²: the general form of "one_difference", see
+ *                                     dependsOnEffects(). For example if the SEs are equal within every comparison with more than one study: then the intercept is always 0
+ *                   "no_variance"     no residuals: all points are on a line
+ *                   "extreme"         the numbers are too extreme to calculate with
+ */
+export function networkFunnel(res, { comparisons: choice = "reference", reference = 0 } = {}) {
+  const noTest = { k: NaN, points: NaN, est: NaN, se: NaN, t: NaN, df: NaN, p: NaN, slope: NaN, reason: null };
+  const none = error => ({ error, choice, reference: choice === "all" ? null : reference, points: [], comparisons: [], counts: { studies: NaN, points: NaN, comparisons: NaN, alone: NaN }, test: noTest });
+  if (res.error) return none(res.error);
+  if (choice !== "reference" && choice !== "all") return none(`The comparisons of the funnel plot must be "reference" or "all" (got "${choice}").`);
+  const t = res.treatments.length;
+  if (choice === "reference" && !(Number.isInteger(reference) && reference >= 0 && reference < t)) return none(`The reference of the funnel plot is not one of the treatments (got ${reference}).`);
+
+  const comparisons = [], of = new Map();
+  for (let b = 0; b < t; b++) for (let a = 0; a < t; a++) if (res.direct[a][b] && (choice === "all" ? a > b : b === reference)) {
+    const k = res.direct[a][b], { est, v } = directEvidence(res, a, b), comparison = { a, b, k, direct: est, seDirect: Math.sqrt(v), alone: k === 1 };
+    comparisons.push(comparison); of.set(a * t + b, comparison);
+  }
+  const points = [], sizes = [];                                              // sizes: of the two numbers of which an effect is the difference
+  res.blocks.forEach((block, study) => {
+    const arms = [...block.arms].sort((p, q) => p.t - q.t);
+    for (const q of arms) for (const p of arms) {
+      const c = of.get(p.t * t + q.t);
+      if (!c) continue;
+      const effect = p.yi - q.yi, centre = c.alone ? effect : c.direct;
+      sizes.push(Math.abs(p.yi) + Math.abs(q.yi));
+      points.push({ study, name: block.study, a: c.a, b: c.b, effect, centre, x: effect - centre, se: Math.sqrt(pairVariance(block, p, q, effect)) });
+    }
+  });
+  if (!points.every(p => Number.isFinite(p.x) && Number.isFinite(p.se) && p.se > 0)) return none("The funnel plot could not be calculated: the numbers are too extreme.");
+  const counts = { studies: new Set(points.map(p => p.study)).size, points: points.length, comparisons: comparisons.length, alone: comparisons.filter(c => c.alone).length };
+  return { choice, reference: choice === "all" ? null : reference, points, comparisons, counts, test: { ...noTest, k: counts.studies, points: counts.points, ...smallStudyTest(points, comparisons, counts.studies, sizes, res.tau2) } };
+}
+
+// Egger's regression of points with these x: { singularMatrix } with equal SEs, { error }, or the numbers of the test, NaN if there are none, and `undetermined`.
+// The robust SE is that of the regression of x/SE on 1/SE without weights. As a regression of x on SE with the weights 1/SE² it is the same fit, but CR2 would give another SE for a study with
+// several points (see _addRobust() in pubbias.js, where it is that one).
+function eggerOf(points, xs) {
+  const { intercept: est, slope, singularMatrix } = eggerTest(points.map(({ se }, i) => ({ yi: xs[i], se })));
+  if (singularMatrix) return { singularMatrix };
+  const rob = robustWlsResult(points.map(({ se }) => [1, 1 / se]), points.map(() => 1), points.map(({ se }, i) => xs[i] / se), [est, slope], points.map(p => String(p.study)), { correction: "CR2" });
+  if (rob.error) return { error: rob.error };
+  return { est, se: rob.robustSE[0], t: rob.robustZ[0], df: rob.robustDf[0], p: rob.robustP[0], slope, undetermined: rob.robustUndetermined[0] };
+}
+
+// Would other effects, in the same studies and with the same SEs and τ², give another |t|? df depends on the SEs only, so if not, p says nothing about the effects.
+// The intercept and the parts of its robust SE (one per study, whose squares are summed) are linear in the effects. So t² is a ratio of two quadratic forms: if it is not the same for all
+// effects, it differs between any two sets but for coincidences. Three fixed sets are tried, through the same code as the test itself; the first two nearly always settle it.
+// In each, every arm gets a random value of the size of the SE of its most precise pair, so that no x/SE is far larger than the others, and the points are centred like the real ones.
+// The limit is 1e-6 in |t| (relative if it is above 1): rounding errors, also of SEs calculated from CIs, change it by less than 1e-12. SEs that are nearly equal change it by about as much
+// as they differ, relatively: 1e-3 for the third digit.
+function dependsOnEffects(points, comparisons, tau2) {
+  let state = 1;
+  const random = () => { state = state * 48271 % 2147483647; return state / 2147483647 - 0.5; };       // Park & Miller; exact, so the same everywhere
+  const arms = new Map(), key = (p, t) => `${p.study} ${t}`, of = new Map(comparisons.map(c => [`${c.a} ${c.b}`, c]));
+  for (const p of points) for (const t of [p.a, p.b]) arms.set(key(p, t), Math.min(p.se, arms.get(key(p, t)) ?? Infinity));
+  const otherT = () => {
+    const value = new Map([...arms].map(([arm, size]) => [arm, size * random()])), sums = new Map(comparisons.map(c => [c, [0, 0]]));
+    const effects = points.map(p => value.get(key(p, p.a)) - value.get(key(p, p.b))), own = points.map(p => of.get(`${p.a} ${p.b}`));
+    points.forEach(({ se }, i) => { const sum = sums.get(own[i]), w = 1 / (se * se + tau2); sum[0] += w * effects[i]; sum[1] += w; });
+    return Math.abs(eggerOf(points, effects.map((y, i) => { const [wy, w] = sums.get(own[i]); return own[i].alone ? 0 : y - wy / w; })).t);
+  };
+  const first = otherT();
+  for (let i = 0; i < 2; i++) if (!(Math.abs(otherT() - first) <= 1e-6 * Math.max(1, first))) return true;       // also if there is no t, because no effects leave a residual
+  return false;
+}
+
+// The test of networkFunnel(): its numbers, or the reason why there is none. Every limit is relative, also those of eggerTest() and robustOf(): nothing depends on the unit.
+function smallStudyTest(points, comparisons, studies, sizes, tau2) {
+  if (studies < 3) return { reason: "few_studies" };
+  // Zero, but for the rounding errors of the effect, a difference between two numbers of this size
+  if (points.every(({ x, se }, i) => Math.abs(x) <= Math.max(1e-10 * se, 1e-14 * sizes[i]))) return { reason: "all_zero" };
+  if (comparisons.reduce((s, c) => s + c.k - 1, 0) === 1) return { reason: "one_difference" };
+  const { singularMatrix, error, undetermined, ...test } = eggerOf(points, points.map(p => p.x));
+  if (singularMatrix) return { reason: "equal_se" };
+  if (error) return { reason: "extreme" };
+  if (undetermined) return { reason: "undetermined" };
+  if (!dependsOnEffects(points, comparisons, tau2)) return { reason: "uninformative" };
+  if (Number.isNaN(test.se) && Number.isFinite(test.est)) return { reason: "no_variance" };
+  return Object.values(test).every(Number.isFinite) ? test : { reason: "extreme" };
 }

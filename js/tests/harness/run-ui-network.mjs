@@ -62,6 +62,8 @@ chk("the study without events is left out, with the reason", messages("warning")
 chk("  and the run keeps that message as plain text", networkState.last.messages.length === 1 && networkState.last.messages[0].startsWith("WASPO, 2007:"), networkState.last.messages.join());
 const { arms, inconsistency, reference, mode, measure, alpha, res } = networkState.last;
 chk("what the next steps need is there", mode === "network" && measure === "OR" && alpha === 0.05 && arms.arms.length === 44 && inconsistency.comparisons.length > 0 && res.treatments[reference] === dogliotti[0][1]);
+const { funnel } = networkState.last, funnelR = REF.analyses.find(a => a.network === "Dogliotti 2014" && a.measure === "OR").funnel.tests.reference;
+chk("  and the funnel plot with the reference, its test as in R", funnel.choice === "reference" && funnel.reference === reference && funnel.points.length === funnelR.points && ["est", "se", "t", "df", "p"].every(f => near(funnel.test[f], funnelR[f])), JSON.stringify(funnel.test));
 choose("netDirection", "small"); await run();
 const small = networkState.last.ranking.ranking;
 choose("netDirection", "large"); await run();
@@ -429,6 +431,8 @@ console.log("--- Another reference ---");
   await compare("Dogliotti 2014", "OR", { reference: names[3] });
   const after = shownTable("networkEstimates").rows, turned = after.find(r => r[0] === `${names[0]} vs ${names[3]}`), was = first.find(r => r[0] === `${names[3]} vs ${names[0]}`);
   chk("the league table, the ranking and the study table do not depend on it", keep() === before);
+  const { funnel, res } = networkState.last;
+  chk("  the funnel plot does", res.treatments[funnel.reference] === names[3] && funnel.points.length > 0 && funnel.points.every(p => p.b === funnel.reference), JSON.stringify(funnel.counts));
   chk("  and the comparison of the two is the other way round", Math.abs(parseFloat(turned[2]) * parseFloat(was[2]) - 1) < 0.005, `${turned} / ${was}`);
 }
 

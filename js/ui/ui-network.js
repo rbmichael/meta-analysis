@@ -18,7 +18,7 @@
 //   networkCSV(), commitImportNetwork(parsed, network)
 // =============================================================================
 
-import { NETWORK_INPUTS, networkArms, networkInconsistency, networkMeta, networkRanking } from "../stats/analysis.js";
+import { NETWORK_INPUTS, networkArms, networkFunnel, networkInconsistency, networkMeta, networkRanking } from "../stats/analysis.js";
 import { effectProfiles } from "../core/profiles.js";
 import { escapeHTML } from "../core/utils-html.js";
 import { cellRich, NETWORK_LABELS, networkForestNote, networkGraphNote, networkTables } from "../io/sections.js";
@@ -325,12 +325,13 @@ export function runNetworkAnalysis() {
 
   const method = el("netMethod").value, ciMethod = el("netCiMethod").value, alpha = _deps.getCiAlpha();
   const smallIsGood = { small: true, large: false }[el("netDirection").value] ?? null;
-  let res, inconsistency, ranking;
+  let res, inconsistency, ranking, funnel;
   try {
     res = networkMeta(arms.studies, { method, ciMethod, alpha });
     if (res.error) return failed(res.error);
     inconsistency = networkInconsistency(res);
     ranking = smallIsGood === null ? null : networkRanking(res, smallIsGood);
+    funnel = networkFunnel(res, { reference: res.treatments.indexOf(reference) });
   } catch (e) {
     return failed(`Error: ${e}`);
   }
@@ -342,7 +343,7 @@ export function runNetworkAnalysis() {
   const texts = list => [...list, ...(res.noT ? [msgNoT()] : [])].map(toText);
   networkState.last = _deps.appState.reportArgs = {
     mode: "network", measure, method, ciMethod, alpha, smallIsGood, reference: res.treatments.indexOf(reference),
-    arms, res, inconsistency, ranking, notRanked: ranking ? "" : toText(msgNotRanked()), excluded, messages: texts(warnings), reportMessages: texts(reportWarnings),
+    arms, res, inconsistency, ranking, funnel, notRanked: ranking ? "" : toText(msgNotRanked()), excluded, messages: texts(warnings), reportMessages: texts(reportWarnings),
   };
   networkState.pageSize = _pageSize();                      // a browser may have put back an earlier choice when the page was loaded
   showResultsOf("network");

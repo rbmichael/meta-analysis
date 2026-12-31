@@ -44,7 +44,7 @@ import {
   negexpSelModel, betaSelModel, profileLikTau2, bayesMeta, rvePooled,
   meta3level, harbordTest, petersTest, deeksTest, rueckerTest, rueckerTau2Test, lsModel,
   henmiCopas, isValidStudy, compute, clesOf, priorSensitivity,
-  networkArms, networkContrasts, networkInconsistency, networkMeta, networkRanking,
+  networkArms, networkContrasts, networkFunnel, networkInconsistency, networkMeta, networkRanking,
 } from "../stats/analysis.js";
 import { effectProfiles } from "../core/profiles.js";
 import { trimFill } from "../stats/trimfill.js";
@@ -348,11 +348,11 @@ export function buildReportArgs(r, settings = {}) {
 /**
  * Network mode without the page: what runNetworkAnalysis() in ui-network.js puts in appState.reportArgs; or { error }.
  * data: "arms", rows being one object per arm, with the numbers as numbers (see networkArms()); or "effects", one object per comparison (see networkContrasts(), whose result is then in
- * `arms`). reference: a name, by default the first treatment.
+ * `arms`). reference: a name, by default the first treatment. comparisons: those of the funnel plot, see networkFunnel().
  * The page makes excluded, messages (lists) and notRanked (a text) from the table, and reportMessages, the words of the messages for the reports:
  * here they are empty unless they are given in the options.
  */
-export function runNetworkHeadless(rows, measure, { data = "arms", method = "REML", ciMethod = "normal", alpha = 0.05, smallIsGood = null, reference, excluded = [], messages = [], notRanked = "", reportMessages } = {}) {
+export function runNetworkHeadless(rows, measure, { data = "arms", method = "REML", ciMethod = "normal", alpha = 0.05, smallIsGood = null, reference, comparisons = "reference", excluded = [], messages = [], notRanked = "", reportMessages } = {}) {
   if (data !== "arms" && data !== "effects") return { error: `The data of a network must be "arms" or "effects" (got "${data}").` };
   const arms = (data === "effects" ? networkContrasts : networkArms)(rows, measure);
   if (arms.error) return { error: arms.error };
@@ -362,6 +362,6 @@ export function runNetworkHeadless(rows, measure, { data = "arms", method = "REM
   if (position < 0) return { error: `The reference "${reference}" is not one of the treatments of the studies that are used.` };
   return {
     mode: "network", data, measure, method, ciMethod, alpha, smallIsGood, reference: position, arms, res,
-    inconsistency: networkInconsistency(res), ranking: smallIsGood === null ? null : networkRanking(res, smallIsGood), notRanked, excluded, messages, reportMessages,
+    inconsistency: networkInconsistency(res), funnel: networkFunnel(res, { comparisons, reference: position }), ranking: smallIsGood === null ? null : networkRanking(res, smallIsGood), notRanked, excluded, messages, reportMessages,
   };
 }
