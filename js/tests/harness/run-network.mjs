@@ -56,6 +56,7 @@ function complete(where, a, studies) {
   else claim(`${where}, reference: arms or SMDs`, a.measure === "SMD" ? a.arms === undefined && a.smd?.length === studies.length && a.smd.every(({ yi, V }, s) => { const m = studies[s].arms.length - 1; return count(yi, m) && V?.length === m && V.every(row => count(row, m)); })
     : a.smd === undefined && a.arms?.yi?.length === a.arms?.vi?.length && a.arms.yi.every((y, i) => (y === null) === (a.arms.vi[i] === null)));
   if (a.parts) return claim(`${where}, reference: parts`, a.parts.length > 1 && a.parts.flat().length === t && !a.fits && !a.Q && !a.splits);
+  claim(`${where}, reference: interval`, tests ? ["tau2", "I2"].every(f => LEVELS.every(level => count(a.interval?.[f][level], 2))) : a.interval === undefined);
   // Q and p are there, and p is null exactly without df
   const { total, within, between, random } = a.Q, test = q => Number.isFinite(q?.Q) && Number.isInteger(q.df) && q.df >= 0 && (q.df ? Number.isFinite(q.p) : q.p === null && q.Q === 0);
   claim(`${where}, reference: Q`, [total, within, between, random].every(test) && total.df === a.df && within.df + between.df === a.df && random.df === between.df && Number.isFinite(random.tau2) && (within.df || random.tau2 === 0));
@@ -129,6 +130,16 @@ function againstDecomposition(at, a, m, no) {
     near(`${at}: mean of the P-scores`, r.ranking.reduce((sum, x) => sum + x.score, 0) / t, 0.5, 1, 1e-12);
   }
 }
+// The intervals of τ² (Q-profile) and I²: see about.interval of the file. 0 where R has 0, exactly; without df there are none
+const LEVELS = [90, 95, 99], intervals = { zero: 0, fromZero: 0, above: 0, outside: 0 };
+function againstInterval(at, a, m, level) {
+  if (a.df === 0) return claim(`${at}, ${level}%: an interval with df = 0`, [...m.tauCI, ...m.I2CI].every(Number.isNaN), JSON.stringify([m.tauCI, m.I2CI]));
+  const { tau2, I2 } = a.interval, [low, high] = tau2[level];
+  tau2[level].forEach((want, i) => near(`${at}, ${level}%: τ² limit ${i}`, m.tauCI[i], want, want, 1e-6));
+  I2[level].forEach((want, i) => near(`${at}, ${level}%: I² limit ${i}`, m.I2CI[i], want, want && 100, 1e-6));
+  intervals[high === 0 ? "zero" : low === 0 ? "fromZero" : "above"]++;
+  if (m.tau2 < low * (1 - 1e-6) || m.tau2 > high * (1 + 1e-6)) intervals.outside++;
+}
 // The network itself, for the four estimators. data: from networkArms() or networkContrasts()
 function againstR(where, a, data) {
   if (a.parts) {
@@ -151,6 +162,7 @@ function againstR(where, a, data) {
     same(`${at}: studies of the designs`, m.designs.flatMap(d => d.studies).sort((x, y) => x - y), data.studies.map((_, i) => i));
     claim(`${at}: studies of a design`, m.designs.every(d => d.studies.length === d.k && d.studies.every(i => data.studies[i].arms.map(arm => m.treatments.indexOf(arm.treatment)).sort((x, y) => x - y).join() === d.treatments.join())));
     near(`${at}: τ²`, m.tau2, want.tau2, want.tau2, 1e-5);
+    againstInterval(at, a, m, 95);                                             // the file has one interval for all estimators
     if (a.df > 0) {
       near(`${at}: I²`, m.I2, want.I2, 100, 1e-6);
       near(`${at}: Q`, m.Q, a.Q.total.Q, Math.max(1, a.Q.total.Q), 1e-9); near(`${at}: p of Q`, m.Qp, a.Q.total.p, 1, 1e-9);
@@ -185,6 +197,15 @@ function againstR(where, a, data) {
       near(`${at}: vcov`, m.vcov[x][x] + m.vcov[y][y] - 2 * m.vcov[x][y], m.se[x][y] ** 2, m.vcov[x][x] + m.vcov[y][y], 1e-9);
     }
   }
+  for (const level of [90, 99]) againstInterval(where, a, networkMeta(data.studies, { alpha: 1 - level / 100 }), level);
+  // In other units, so with effects and SEs times `unit`: the limits of τ² times unit², those of I² as before
+  const m = networkMeta(data.studies);
+  for (const unit of [1e-30, 1e-3, 1e3, 1e30]) {
+    const other = networkMeta(data.studies.map(x => ({ ...x, arms: x.arms.map(arm => ({ ...arm, yi: unit * arm.yi, vi: unit ** 2 * arm.vi })), variances: x.variances?.map(row => row.map(v => unit ** 2 * v)) })));
+    if (a.df === 0) { claim(`${where}, times ${unit}: an interval with df = 0`, [...other.tauCI, ...other.I2CI].every(Number.isNaN)); continue; }
+    m.tauCI.forEach((x, i) => near(`${where}, times ${unit}: τ² limit ${i}`, other.tauCI[i], unit ** 2 * x, unit ** 2 * x, 1e-6));
+    m.I2CI.forEach((x, i) => near(`${where}, times ${unit}: I² limit ${i}`, other.I2CI[i], x, x && 100, 1e-6));
+  }
 }
 for (const a of analyses) {
   const where = `${a.network}, ${a.measure}`, rows = freeze(rowsOf(networks.find(n => n.name === a.network))), data = freeze(networkArms(rows, a.measure));       // frozen: nothing may be changed later
@@ -210,6 +231,7 @@ for (const a of analyses) {
 }
 claim("networks compared with R", compared === 104 && analyses.length === 107, `${compared} of ${analyses.length}`);
 claim("p-values below 1e-7", exactP > 100, exactP);
+claim("intervals: of all kinds", intervals.zero > 3 && intervals.fromZero > 3 && intervals.above > 100 && intervals.outside > 3, JSON.stringify(intervals));
 claim("splits compared with netsplit()", splitsSeen.tested > 2000 && splitsSeen.untested > 200 && splitsSeen.noIndirect === 21 && splitsSeen.onlyNetmeta > 100, JSON.stringify(splitsSeen));
 
 // ---- p-values far in the tail: R's 2*pnorm(-z) and 2*pt(-t, df) ----
@@ -629,12 +651,15 @@ for (const [type, inputs] of Object.entries(NETWORK_INPUTS)) {
   const loop = networkArms([md("1", "A", 0.01, 5.1, 2), md("1", "B", 0.95, 0.067, 24), md("2", "B", -0.94, 0.007, 20), md("2", "C", 1.6, 0.027, 13), md("3", "A", 0.45, 29, 24), md("3", "B", -2.46, 0.016, 22)], "MD").studies;
   const stopped = networkMeta(loop).convergence, done = networkMeta(loop, { method: "ML" }).convergence;
   same("τ² without convergence", [stopped.converged, stopped.reason, stopped.source], [false, "max_iters", "tau2_REML"]); same("τ² with convergence", [done.converged, done.reason, done.source], [true, null, "tau2_ML"]);
+  const { tauCI, I2CI } = networkMeta(loop), withML = networkMeta(loop, { method: "ML" });
+  claim("an interval without convergence", [...tauCI, ...I2CI].every(Number.isNaN) && [...withML.tauCI, ...withML.I2CI].every(Number.isFinite), JSON.stringify([tauCI, I2CI, withML.tauCI]));
   // Extreme numbers: a result or a reason
   for (const type of Object.keys(NETWORK_INPUTS)) for (const size of [1e-320, 1e-200, 1e-100, 1e-9, 1e9, 1e100, 1e200, 1e308]) for (const f of NETWORK_INPUTS[type]) {
     const rows = [["1", "A"], ["1", "B"], ["1", "C"], ["2", "A"], ["2", "B"], ["3", "B"], ["3", "C"], ["4", "A"], ["4", "C"]].map(([study, treatment], i) => { const arm = fineArm(type), first = NETWORK_INPUTS[type][0]; arm[first] += i % 3; return { study, treatment, ...arm, [f]: arm[f] * (i < 3 ? size : 1) }; });
     const x = networkArms(rows, type), m = x.error ? null : networkMeta(x.studies);
     claim(`${type}, ${f} × ${size}`, m === null || (m.error ? typeof m.error === "string" : [m.tau2, m.Q, m.Qp, m.I2, ...m.est.flat(), ...m.se.flat()].every(Number.isFinite)), JSON.stringify([x.leftOut, m?.error]));
     if (!m || m.error) continue;
+    claim(`${type}, ${f} × ${size}: interval`, m.tauCI.every(Number.isNaN) || 0 <= m.tauCI[0] && m.tauCI[0] <= m.tauCI[1] && m.tauCI[1] < Infinity && m.I2CI.every(x => x >= 0 && x <= 100), JSON.stringify([m.tauCI, m.I2CI]));
     const inc = networkInconsistency(m), { ranking } = networkRanking(m, true);
     claim(`${type}, ${f} × ${size}: inconsistency`, inc.error ? typeof inc.error === "string" : [inc.within.Q, inc.between.p, inc.random.tau2, inc.random.Q, inc.random.p].every(Number.isFinite) && inc.comparisons.every(c => c.reason === "extreme" || ["direct", "seDirect", "indirect", "seIndirect", "diff", "seDiff", "stat", "pval"].every(x => Number.isFinite(c[x]))), JSON.stringify(inc));
     claim(`${type}, ${f} × ${size}: ranking`, ranking.length === 3 && ranking.every(x => x.score >= 0 && x.score <= 1), JSON.stringify(ranking));

@@ -221,6 +221,7 @@ export function networkCitations({ method, res, ranking, inconsistency: inc }) {
   const keys = new Set(["NET"]), add = (...names) => names.forEach(name => keys.add(name));
   if (res.designs.some(d => d.treatments.length > 2)) add("NET_MULTIARM");
   if (res.df > 0) add(ESTIMATOR[method], ...method === "DL" ? ["NET_DL"] : [], "Q", "I2", "PI");
+  if (Number.isFinite(res.tauCI[1])) add("QPROFILE");                // the intervals of τ² and I²
   if (res.dist === "t") add("T");
   if (!inc.error) {
     if (!inc.within.reason || !inc.between.reason) add("NET_Q");       // Q within and between designs

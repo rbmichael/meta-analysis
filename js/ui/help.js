@@ -1693,7 +1693,9 @@ export const HELP = {
     body:  "One model for all studies: each study compares some of the treatments, and one variance between studies, τ², is shared by all comparisons. " +
            "A design is the set of treatments that one study compares.\n\n" +
            "Q tests heterogeneity and inconsistency together: whether the studies differ by more than chance. I² is the share of the variation " +
-           "of a typical study that comes from differences between studies.",
+           "of a typical study that comes from differences between studies.\n\n" +
+           "The confidence intervals of τ² and I² come from the Q statistic (the Q-profile method). They are the same for every estimator of τ², " +
+           "so an estimate can lie outside its interval.",
   },
 
   "net.estimates": {

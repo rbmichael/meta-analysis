@@ -1809,10 +1809,12 @@ export function networkSummaryData(args) {
   const { measure, method, ciMethod, alpha, smallIsGood, reference, arms, res, ranking, notRanked, messages = [] } = args;
   const M = NETWORK_MEASURES[measure], t = res.treatments.length, noDf = res.df === 0;
   const pairs = res.direct.flatMap((row, a) => row.slice(a + 1)).filter(Boolean).length;
-  const tau2 = noDf ? "— (cannot be estimated)" : fmtVar(res.tau2, res.typical);
+  // τ² and I² with their intervals, written as in Standard mode; without df there are none
+  const withLevel = (limits, one) => noDf ? "" : `, ${fmtLevel(alpha)} CI ${fmtInterval(...limits, one)}`;
+  const tau2 = noDf ? "— (cannot be estimated)" : fmtVar(res.tau2, res.typical), tau2CI = withLevel(res.tauCI, x => fmtVar(x, res.typical));
   const size = measure === "IRR" ? "time" : "n";
   const total = arms.studies.reduce((sum, study) => sum + study.arms.reduce((s, a) => s + a[size], 0), 0);
-  const studies = ["Studies", fmtCount(res.k)], treatments = ["Treatments", fmtCount(t)], tau = [`τ² (${method})`, tau2], named = ["Measure", M.name];
+  const studies = ["Studies", fmtCount(res.k)], treatments = ["Treatments", fmtCount(t)], tau = [`τ² (${method})`, tau2 + tau2CI], named = ["Measure", M.name];
   const rows = [
     named,
     ["Model", "Random effects, one τ² for all comparisons"],
@@ -1823,7 +1825,7 @@ export function networkSummaryData(args) {
     ["Reference treatment", res.treatments[reference]],
     tau,
     ["τ", noDf ? "—" : negligibleVar(res.tau2, res.typical) ? fmt(0) : fmtEst(Math.sqrt(res.tau2))],
-    ["<em>I</em>²", noDf ? "—" : fmtPct(res.I2)],
+    ["<em>I</em>²", noDf ? "—" : fmtPct(res.I2) + withLevel(res.I2CI, fmtPct)],
     ["<em>Q</em> (heterogeneity and inconsistency)", noDf ? "— (no degrees of freedom)" : `${fmt(res.Q)} (df = ${res.df}), p ${fmtP_APA(res.Qp)}`],
     ["Intervals", `${fmtLevel(alpha)} CI, ${ciMethodName(res.noT ? "normal" : ciMethod)}${res.dist === "t" ? ` (df = ${res.df})` : ""}`],
     ["Ranking", ranking ? betterSide(smallIsGood).replace(/^./, c => c.toLowerCase()) : "none"],
@@ -1835,7 +1837,7 @@ export function networkSummaryData(args) {
   ];
   return {
     id: "summary", title: `Network meta-analysis: ${M.name}`, help: "net.summary", headers: ["Quantity", "Value"], rows, notes, note: notes.join(" "),
-    headline: `${fmtCount(res.k)} ${res.k === 1 ? "study" : "studies"} · ${fmtCount(t)} treatments · ${noDf ? "τ² cannot be estimated" : `τ² = ${tau2} (${method})`}`,
+    headline: `${fmtCount(res.k)} ${res.k === 1 ? "study" : "studies"} · ${fmtCount(t)} treatments · ${noDf ? "τ² cannot be estimated" : `τ² = ${tau2} (${method})${tau2CI}`}`,
     lines: rows.filter(row => ![named, studies, treatments, tau].includes(row)), convergence: convergenceBadge(res.convergence),
   };
 }

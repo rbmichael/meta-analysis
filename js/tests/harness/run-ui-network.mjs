@@ -7,7 +7,7 @@
 // what is typed reaches the calculation as it should. Expected values are from js/tests/crosscheck_network.json, which R wrote.
 // =============================================================================
 import { readFileSync } from "node:fs";
-import { $, window, until, choose, fillNetwork, upload, run, download, screenText, chk, finish } from "./ui-test-env.mjs";
+import { $, window, until, choose, fillNetwork, upload, run, download, report, screenText, htmlText, wordText, chk, finish } from "./ui-test-env.mjs";
 import { networkState } from "../../ui/ui-network.js";
 import { networkExample } from "../../ui/network-examples.js";
 import { networkLeagueData } from "../../io/sections.js";
@@ -259,6 +259,12 @@ const parts = (...cells) => cells.join(" ").replace(/[[\]]/g, "").split(/,? /).f
 const all = (cells, values) => { const shown = parts(...cells); return shown.length === values.length && shown.every((s, i) => agrees(s, values[i])); };
 const wrongList = list => list.slice(0, 4).join("; ");
 
+// "0.100, 95% CI [0.042, 0.255]" after `before` (and `after`, between the number and its interval): are the number and the limits R's?
+const withInterval = (text, before, after, level, values, digits) => {
+  const m = text.match(new RegExp(`${before}([^,|(]+?)${after}, ${level}% CI \\[([^,\\]]+), ([^\\]]+)\\]`));
+  return !!m && m.slice(1).every((shown, i) => agrees(shown, values[i], digits));
+};
+
 // What R has for one comparison, a − b, by names. ci: the limits of each interval, "normal" or "t" with the quantile of the file
 function inR(ref, { method = "REML", level = 95, t = false } = {}) {
   const fit = ref.fits[method], at = name => ref.treatments.indexOf(name), n = ref.treatments.length;
@@ -290,7 +296,9 @@ function checkScreen(network, measure, { method = "REML", level = 95, t = false,
   const tau2 = r.fit.tau2, head = summary.match(/(\d+) stud(?:y|ies) · (\d+) treatments · (?:τ² = (\S+) \((\w+)\)|(τ² cannot be estimated))/);
   if (!head || +head[1] !== ref.k || +head[2] !== r.n || (ref.df > 0 ? !agrees(head[3] ?? "", tau2) || head[4] !== method : !head[5])) note("headline", summary.slice(0, 120));
   if (ref.df > 0) {
-    if (!agrees(line("I²").split(" ")[0], r.fit.I2, 1)) note("I²", line("I²"));
+    // With their intervals, which are the same for every estimator: τ² stands above the rows
+    if (!withInterval(summary, "τ² = ", ` \\(${method}\\)`, level, [tau2, ...ref.interval.tau2[level]])) note("interval of τ²", summary.slice(0, 160));
+    if (!withInterval(summary, "I²: ", "", level, [r.fit.I2, ...ref.interval.I2[level]], 1)) note("I² and its interval", line("I²"));
     if (!agrees(line("τ").split(" ")[0], Math.sqrt(tau2))) note("τ", line("τ"));
     const q = summary.match(/Q \(heterogeneity and inconsistency\): (\S+) \(df = (\d+)\), p ([=<>]) (\S+)/);
     if (!q || !agrees(q[1], ref.Q.total.Q) || +q[2] !== ref.Q.total.df || !agrees(q[3] === "=" ? q[4] : `${q[3]} ${q[4]}`, ref.Q.total.p)) note("Q", q?.[0]);
@@ -447,13 +455,24 @@ console.log("--- Stowe 2010 as printed by Balduzzi et al. (2023), with DL ---");
   chk("ref: the numbers typed above are those of the file", Math.abs(ref.fits.DL.tau2 - .1518) < 5e-5);
 }
 
+// The intervals of τ² and I² in both reports, at another level than 95%
+for (const [network, measure, level] of [["Senn 2013", "MD", 99], ["Stowe 2010", "MD", 90]]) {
+  await compare(network, measure, { level });
+  const { fits: { REML: fit }, interval } = R(network, measure);
+  for (const [where, text] of [["HTML", htmlText(await report())], ["Word", await wordText()]]) {
+    chk(`${network}, ${level}%: the interval of τ² in the ${where} report is R's`, withInterval(text, "τ² \\(REML\\) \\| ", "", level, [fit.tau2, ...interval.tau2[level]]), text.slice(0, 700));
+    chk(`${network}, ${level}%: the interval of I² in the ${where} report is R's`, withInterval(text, "I² \\| ", "", level, [fit.I2, ...interval.I2[level]], 1), text.slice(0, 700));
+    chk(`${network}, ${level}%: the ${where} report cites the Q-profile method`, text.includes("Confidence intervals for the amount of heterogeneity in meta-analysis"));
+  }
+}
+
 console.log("--- Special networks ---");
 const summaryOf = () => screenText("networkSummary"), tests = () => screenText("netInconsistency"), ranking = () => screenText("netRanking");
 const special = async (name, measure, settings) => { await compare(name, measure, settings); return allText(); };
 for (const [name, measure] of [["tree, one study each", "MD"], ["one study, four arms", "MD"]]) {
   await special(name, measure);
   chk(`${name}: df = 0 is said, and τ² is not shown as a finding`, summaryOf().includes("τ² cannot be estimated") && !summaryOf().includes("τ² = 0") && summaryOf().includes("is taken as 0, which is not a finding")
-    && summaryOf().includes("I²: —") && summaryOf().includes("Q (heterogeneity and inconsistency): — (no degrees of freedom)"), summaryOf());
+    && summaryOf().includes("I²: —") && !/% CI \[/.test(summaryOf()) && summaryOf().includes("Q (heterogeneity and inconsistency): — (no degrees of freedom)"), summaryOf());
   chk("  no prediction interval, no test", shownTable("networkEstimates").rows.every(r => r[5] === "—") && screenText("networkEstimates").includes("no prediction interval") && tests().includes("there is nothing to test"), tests());
   choose("netCiMethod", "t"); await run();
   chk("  with t intervals the normal ones, and it says so", summaryOf().includes("The network has no degrees of freedom left, so there is no t-distribution to use") && summaryOf().includes("95% CI, Normal (z)") && !summaryOf().includes("df = 0)"), summaryOf());
@@ -568,6 +587,7 @@ for (const [network, measure, key, label] of [["Dogliotti 2014", "OR", "n", "Par
   const badge = () => $("networkSummary").querySelector(".convergence-warning")?.textContent ?? "";
   choose("netMethod", "REML"); await run();
   chk("no convergence: the summary says so", /⚠ Optimizer did not converge( \(\d+\/\d+ iters\))? \[tau2_REML\]/.test(badge()), badge() || summaryOf());
+  chk("  and gives no intervals of τ² and I²", summaryOf().split("95% CI [—, —]").length === 3, summaryOf());
   choose("netMethod", "ML"); await run();
   chk("  and nothing with ML, which converges", !!shownTable("networkEstimates").rows.length && !badge(), badge());
   choose("netMethod", "REML");

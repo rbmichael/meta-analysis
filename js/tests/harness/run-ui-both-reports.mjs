@@ -407,12 +407,12 @@ const EVENTS = ["events", "n"], MEANS = ["mean", "sd", "n"];
 for (const [name, measure, rows, settings, works, ...said] of [
   // Loops and studies of three arms: every test is made. The study without events is left out
   ["with loops and studies of three arms", "OR", arms("Dogliotti 2014", EVENTS), { netDirection: "small" },
-    "NET NET_MULTIARM REML Q I2 PI NET_Q NET_DESIGN DL NET_DL NET_SPLIT NET_SHARE NET_RANK", "⚠ s20: no arm has events", "Ranking by P-score | Rank | Treatment | P-score"],
+    "NET NET_MULTIARM REML Q I2 QPROFILE PI NET_Q NET_DESIGN DL NET_DL NET_SPLIT NET_SHARE NET_RANK", "⚠ s20: no arm has events", "Ranking by P-score | Rank | Treatment | P-score"],
   ["the same, not ranked, DL and t intervals", "OR", arms("Dogliotti 2014", EVENTS), { netMethod: "DL", netCiMethod: "t", netDirection: "" },
-    "NET NET_MULTIARM DL NET_DL Q I2 PI T NET_Q NET_DESIGN NET_SPLIT NET_SHARE", "The treatments are not ranked, because it was not said whether small or large values are better.", "95% CI, t-distribution (df = 16)"],
+    "NET NET_MULTIARM DL NET_DL Q I2 QPROFILE PI T NET_Q NET_DESIGN NET_SPLIT NET_SHARE", "The treatments are not ranked, because it was not said whether small or large values are better.", "95% CI, t-distribution (df = 16)"],
   // Two treatments: a test within the one design, nothing else to compare
   ["two treatments", "OR", arms("two treatments", EVENTS), { netMethod: "PM", netCiMethod: "normal", netDirection: "large" },
-    "NET PM Q I2 PI NET_Q NET_RANK", "The network has only two treatments, so this is an ordinary meta-analysis."],
+    "NET PM Q I2 QPROFILE PI NET_Q NET_RANK", "The network has only two treatments, so this is an ordinary meta-analysis."],
   // As many studies as treatments less one: no degrees of freedom, so no estimator, no test and no interval of prediction
   ["no degrees of freedom", "MD", arms("tree, one study each", MEANS), { netMethod: "REML", netDirection: "" }, "NET", "The network has no degrees of freedom left"],
 ]) {
@@ -428,7 +428,7 @@ fillNetwork("OR", [["s1", "A", 4, 50], ["s1", "B", 9, 50], ["s2", "a ", 3, 40], 
 choose("netDirection", "small");
 await run();
 {
-  const both = await compare("network, messages", "NET REML Q I2 PI NET_Q NET_RANK");
+  const both = await compare("network, messages", "NET REML Q I2 QPROFILE PI NET_Q NET_RANK");
   const page = screenText("netValidationWarnings");
   chk("network, messages: the page says what to do", /This row is left out\./.test(page) && page.includes("If they are the same, write them the same way."), page);
   chk("network, messages: the reports say what happened", both.every(t => t.includes("⚠ s3 / C: Events: “five” is not a number. This arm is left out.")

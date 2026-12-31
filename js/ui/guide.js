@@ -3924,7 +3924,7 @@ compares, with a width according to the number of studies.</p>
 
 <p><strong>Limits of this version:</strong> arm data only (no contrasts, hazard ratios or medians); random effects only,
 without a common-effect, Mantel-Haenszel or GLMM model; no network meta-regression or components; no funnel plot, net
-heat plot, contribution of studies, rank probabilities (SUCRA) or intervals for τ².</p>`,
+heat plot, contribution of studies or rank probabilities (SUCRA).</p>`,
         citations: [
           "Dias, S., Welton, N. J., Caldwell, D. M., &amp; Ades, A. E. (2010). Checking consistency in mixed treatment comparison meta-analysis. <em>Statistics in Medicine, 29</em>(7–8), 932–944.",
           "Rücker, G. (2012). Network meta-analysis, electrical networks and graph theory. <em>Research Synthesis Methods, 3</em>(4), 312–324.",
@@ -3971,6 +3971,14 @@ compares), τ², I² and Q. The degrees of freedom of Q are df = Σ(arms − 1) 
 studies, less the number needed to describe the treatments. For example, three studies with two arms each and three
 treatments give df = 1. I² = τ²/(τ² + typical variance within studies), in %, as elsewhere in the app.</p>
 
+<p><strong>Intervals of τ² and I².</strong> They have the level chosen under CI width, and come from the Q-profile method, as in
+Standard mode (Viechtbauer, 2007). The interval of τ² holds the values for which Q, calculated with that τ² in the weights,
+lies between the two quantiles of the χ² distribution with df degrees of freedom (for 95%, the 2.5% and the 97.5% quantile).
+The limits of I² are those of τ² put into the formula above. The interval does not depend on the estimator of τ², so the
+estimate of REML, ML or DL can lie outside it. If Q is already below the lower quantile with τ² = 0, no value fits: the
+studies differ less than chance would make expected, and both limits are 0. If df = 0, or if
+the estimate of τ² did not converge, there is no interval.</p>
+
 <p><strong>Estimates against the reference.</strong> Each row is one treatment against the reference, from all the evidence.
 Odds, risk and rate ratios are shown as ratios (1 = no difference), differences as differences (0 = no difference). The
 reference changes only which comparisons are shown first, not their results. The forest plot shows the same numbers, and the
@@ -3991,6 +3999,7 @@ interval, and t intervals are then normal ones.</p>`,
         citations: [
           "Balduzzi, S., Rücker, G., Nikolakopoulou, A., Papakonstantinou, T., Salanti, G., Efthimiou, O., &amp; Schwarzer, G. (2023). netmeta: An R package for network meta-analysis using frequentist methods. <em>Journal of Statistical Software, 106</em>(2), 1–40.",
           "Rücker, G., &amp; Schwarzer, G. (2014). Reduce dimension or reduce weights? Comparing two approaches to multi-arm studies in network meta-analysis. <em>Statistics in Medicine, 33</em>(25), 4353–4369.",
+          "Viechtbauer, W. (2007). Confidence intervals for the amount of heterogeneity in meta-analysis. <em>Statistics in Medicine, 26</em>(1), 37–52.",
         ],
       },
       {

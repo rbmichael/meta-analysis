@@ -177,7 +177,7 @@ async function networkReportTests(chk) {
     chk('network Dogliotti — the line below the title, and the plots in the HTML report',
       [r.page.querySelector('.report-meta').textContent, extractWt(r.body)].every(t => t.includes('k = 19 studies, 8 treatments · Odds ratio (OR) · REML'))
       && r.page.querySelectorAll('figure svg, .apa-figure svg, .svg-wrap svg').length === 2);
-    chk('network Dogliotti — the references under a heading in both', ['Rücker, G. (2012)', 'Ranking treatments in frequentist', 'Reduce dimension or reduce weights']
+    chk('network Dogliotti — the references under a heading in both', ['Rücker, G. (2012)', 'Ranking treatments in frequentist', 'Reduce dimension or reduce weights', 'Confidence intervals for the amount of heterogeneity']
       .every(text => r.page.body.textContent.includes(text) && extractWt(r.body).includes(text)));
     chk('network Dogliotti — the rows of a study are together, the header row of a table is repeated',
       r.page.querySelectorAll('tbody.apa-group').length === 19 && [...r.page.querySelectorAll('tbody.apa-group')].every(body => new Set([...body.rows].map(tr => tr.cells[0].textContent)).size === 1)

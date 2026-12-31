@@ -10,7 +10,7 @@
 //   NETWORK_EFFECTS, NETWORK_RATIOS  the measures for reported effects, and which of them are ratios
 //   networkContrasts(rows, type)     the counterpart of networkArms() for reported effects, one row per comparison
 //   studyContrasts(study)            the effects of a study against its first arm, and their covariance matrix
-//   networkMeta(studies, opts)       estimates of every treatment against every other, τ², I², Q; or the separate parts of the network
+//   networkMeta(studies, opts)       estimates of every treatment against every other, τ², I² and their intervals, Q; or the separate parts of the network
 //   networkComparison(res, a, b)     one comparison: estimate, SE, test, confidence and prediction interval
 //   networkInconsistency(res)        Q within and between designs, the random-effects test, and direct against indirect evidence for every comparison
 //   networkRanking(res, smallIsGood) P-scores, from best to worst
@@ -44,14 +44,14 @@
 // indirect one comes from the studies without both and from the contrasts of multi-arm studies with both that are independent of the difference between the two. It is the same as
 // "back-calculation" from the network estimate, 1/V_ind = 1/V_net − 1/V_dir, but keeps its digits if nearly all evidence is direct.
 //
-// Dependencies: utils.js, constants.js, linalg.js, regression.js (tau2_metaReg, typicalVariance). That import is circular (regression → analysis → network →
+// Dependencies: utils.js, constants.js, linalg.js, regression.js (tau2_metaReg, typicalVariance, qProfileLimits). That import is circular (regression → analysis → network →
 // regression) but safe: the two are only called inside function bodies.
 // =============================================================================
 
 import { hedgesJ, normalSF, normalQuantile, tCDF, tCritical, chiSquareCDF } from "../core/utils.js";
 import { MIN_VAR } from "../core/constants.js";
 import { wls, separateHeavy, cholFactor, jacobiEigen, symmetricEigen } from "../core/linalg.js";
-import { tau2_metaReg, typicalVariance } from "./regression.js";
+import { tau2_metaReg, typicalVariance, qProfileLimits } from "./regression.js";
 
 const dot = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) s += a[i] * b[i]; return s; };
 const matrix = (rows, cols, value) => Array.from({ length: rows }, (_, i) => Array.from({ length: cols }, (_, j) => value(i, j)));
@@ -389,13 +389,22 @@ function regress(X, y, w) {
   if (rankDeficient) return null;
   return { beta, vcov, free, Q: y.reduce((s, yi, i) => s + w[i] * (yi - dot(X[i], beta)) ** 2, 0) };
 }
+// Q-profile interval of τ² (qProfileLimits()), with Q of the regression with the weights 1/(v + τ²). The search starts at the typical variance, so the limits are as accurate
+// for tiny units as for huge ones. [NaN, NaN] if a number that it needs cannot be calculated
+function qProfileInterval(X, y, v, df, alpha, typical) {
+  if (!(typical > 0 && typical < Infinity)) return [NaN, NaN];
+  let failed = false;
+  const Q = tau2 => { const q = regress(X, y, v.map(x => 1 / (x + tau2)))?.Q; if (!Number.isFinite(q)) failed = true; return q; };
+  const { lower, upper, empty } = qProfileLimits(Q, df, alpha, typical);
+  return failed ? [NaN, NaN] : empty ? [0, 0] : [lower, upper];
+}
 const without = (row, j) => row.filter((_, i) => i !== j);
 const withZero = (row, j) => [...row.slice(0, j), 0, ...row.slice(j)];
 
 const METHODS = ["REML", "ML", "DL", "PM"], CI_METHODS = ["normal", "t"];
 const noNetwork = (error, more = {}) => ({
   error, treatments: [], parts: [], k: NaN, effects: NaN, df: NaN, designs: [], direct: [], theta: [], vcov: [], est: [], se: [],
-  tau2: NaN, tau2Boundary: false, convergence: null, I2: NaN, typical: NaN, Q: NaN, Qp: NaN, crit: NaN, dist: null, noT: false, predCrit: NaN, method: null, ciMethod: null, alpha: NaN, blocks: [], ...more,
+  tau2: NaN, tau2Boundary: false, convergence: null, tauCI: [NaN, NaN], I2: NaN, I2CI: [NaN, NaN], typical: NaN, Q: NaN, Qp: NaN, crit: NaN, dist: null, noT: false, predCrit: NaN, method: null, ciMethod: null, alpha: NaN, blocks: [], ...more,
 });
 
 /**
@@ -415,10 +424,12 @@ const noNetwork = (error, more = {}) => ({
  *                  first treatment has only imprecise studies, the same from vcov is a small difference of large numbers
  *   tau2, tau2Boundary, convergence     as in meta(). If it did not converge, the numbers are those of the last step
  *   I2             τ²/(τ² + typical), in %, `typical` being the typical variance within studies
+ *   tauCI, I2CI    [lower, upper] at the level 1 − alpha, as in meta(). tauCI is the Q-profile interval (Viechtbauer 2007) with the df of Q: it does not depend on the estimator, so
+ *                  tau2 can lie outside it (DL, ML, REML). Both limits are 0 if no τ² > 0 fits. I2CI: the formula of I2 at these limits. NaN without convergence
  *   Q, Qp          test of heterogeneity and inconsistency together, χ² with df
  *   crit, dist     of the confidence intervals: "z" or "t". noT: t was asked for, but with df = 0 there is only the normal distribution
  *   predCrit       of the prediction intervals: always t with df
- *   With df = 0 nothing can be said about heterogeneity: tau2 = 0 and Q = 0, but I2, typical, Qp and predCrit are NaN.
+ *   With df = 0 nothing can be said about heterogeneity: tau2 = 0 and Q = 0, but tauCI, I2, I2CI, typical, Qp and predCrit are NaN.
  *   blocks         one per study, see independentEffects(): the data of the model as independent effects
  */
 export function networkMeta(studies, { method = "REML", ciMethod = "normal", alpha = 0.05 } = {}) {
@@ -451,6 +462,7 @@ export function networkMeta(studies, { method = "REML", ciMethod = "normal", alp
   const fixed = regress(Z, y, w0);
   if (!fixed) return tooExtreme();
   const typical = df > 0 ? typicalVariance(w0, Z, fixed.vcov, fixed.free) : NaN, Q = df > 0 ? fixed.Q : 0;
+  const tauCI = df > 0 && found.converged ? qProfileInterval(Z, y, v, df, alpha, typical) : [NaN, NaN];
 
   // ---- Estimates ----
   // One regression for each treatment, against which it gives the effects of all others. From a single one, the SE of a comparison of two others would be a difference
@@ -471,7 +483,7 @@ export function networkMeta(studies, { method = "REML", ciMethod = "normal", alp
     treatments, parts, k, effects, df, designs, direct, theta, vcov, est, se,
     tau2, tau2Boundary: tau2 === 0,
     convergence: { converged: found.converged, iters: found.iters, maxIters: found.maxIters, reason: found.converged ? null : "max_iters", source: "tau2_" + method },
-    I2: 100 * tau2 / (tau2 + typical), typical, Q, Qp: df > 0 ? 1 - chiSquareCDF(Q, df) : NaN,
+    tauCI, I2: 100 * tau2 / (tau2 + typical), I2CI: tauCI.map(x => 100 * (x / (x + typical))), typical, Q, Qp: df > 0 ? 1 - chiSquareCDF(Q, df) : NaN,
     crit: isT ? tCritical(df, alpha) : normalQuantile(1 - alpha / 2), dist: isT ? "t" : "z", noT: ciMethod === "t" && !isT, predCrit: df > 0 ? tCritical(df, alpha) : NaN,
     method, ciMethod, alpha, blocks,
   };

@@ -70,8 +70,9 @@ export default [
     expected: [
       { section: 'summary', cells: ['Studies', '19'] },
       { section: 'summary', cells: ['Comparisons with direct evidence', '11 of 28'] },
-      { section: 'summary', cells: ['τ² (REML)', '0.023'] },
-      { section: 'summary', cells: ['I²', '22.5%'] },
+      // With the Q-profile intervals: `interval` of the file
+      { section: 'summary', cells: ['τ² (REML)', '0.023, 95% CI [0.000, 0.162]'] },
+      { section: 'summary', cells: ['I²', '22.5%, 95% CI [0.0%, 67.5%]'] },
       { section: 'summary', cells: ['Q (heterogeneity and inconsistency)', '18.757 (df = 16), p = .281'] },
       { section: 'summary', cells: ['Intervals', '95% CI, t-distribution (df = 16)'] },
       { section: 'estimates', cells: ['Dabigatran 150mg vs Apixaban', '0', '0.803', '[0.482, 1.339]', '.377', '[0.439, 1.467]'] },
@@ -101,6 +102,7 @@ export default [
     opts: { method: 'REML', reference: 'A' },
     expected: [
       { section: 'summary', cells: ['τ² (REML)', '— (cannot be estimated)'] },
+      { section: 'summary', cells: ['I²', '—'] },
       { section: 'summary', cells: ['Ranking', 'none'] },
       { section: 'estimates', cells: ['B vs A', '1', '0.071', '[-0.487, 0.629]', '.802', '—'] },
       { section: 'estimates', cells: ['C vs A', '1', '0.532', '[-0.474, 1.539]', '.300', '—'] },
