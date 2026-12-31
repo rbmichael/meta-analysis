@@ -1,17 +1,19 @@
 # =============================================================================
-# crosscheck_network.R — independent results for network meta-analysis from arm data: netmeta and metafor's rma.mv() and rma.uni(),
-# on published data, special networks and random ones
+# crosscheck_network.R — independent results for network meta-analysis from arm data and from reported effects: netmeta and metafor's rma.mv() and
+# rma.uni(), on published data, special networks and random ones
 #
 #   Rscript scripts/crosscheck_network.R      writes js/tests/crosscheck_network.json (needs netmeta 3.9-0, metafor, metadat, igraph and jsonlite)
-#                                             starts up to 10 R processes; about 2 min
+#                                             starts up to 10 R processes; about 3 min
 #
 # Arm values      escalc() for one arm (PLO, PLN, PR, IRLN, MN), so netmeta's own rules for zero cells play no part: it gets TE and seTE.
 # Estimates, SEs  rma.mv() at the tau2 of each estimator; netmeta at the same tau2 must agree, otherwise this script stops.
 # tau2            rma.uni() on transformed data for all four estimators; netmeta for DL, rma.mv() for REML and ML, and an own maximisation of the
 #                 likelihood of the untransformed data must agree. Where they do not, `tau2From` says where the value comes from.
 # Tests           decomp.design(), netsplit() and netrank() of netmeta.
+# Reported effects  conv.wald() for the SE from a CI, lm() for the arm effects, linear equations for the covariance matrix of a study (checked with netmeta's
+#                 covar_study()); from there on the same as for arm data. See about$contrasts.
 #
-# RULE: every number comes from one of these packages. The only exception is the covariance matrix of SMDs (smd_study).
+# RULE: every number comes from one of these packages. The only exceptions are the covariance matrix of SMDs (smd_study) and which studies are used (study_effects).
 # What the fields of the JSON file mean, and the known differences from netmeta, is in its `about`.
 # =============================================================================
 started <- Sys.time()
@@ -38,6 +40,18 @@ about <- list(
   noIndirect = "Positions in `pairs` of comparisons with `tested` = true for which there is still no indirect evidence: V_net = V_dir exactly, so 1/V_ind = 0. The other design says something about other treatments of the study, but nothing about these two. Examples: only one study has treatment C, with arms A, B and C, and all others compare A with B: then all evidence on A-B is direct. Or a study with arms A, B, C and D and others with A-B: C-D is independent of A-B. netsplit() gives no indirect estimate there either (it blanks |V_net/V_dir - 1| < 1.5e-8). Here |1 - V_net/V_dir| is below 1e-10 for them, and above 1e-6 for all other comparisons with a test (checked).",
   netmetaOwn = "What netmeta gives from the same arm data with its own pairwise(), with DL: tau2 and the estimates of every other treatment minus the first. Only where that is a KNOWN DIFFERENCE, and not with df = 0: RR with zero cells and RD with zero cells (netmeta adds 0.5 in another way) and SMD (netmeta takes Cohen's d, without the correction J for small samples; the SD, pooled over all arms of the study, and the formula of the variance are the same). For OR, IRR and MD, and for RR and RD without zero cells, pairwise() gives the same TE and seTE as here (checked).",
   parts = "Only for a network that falls apart: the treatments of each part (netconnection()). Such a network has no results.",
+  contrasts = list(
+    what = "The part `contrasts`: networks in which each study reports effects per comparison. One entry per network, with its rows, what is read from them, and the results. Fields that are not described here (treatments, parts, k, effects, df, designs, pairs, fits, Q, splits) are those of `analyses`, made by the same code. `digits`: decimals of what is typed; \"all\": 12 significant digits, or as published.",
+    rows = "As typed, one element per comparison, in any order and direction: study, treat1, treat2, effect (treat1 against treat2), ci_lo and ci_hi (95%, normal), se. null: not reported. HR, OR, RR and IRR: effect and CI are ratios, but the SE is that of the logarithm.",
+    input = "yi and sei of each row on the scale of the analysis (ratios: logarithms). sei is the SE as typed, or else from the CI: (high - low)/(2 * 1.959964), by metafor's conv.wald(). With both, the SE is used.",
+    leftOut = "Studies that are left out, in the order of the table, and why. The first reason that applies: `effect outside CI`: a row (`rows`: the positions of all such rows, counted from 0) whose effect is outside its CI, with or without an SE; `SE and CI differ`: a row with both, by more than 10%, relative to the SE as typed; `missing comparison`: not every pair of its arms is reported (`missing`: the pairs); `SEs contradict each other`: see `rule`. `arms` and `missing` hold NAMES of treatments here (they can be treatments without a study that is used), while the `arms` of `studies` are positions.",
+    twice = "No network of this file has a study with the same pair of treatments twice, in either direction: the app gives no network for such data, only a message, as for a treatment twice in a study of arm data.",
+    studies = "The studies that are used. `arms`: positions in `treatments`, in the order in which the rows name them. `effects`: of the arms, with sum 0, from lm() on the pairs without weights; the study then has the effects a_i - a_j. `yi`: arms 2, 3, ... minus the first arm; `V`: their covariance matrix, by rows: the only one that gives every pair its SE as typed (solved as linear equations, equal to netmeta's covar_study(correlated = TRUE)). `misfit`: the largest |y_ij - (a_i - a_j)|/SE_ij. Above 0.15 the app asks to check the study, but uses it.",
+    rule = "Three arms or more. `armVar`: v, the least-squares solution of v_i + v_j = SE_ij^2 (netmeta's arm variances), in the order of `arms`. V0: the covariance matrix they imply for the contrasts. `lambda`: the smallest eigenvalue of V0^-1 V (null if not all v > 1e-10 of the largest SE^2). S: the matrix of the SE_ij^2, J = I - 11'/m. `eigen`: the smallest of the m - 1 eigenvalues of -JSJ/2 other than that of the vector 1, divided by their mean. A study is used by `route` A if lambda >= 0.25, or else B if eigen >= 0.05. No study of this file is within 2% of a limit that decides something, nor of the 0.15 of the misfit; an arm variance is exactly 0 (below 1e-13 of the largest SE^2) or above 1e-6 of it.",
+    order = "The treatments in the order of the table (treat1, then treat2 of each row; studies that are left out do not count), as positions in `treatments`.",
+    netmeta = "Networks with `digits` \"all\": netmeta gets the effects and SEs as typed and calculates in its ordinary way, with its default tolerances. The others: netmeta(correlated = <rows of multi-arm studies>), which takes the full covariance matrix of the pairs. With the effects as typed and the same tau2 it gives the same network as rma.mv() (checked for every network, with the tau2 of REML), and with DL the same tau2; netsplit() and decomp.design() read the pairs one by one, so for these it gets the effects a_i - a_j. That `correlated` adds tau2 in the right way (1 on the diagonal, 1/2 beside it) and changes nothing for exact data is checked on random networks: see `agreement`.",
+    netmetaREML = "A KNOWN DIFFERENCE: tau2 of netmeta(correlated = , method.tau = \"REML\") from the effects as typed. For REML and ML netmeta gives rma.mv() the typed effects against ONE arm of each study (the reference group, or else the last arm by name) and ignores the other effects, so this tau2 depends on the arm if the effects do not fit together. Here without a reference group; with A as the reference it is 0.1928 instead of 0.1803 for \"one decimal, other data\" (`fits`: 0.1799). From the effects a_i - a_j netmeta gives the tau2 of `fits`. `fits` are for the effects a_i - a_j, which use all rows. Only for networks with a multi-arm study with a misfit, and df > 0.",
+    netmetaRefuses = "KNOWN DIFFERENCES from netmeta without `correlated`, only for networks with `digits` other than \"all\" and a multi-arm study. What it says to the data as typed: `effects`: a misfit above its tol.multiarm = 0.001; `SEs`: a negative arm variance (also rounding noise around 0). If it is told to accept every misfit, its SEs are the same, but it weights the pairs of a study whose effects do not fit together, so the estimates differ (`agreement`, estOwn); and with arm variances of 0 it can divide by 0 (a study with the SEs .3 .5 .5 .4 .4 .5 for 1-2, 1-3, 1-4, 2-3, 2-4, 3-4: the variance of a comparison is infinite), which also changes the SEs. decomp.design(), with `correlated` too, gives a wrong tau2 within designs if a covariance in V is exactly 0 (the arm that it takes as the reference of a study has a variance of 0): it then adds tau2 as if the study were two. No network of this file has that."),
   oneDesign = "netmeta gives Q within and between only if there are two designs or more; here they always come from decomp.design(). With two treatments decomp.design() refuses: then Q within is Q total, and there is nothing between.")
 
 # ---- netmeta reads its settings again for every number: 80% of its time. Here each setting is read once. The calculations are untouched ----
@@ -56,8 +70,8 @@ memoise_settings <- function() {
 quiet <- function(expr) { r <- NULL; utils::capture.output(r <- suppressWarnings(suppressMessages(expr))); r }
 clean <- function(x) { x <- as.numeric(x); x[!is.finite(x)] <- NA; x }
 vec <- function(x) base::I(clean(x))
-off <- function(a, b, scale) max(0, abs(a - b) / scale, na.rm = TRUE)
-stop_if <- function(bad, ...) if (isTRUE(bad)) stop(..., call. = FALSE)
+off <- function(a, b, scale) { d <- abs(a - b) / scale; stop_if(!length(d) || anyNA(d), "a missing value in a comparison of two results"); max(d) }
+stop_if <- function(bad, ...) if (!isFALSE(bad)) stop(..., call. = FALSE)       # also if it cannot be said (NA, nothing)
 
 # ---- SMD: the only formula that is written down here ----
 # Contrasts of arms 2, 3, ... with arm 1, standardised by one SD per study, and their covariance matrix (Gleser & Olkin 2009; large-sample variances as escalc()'s vtype = "LS").
@@ -167,14 +181,22 @@ has_test_blocks <- function(designs, a, b, t) {
   sum(lengths(inside) - 1) - (length(block[[1]]) - 1) > 0
 }
 
-# ---- One network and measure ----
-analyse <- function(net, type) {
-  name <- paste(net$name, type)
-  p <- prepare(net$rows, type); t <- length(p$treatments); out <- list(network = net$name, measure = type, treatments = base::I(p$treatments))
-  if (!is.null(p$arms)) {
-    out$arms <- list(yi = vec(p$arms$yi), vi = vec(p$arms$vi)); out$zero <- base::I(as.character(p$arms$zero)); out$leftOut <- p$arms$leftOut
-  } else out$smd <- unname(Map(function(s, b) list(study = s, yi = vec(b$yi), V = lapply(seq_along(b$yi), function(i) vec(b$V[i, ]))), names(p$blocks), p$blocks))
-  dat <- comparisons(p)
+# netmeta() with the comparisons of all studies. `multi`, only for reported effects: the rows of multi-arm studies, for which netmeta then takes the full covariance matrix
+net_of <- function(dat, type, ...) {
+  if (is.null(dat$multi)) quiet(netmeta(TE, seTE, t1, t2, study, data = dat, sm = type, reference.group = "", warn = FALSE, ...))
+  else quiet(netmeta(TE, seTE, t1, t2, study, data = dat, sm = type, reference.group = "", warn = FALSE, correlated = multi, ...))
+}
+# All comparisons with direct evidence (`direct`: positions in ij), split by netsplit(): t01:t02 or t02:t01, in the order of ij
+split_of <- function(m, ij, direct) {
+  s <- quiet(netsplit(m, tol.direct = 0, baseline.reference = FALSE, reference.group = "")); at <- strsplit(s$comparison, ":", fixed = TRUE)
+  a <- vapply(at, `[`, "", 1); b <- vapply(at, `[`, "", 2); row <- match(paste(code(ij[, 1]), code(ij[, 2])), ifelse(a < b, paste(a, b), paste(b, a))); g <- ifelse(a < b, 1, -1)[row]
+  lapply(list(dir = g * s$direct.random$TE[row], seDir = s$direct.random$seTE[row], ind = g * s$indirect.random$TE[row], seInd = s$indirect.random$seTE[row],
+              diff = g * s$compare.random$TE[row], seDiff = s$compare.random$seTE[row], z = g * s$compare.random$statistic[row], p = s$compare.random$p[row]), function(x) clean(x)[direct])
+}
+
+# ---- The analysis, from arm data or from reported effects. p: treatments, sets and blocks; dat: the same for netmeta; the results are added to `out` ----
+solve_network <- function(name, type, p, dat, out) {
+  t <- length(p$treatments)
   nc <- quiet(netconnection(dat$t1, dat$t2, dat$study))
   if (nc$n.subnets > 1) {
     D <- nc$D.matrix[code(seq_len(t)), code(seq_len(t))]                    # by name: netconnection() has an order of its own
@@ -213,11 +235,11 @@ analyse <- function(net, type) {
 
   # netmeta at each tau2; the same tau2 is calculated once
   nets <- list(); splits <- list()
-  nma <- function(t2, ...) quiet(netmeta(TE, seTE, t1, t2, study, data = dat, sm = type, reference.group = "", tau.preset = sqrt(t2), warn = FALSE, ...))
+  nma <- function(t2, ...) net_of(dat, type, tau.preset = sqrt(t2), ...)
   net_at <- function(t2) { key <- format(t2, digits = 17); if (is.null(nets[[key]])) nets[[key]] <<- nma(t2); nets[[key]] }
   ij <- t(combn(t, 2)); lookup <- function(M) M[cbind(code(ij[, 1]), code(ij[, 2]))]
   if (df > 0) {
-    dl <- quiet(netmeta(TE, seTE, t1, t2, study, data = dat, sm = type, reference.group = "", method.tau = "DL", warn = FALSE))
+    dl <- net_of(dat, type, method.tau = "DL")
     stop_if(off(dl$tau^2, tau2$DL$tau2, max(tau2$DL$tau2, 1e-4 * typical)) > 1e-6, name, ": tau2 (DL) of netmeta is ", dl$tau^2, ", rma.uni() gives ", tau2$DL$tau2)
     stop_if(dl$df.Q != df, name, ": df of netmeta")
     I2_dl <- 100 * clean(dl$I2); nets[[format(tau2$DL$tau2, digits = 17)]] <- dl
@@ -234,12 +256,6 @@ analyse <- function(net, type) {
   # Which comparisons have a test?
   direct <- which(out$pairs$k > 0)
   tested <- vapply(direct, function(i) { a <- has_test(designs, ij[i, 1], ij[i, 2], t); stop_if(a != has_test_blocks(designs, ij[i, 1], ij[i, 2], t), name, ": the two rules for `tested` differ"); a }, TRUE)
-  split_of <- function(m) {                                                # comparison t01:t02 or t02:t01, in the order of `pairs`
-    s <- quiet(netsplit(m, tol.direct = 0, baseline.reference = FALSE, reference.group = "")); at <- strsplit(s$comparison, ":", fixed = TRUE)
-    a <- vapply(at, `[`, "", 1); b <- vapply(at, `[`, "", 2); row <- match(paste(code(ij[, 1]), code(ij[, 2])), ifelse(a < b, paste(a, b), paste(b, a))); g <- ifelse(a < b, 1, -1)[row]
-    lapply(list(dir = g * s$direct.random$TE[row], seDir = s$direct.random$seTE[row], ind = g * s$indirect.random$TE[row], seInd = s$indirect.random$seTE[row],
-                diff = g * s$compare.random$TE[row], seDiff = s$compare.random$seTE[row], z = g * s$compare.random$statistic[row], p = s$compare.random$p[row]), function(x) clean(x)[direct])
-  }
 
   out$fits <- lapply(setNames(METHODS, METHODS), function(m) {
     t2 <- tau2[[m]]$tau2; r <- mv("ML", t2); est <- drop(pair_L %*% coef(r)); se <- sqrt(rowSums((pair_L %*% vcov(r)) * pair_L)); n <- net_at(t2)
@@ -265,9 +281,9 @@ analyse <- function(net, type) {
     o$pscore <- vec(small)
     if (m == "REML" && df > 0) {
       nt <- nma(t2, method.random.ci = "t-dist"); o$pscoreT <- vec(netrank(nt, small.values = "desirable")$ranking.random)
-      worst["est"] <<- max(worst["est"], off(nt$lower.random[-1, 1], o$ci$t[[1]], s1), off(nt$pval.random[-1, 1], o$ci$pT, 1)); splits$t <<- split_of(nt)
+      worst["est"] <<- max(worst["est"], off(nt$lower.random[-1, 1], o$ci$t[[1]], s1), off(nt$pval.random[-1, 1], o$ci$pT, 1)); splits$t <<- split_of(nt, ij, direct)
     }
-    if (m %in% c("REML", "DL")) splits[[m]] <<- split_of(n)
+    if (m %in% c("REML", "DL")) splits[[m]] <<- split_of(n, ij, direct)
     o
   })
 
@@ -300,6 +316,24 @@ analyse <- function(net, type) {
     s[[m]] <- lapply(v, vec)
   }
   out$splits <- s
+  lapply(out$fits, function(f) stop_if(anyNA(unlist(f[c("tau2", "est", "se", "ci", "ci90", "ci99", "pscore", "pscoreT", if (df > 0) "I2")])), name, ": a missing value in the fits"))
+  blank_ok <- !tested | (direct - 1) %in% s$noIndirect                     # missing exactly where there is no test
+  for (m in c("REML", "DL")) for (v in names(s[[m]])) stop_if(!identical(is.na(as.numeric(s[[m]][[v]])), if (v %in% c("dir", "seDir")) rep(FALSE, length(direct)) else blank_ok), name, ": missing values in the splits, ", v)
+  for (q in out$Q) stop_if(is.na(q$Q) || is.na(q$p) != (q$df == 0), name, ": a missing value in Q")
+
+  out$checks <- worst
+  out
+}
+
+# ---- One network and measure, from arm data ----
+analyse <- function(net, type) {
+  name <- paste(net$name, type)
+  p <- prepare(net$rows, type); t <- length(p$treatments); out <- list(network = net$name, measure = type, treatments = base::I(p$treatments))
+  if (!is.null(p$arms)) {
+    out$arms <- list(yi = vec(p$arms$yi), vi = vec(p$arms$vi)); out$zero <- base::I(as.character(p$arms$zero)); out$leftOut <- p$arms$leftOut
+  } else out$smd <- unname(Map(function(s, b) list(study = s, yi = vec(b$yi), V = lapply(seq_along(b$yi), function(i) vec(b$V[i, ]))), names(p$blocks), p$blocks))
+  dat <- comparisons(p); out <- solve_network(name, type, p, dat, out); df <- out$df
+  if (!is.null(out$parts)) return(out)
 
   # netmeta's own way from the arm data
   own_pairs <- function(all) {
@@ -322,8 +356,110 @@ analyse <- function(net, type) {
     if (df > 0) { g <- quiet(netmeta(TE, seTE, t1, t2, study, data = data.frame(study = pw$study, t1 = a, t2 = b, TE = pw$TE, seTE = pw$seTE), sm = type, method.tau = "DL", reference.group = "", warn = FALSE, tol.multiarm = 1, tol.multiarm.se = 1))
       out$netmetaOwn <- list(tau2 = g$tau^2, est = vec(g$TE.random[-1, 1])) }
   }
-  out$checks <- worst
   out
+}
+
+# ---- Reported effects: from the rows as typed to the effects and the covariance matrix of a study ----
+RATIOS <- c("HR", "OR", "RR", "IRR")
+REASONS <- c("effect outside CI", "SE and CI differ", "missing comparison", "SEs contradict each other")   # why a study is left out: the first one that applies
+LIMITS <- list(zero = 1e-10, lambda = .25, eigen = .05, misfit = .15, se = .1)   # `about` says what they are
+# Effect and SE of each row on the scale of the analysis. metafor's conv.wald() gets the SE from the 95% CI, with the normal distribution
+read_effects <- function(rows, type) {
+  tr <- if (type %in% RATIOS) log else identity; y <- tr(rows$effect); ci <- !is.na(rows$ci_lo); seCI <- rep(NA_real_, nrow(rows)); why <- rep(NA_character_, nrow(rows))
+  stop_if(any(ci != !is.na(rows$ci_hi)) || any(is.na(rows$se) & !ci) || any(!is.finite(y)) || any(rows$se <= 0, na.rm = TRUE) || any(rows$ci_lo >= rows$ci_hi, na.rm = TRUE), "a row that cannot be read")
+  if (any(ci)) seCI[ci] <- sqrt(as.data.frame(conv.wald(out = rows$effect[ci], ci.lb = rows$ci_lo[ci], ci.ub = rows$ci_hi[ci], transf = tr))$vi)
+  both <- which(ci & !is.na(rows$se)); apart <- abs(seCI[both] / rows$se[both] - 1)
+  stop_if(any(abs(apart - LIMITS$se) < .02), "an SE and a CI that differ by nearly 10%")
+  why[both[apart > LIMITS$se]] <- "SE and CI differ"; why[ci & (rows$effect < rows$ci_lo | rows$effect > rows$ci_hi)] <- REASONS[1]
+  list(yi = y, sei = ifelse(is.na(rows$se), seCI, rows$se), why = why)
+}
+# One study: a comparison of arm i with arm j per element (effect y, SE se). None of it uses the closed formulas for the arm effects and for V that are in the app
+study_effects <- function(y, se, i, j) {
+  m <- max(i, j); r <- seq_along(y); S <- se^2; stop_if(length(y) != choose(m, 2) || anyDuplicated(paste(pmin(i, j), pmax(i, j))), "a study without every pair")
+  if (m == 2) return(list(arms = c(1, -1) * (if (i == 1) 1 else -1) * y / 2, yi = if (i == 1) -y else y, V = matrix(S), misfit = 0, used = TRUE))
+  C <- matrix(0, length(y), m); C[cbind(r, i)] <- 1; C[cbind(r, j)] <- -1
+  a <- c(0, unname(coef(lm(y ~ 0 + C[, -1])))); fit <- a[i] - a[j]             # the arm effects: least squares
+  u <- which(upper.tri(diag(m - 1), diag = TRUE), arr.ind = TRUE); K <- C[, -1]   # V: the matrix with Var(contrast of i and j) = SE^2 for every pair, as many equations as elements
+  V <- matrix(0, m - 1, m - 1); V[u] <- qr.solve(K[, u[, 1]] * K[, u[, 2]] * rep(ifelse(u[, 1] == u[, 2], 1, 2), each = length(y)), S); V[lower.tri(V)] <- t(V)[lower.tri(V)]
+  o <- order(pmin(i, j), pmax(i, j)); theirs <- netmeta:::covar_study(S[o], "", TRUE)$Cov[seq_len(m - 1), seq_len(m - 1)]
+  stop_if(off(V, theirs, max(S)) > 1e-12, "V is not that of netmeta's covar_study()")
+  # Do the SEs fit together?
+  v <- unname(coef(lm(S ~ 0 + abs(C)))); H <- contr.helmert(m); H <- sweep(H, 2, sqrt(colSums(H^2)), "/")    # H: orthonormal, and at right angles to the vector 1
+  full <- matrix(0, m, m); full[cbind(i, j)] <- S; full <- full + t(full); e <- eigen(crossprod(H, -.5 * full %*% H), symmetric = TRUE, only.values = TRUE)$values
+  zero <- min(v) / max(S); eig <- min(e) / mean(e); lambda <- NA
+  if (zero > LIMITS$zero) { L <- t(chol(diag(v[-1]) + v[1])); lambda <- min(eigen(forwardsolve(L, t(forwardsolve(L, V))), symmetric = TRUE, only.values = TRUE)$values) }
+  route <- if (isTRUE(lambda >= LIMITS$lambda)) "A" else if (eig >= LIMITS$eigen) "B" else "none"
+  # How far is the nearest limit that decides something? Relative to the limit; for a variance of 0: is it 0 (rounding noise) or clearly not?
+  near <- c(if (!is.na(lambda)) abs(lambda / LIMITS$lambda - 1), if (route != "A") abs(eig / LIMITS$eigen - 1)); noise <- abs(zero) > 1e-13 && abs(zero) < 1e-6
+  stop_if(route != "none" && min(eigen(V, symmetric = TRUE, only.values = TRUE)$values) <= 0, "a study is used although V is not positive definite")
+  list(arms = a - mean(a), yi = a[-1] - a[1], V = V, misfit = max(abs(y - fit) / se), used = route != "none", route = route, armVar = v, lambda = lambda, eigen = eig, near = if (noise) 0 else min(near))
+}
+
+# ---- One network of reported effects ----
+# net$exact: typed with all digits. netmeta then gets the effects as typed and calculates with its arm variances, as for arm data. Otherwise it gets the fitted effects of a multi-arm study (netsplit() and
+# decomp.design() read them pair by pair) and `correlated`; with the effects as typed, `correlated` must give the same network (checked below)
+analyse_effects <- function(net) {
+  name <- paste(net$name, net$measure); type <- net$measure; rows <- net$rows; e <- read_effects(rows, type); out <- net[c("name", "kind", "why", "source", "measure", "digits")]
+  out$rows <- as.list(rows); out$input <- list(yi = vec(e$yi), sei = vec(e$sei)); studies <- list(); leftOut <- list(); near <- Inf; dat <- NULL
+  for (s in unique(rows$study)) {
+    at <- which(rows$study == s); a <- rows$treat1[at]; b <- rows$treat2[at]; arms <- unique(c(rbind(a, b))); i <- match(a, arms); j <- match(b, arms); m <- length(arms); pairs <- t(combn(m, 2))
+    gone <- pairs[!(paste(pairs[, 1], pairs[, 2]) %in% paste(pmin(i, j), pmax(i, j))), , drop = FALSE]; bad <- at[!is.na(e$why[at])]
+    leave <- function(why, ...) leftOut[[length(leftOut) + 1]] <<- list(study = s, why = why, ...)
+    if (length(bad)) { why <- REASONS[min(match(e$why[bad], REASONS))]; leave(why, rows = base::I(bad[e$why[bad] == why] - 1)); next }
+    if (nrow(gone)) { leave("missing comparison", missing = lapply(seq_len(nrow(gone)), function(g) arms[gone[g, ]])); next }
+    f <- study_effects(e$yi[at], e$sei[at], i, j); rule <- if (m > 2) list(armVar = vec(f$armVar), lambda = clean(f$lambda), eigen = f$eigen)
+    near <- min(near, f$near, if (m > 2) abs(f$misfit / LIMITS$misfit - 1))
+    if (!f$used) { leave("SEs contradict each other", arms = arms, rule = rule); next }
+    studies[[s]] <- c(list(study = s, arms = arms, effects = vec(f$arms), yi = base::I(f$yi), V = f$V, misfit = f$misfit), if (m > 2) list(route = f$route, rule = rule))
+    dat <- rbind(dat, data.frame(study = s, a, b, typed = e$yi[at], TE = f$arms[i] - f$arms[j], seTE = e$sei[at], multi = m > 2))
+  }
+  stop_if(near < .02, name, ": a study is too near a limit, ", signif(near, 2))
+  used <- names(studies); typed <- rows[rows$study %in% used, ]; trts <- sort(unique(c(typed$treat1, typed$treat2)), method = "radix")
+  p <- list(treatments = trts, sets = lapply(studies, function(s) match(s$arms, trts)), blocks = lapply(studies, function(s) list(yi = as.numeric(s$yi), V = s$V)))
+  out$leftOut <- leftOut; out$studies <- unname(lapply(studies, function(s) { s$V <- lapply(seq_len(nrow(s$V)), function(i) vec(s$V[i, ])); s$arms <- base::I(match(s$arms, trts) - 1); s }))
+  out$treatments <- base::I(trts); out$order <- base::I(match(unique(c(rbind(typed$treat1, typed$treat2))), trts) - 1)
+  dat <- data.frame(study = sprintf("s%03d", match(dat$study, used)), t1 = code(match(dat$a, trts)), t2 = code(match(dat$b, trts)), dat[c("typed", "TE", "seTE", "multi")])
+  as_typed <- transform(dat, TE = typed); arm_variances <- as_typed[names(as_typed) != "multi"]
+  out <- solve_network(name, type, p, if (net$exact) arm_variances else dat, out)
+  out$near <- near; if (!is.null(out$parts)) return(out)
+  # The other way through netmeta
+  t2 <- out$fits$REML$tau2; f <- out$fits$REML; ij <- cbind(out$pairs$a, out$pairs$b) + 1; lookup <- function(M) M[cbind(code(ij[, 1]), code(ij[, 2]))]
+  n <- net_of(as_typed, type, tau.preset = sqrt(t2), tol.multiarm = 1e6)
+  out$checks[c("est", "se")] <- pmax(out$checks[c("est", "se")], c(off(lookup(n$TE.random), f$est, f$se), off(lookup(n$seTE.random), f$se, f$se)))
+  stop_if(anyNA(unlist(lapply(out$fits, `[[`, "rmamv"))), name, ": rma.mv() does not converge")
+  if (!net$exact && any(dat$multi)) {                                      # what netmeta says to the data as typed
+    if (max(vapply(studies, `[[`, 0, "misfit")) > 1e-9 && out$df > 0) { r <- net_of(as_typed, type, method.tau = "REML", tol.multiarm = 1e6)$tau^2; stop_if(is.na(r), name, ": netmeta gives no tau2"); out$netmetaREML <- r
+      stop_if(off(net_of(as_typed, type, method.tau = "DL", tol.multiarm = 1e6)$tau^2, out$fits$DL$tau2, max(out$fits$DL$tau2, 1e-6)) > 1e-6, name, ": tau2 (DL) from the effects as typed") }
+    own <- tryCatch({ net_of(arm_variances, type, tau.preset = sqrt(t2)); NULL }, error = function(e) conditionMessage(e))
+    out$netmetaRefuses <- base::I(as.character(c(if (any(grepl("inconsistent treatment estimates", own))) "effects", if (any(grepl("negative treatment arm variance", own))) "SEs"))); stop_if(length(own) && !length(out$netmetaRefuses), name, ": ", own)
+  }
+  out
+}
+
+# ---- netmeta(correlated = ) against rma.mv() and against ordinary netmeta: small random networks ----
+# One network with 3 or 4 treatments, two or three multi-arm studies and three two-arm ones. digits: 12 significant ones, or 2 or 1 decimals. Heterogeneity 0 and .04
+agreement <- function(seed) {
+  set.seed(seed); digits <- c(12, 2, 1)[seed %% 3 + 1]; typed <- function(x) if (digits == 12) signif(x, 12) else round(x, digits); t <- sample(3:4, 1)
+  sets <- c(list(sample(t, 3), sample(t, t)), if (t == 4) list(sample(t, 3)), lapply(seq_len(t - 1), function(i) sample(c(i, i + 1)))); theta <- rnorm(t, 0, .5); dat <- NULL; blocks <- list()
+  for (s in seq_along(sets)) repeat {
+    a <- sets[[s]]; m <- length(a); ij <- t(combn(m, 2)); i <- ij[, 1]; j <- ij[, 2]; v <- 10^runif(m, -.7, .7); v <- v / mean(v) * runif(1, .2, .6)^2 / 2
+    e <- theta[a] + rnorm(m, 0, sqrt(v + .02)); y <- typed(e[i] - e[j]); se <- typed(sqrt(v[i] + v[j])); if (any(se == 0)) next
+    f <- study_effects(y, se, i, j); if (!f$used) next
+    blocks[[s]] <- f[c("yi", "V")]; dat <- rbind(dat, data.frame(study = sprintf("s%03d", s), t1 = code(a[i]), t2 = code(a[j]), TE = y, seTE = se, multi = m > 2, fit = f$arms[i] - f$arms[j], negative = m > 2 && min(f$armVar) < -1e-12)); break
+  }
+  y <- unlist(lapply(blocks, `[[`, "yi")); V <- as.matrix(bldiag(lapply(blocks, `[[`, "V"))); X <- incidence(sets, t)[, -1]; long <- data.frame(study = rep(seq_along(sets), lengths(sets) - 1), arm = factor(unlist(lapply(sets, `[`, -1))))
+  P <- { ij <- t(combn(t, 2)); M <- matrix(0, nrow(ij), t); M[cbind(seq_len(nrow(ij)), ij[, 1])] <- 1; M[cbind(seq_len(nrow(ij)), ij[, 2])] <- -1; M[, -1] }; look <- function(M) M[cbind(code(ij[, 1]), code(ij[, 2]))]
+  mv <- lapply(c(0, .04), function(t2) { r <- quiet(rma.mv(y, V, mods = X, intercept = FALSE, random = ~ arm | study, struct = "CS", rho = .5, tau2 = t2, method = "ML", data = long, sparse = FALSE)); list(est = drop(P %*% coef(r)), se = sqrt(rowSums((P %*% vcov(r)) * P))) })
+  gap <- function(n) c(max(off(look(n$TE.common), mv[[1]]$est, mv[[1]]$se), off(look(n$TE.random), mv[[2]]$est, mv[[2]]$se)), max(off(look(n$seTE.common), mv[[1]]$se, mv[[1]]$se), off(look(n$seTE.random), mv[[2]]$se, mv[[2]]$se)))
+  run <- function(dat) net_of(dat, "MD", tau.preset = .2, tol.multiarm = if (digits == 12) .001 else 1e6)
+  with <- run(dat); without <- tryCatch(run(dat[names(dat) != "multi"]), error = function(e) if (grepl("negative treatment arm variance", conditionMessage(e))) NULL else stop(e))
+  a <- gap(with); b <- if (is.null(without)) c(NA, NA) else gap(without); parts <- NA
+  if (digits == 12) {                                                      # exact: everything that is taken from netmeta, both ways
+    direct <- which(look(with$A.matrix) > 0); q <- lapply(list(with, without), decomp.design); s <- lapply(list(with, without), split_of, ij, direct); r <- lapply(list(with, without), function(n) netrank(n, small.values = "desirable")$ranking.random)
+    unlike <- function(x, y) { stop_if(!identical(is.na(x), is.na(y)), "a value is missing in one of the two"); off(x[!is.na(x)], y[!is.na(y)], 1 + abs(y[!is.na(y)])) }
+    parts <- max(unlike(r[[1]], r[[2]]), unlike(unlist(s[[1]]), unlist(s[[2]])), unlike(unlist(q[[1]]$Q.decomp), unlist(q[[2]]$Q.decomp)), unlike(unlist(q[[1]]$Q.inc.random), unlist(q[[2]]$Q.inc.random)))
+  }
+  data.frame(digits, est = a[1], se = a[2], refused = is.null(without), negative = any(dat$negative), estOwn = b[1], seOwn = b[2], parts, misfit = max(abs(dat$TE - dat$fit) / dat$seTE))
 }
 
 # ---- Networks ----
@@ -419,6 +555,87 @@ random <- function() {
   }
 }
 
+# ---- Networks of reported effects ----
+effect_networks <- list()
+add_effects <- function(name, kind, why, rows, measure, digits, source = NULL) {
+  rownames(rows) <- NULL; rows <- rows[c("study", "treat1", "treat2", "effect", "ci_lo", "ci_hi", "se")]; stop_if(name %in% vapply(effect_networks, `[[`, "", "name"), name, ": twice")
+  effect_networks[[length(effect_networks) + 1]] <<- list(name = name, kind = kind, why = why, source = source, measure = measure, digits = digits, exact = digits == "all", rows = rows)
+}
+# Rows as somebody types them. d: study, treat1, treat2, y and s on the scale of the analysis; form: "se", "ci", "both" or "any" (one of the three for each study)
+type_rows <- function(d, measure, digits, form) {
+  r <- if (digits == "all") function(x) signif(x, 12) else function(x) round(x, digits); to <- if (measure %in% RATIOS) exp else identity; z <- qnorm(.975)
+  f <- if (form == "any") c("se", "ci", "both")[match(d$study, unique(d$study)) %% 3 + 1] else rep(form, nrow(d)); no <- function(x, gone) ifelse(gone, NA, x)
+  data.frame(study = d$study, treat1 = d$treat1, treat2 = d$treat2, effect = r(to(d$y)), ci_lo = no(r(to(d$y - z * d$s)), f == "se"), ci_hi = no(r(to(d$y + z * d$s)), f == "se"), se = no(r(d$s), f == "ci"))
+}
+# Studies of given designs. size: the range of the SE of an effect; spread: the variances of the arms of a study differ by up to this power of 10. Every row in a random direction, all rows in a random order
+make_effects <- function(sets, tau, size = c(.15, .5), spread = 1, shuffle = TRUE) {
+  trts <- sort(unique(unlist(sets))); theta <- setNames(rnorm(length(trts), 0, .4), trts)
+  d <- do.call(rbind, lapply(seq_along(sets), function(s) {
+    a <- sets[[s]]; m <- length(a); v <- 10^runif(m, -spread / 2, spread / 2); v <- v / mean(v) * exp(runif(1, log(size[1]), log(size[2])))^2 / 2; e <- theta[a] + rnorm(m, 0, tau / sqrt(2)) + rnorm(m, 0, sqrt(v))
+    ij <- t(combn(m, 2)); turn <- shuffle & runif(nrow(ij)) < .5; i <- ifelse(turn, ij[, 2], ij[, 1]); j <- ifelse(turn, ij[, 1], ij[, 2])
+    data.frame(study = paste("Study", s), treat1 = a[i], treat2 = a[j], y = unname(e[i] - e[j]), s = sqrt(v[i] + v[j]))
+  }))
+  if (shuffle) d[sample(nrow(d)), ] else d
+}
+effects <- function() {
+  # Published
+  data(Senn2013, package = "netmeta", envir = environment()); d <- Senn2013
+  add_effects("Senn 2013", "published", "the contrasts of netmeta's own example, with a three-arm study (Willms 1999)", data.frame(study = d$studlab, treat1 = d$treat1.long, treat2 = d$treat2.long, effect = d$TE, ci_lo = NA, ci_hi = NA, se = d$seTE), "MD", "all", "netmeta Senn2013")
+  data(Linde2016, package = "netmeta", envir = environment()); d <- Linde2016
+  add_effects("Linde 2016", "published", "22 treatments, log odds ratios with SEs", data.frame(study = paste(d$id, d$author, d$year), treat1 = d$treat1, treat2 = d$treat2, effect = signif(exp(d$lnOR), 12), ci_lo = NA, ci_hi = NA, se = signif(d$selnOR, 12)), "OR", "all", "netmeta Linde2016")
+  d <- dat.steurer2006
+  add_effects("Steurer 2006", "published", "hazard ratios with CI and SE, two treatments: an ordinary meta-analysis", data.frame(study = paste(d$author, d$year), treat1 = "Purine antagonist", treat2 = "Alkylator-based", effect = d$HR, ci_lo = d$lowHR, ci_hi = d$uppHR, se = d$selnHR), "HR", 4, "metadat dat.steurer2006")
+  # Published arm data, as an article would report their effects: escalc(), rounded
+  printed <- function(from, measure, digits, form, why) {
+    net <- Filter(function(n) n$name == from, networks)[[1]]; p <- prepare(net$rows, measure); d <- comparisons(p); name <- function(x) p$treatments[as.integer(substring(x, 2))]
+    add_effects(paste0(from, ", ", if (form == "ci") "CI" else "SE"), "published", paste0(why, "; calculated from the arm data and rounded"), type_rows(data.frame(study = names(p$blocks)[as.integer(substring(d$study, 2))], treat1 = name(d$t1), treat2 = name(d$t2), y = d$TE, s = d$seTE), measure, digits, form), measure, digits, net$source)
+  }
+  printed("Woods 2010", "OR", 2, "ci", "three studies, one with four arms"); printed("Dogliotti 2014", "RR", 2, "ci", "ratios with wide and narrow CIs"); printed("Stowe 2010", "MD", 2, "se", "three-arm studies")
+  printed("Franchini 2012", "SMD", 2, "ci", "few studies"); printed("dietaryfat", "IRR", 3, "ci", "very different sizes"); printed("Pagliaro 1992", "RD", 3, "se", "three treatments")
+
+  # Special and random
+  set.seed(20270101); tri <- S("ABC"); sp <- function(name, why, sets, measure, digits, form, kind = "special", tau = .2, ...) add_effects(name, kind, why, type_rows(make_effects(sets, tau, ...), measure, digits, form), measure, digits)
+  mixed <- c(times(list(tri, 2), list(S("ABD"), 1), list(S("BCDE"), 2), list(S("AB"), 2), list(S("CE"), 2), list(S("DA"), 2)))
+  sp("hazard ratios, all digits", "SEs; two to four arms", mixed, "HR", "all", "se", "random")
+  first <- effect_networks[[length(effect_networks)]]$rows; turned <- first[rev(seq_len(nrow(first))), ]; i <- seq_len(nrow(turned)) %% 2 == 0
+  turned[i, c("treat1", "treat2")] <- turned[i, c("treat2", "treat1")]; turned$effect[i] <- signif(1 / turned$effect[i], 12)
+  add_effects("hazard ratios, other order and directions", "random", "the network before, with its rows in the reverse order and every second one turned round: the same results", turned, "HR", "all")
+  sp("hazard ratios, two decimals", "SE, CI or both", mixed, "HR", 2, "any", "random")
+  d <- make_effects(c(list(S("ZMAQ")), times(list(S("ZM"), 2), list(S("QZ"), 2), list(S("AM"), 2), list(S("ZQA"), 1))), .2, shuffle = FALSE)
+  add_effects("treatments not in alphabetical order", "special", "the first treatment of the table is the last of the alphabet, and the rows of the multi-arm studies are in order", type_rows(d, "HR", 2, "ci"), "HR", 2)
+  sp("odds ratios, one decimal", "CIs rounded to one decimal", mixed, "OR", 1, "ci", "random", size = c(.2, .5))
+  sp("one decimal", "effects and SEs rounded to one decimal: misfits up to 0.125, no negative arm variance", c(mixed, list(S("ACDE")), list(S("ACE"))), "MD", 1, "se", "random", size = c(.25, .7), spread = 1.4)
+  sp("one decimal, other data", "the same with other data, and a negative arm variance", c(mixed, list(S("ABDE")), list(S("BDE"))), "SMD", 1, "se", "random", size = c(.25, .7), spread = 1.4)
+  sp("very unequal variances", "the variances of the arms differ up to 10,000 times: used by route A only", mixed, "MD", "all", "se", "random", spread = 4)
+  sp("five arms", "studies with five and three arms, two decimals", c(list(S("ACBED")), times(list(tri, 2), list(S("DE"), 2), list(S("AE"), 2))), "RR", 2, "se")
+  sp("only two-arm studies", "no multi-arm study, CIs with two decimals", times(list(S("AB"), 3), list(S("BC"), 3), list(S("CD"), 2), list(S("AD"), 2)), "IRR", 2, "ci")
+  sp("loop, one study each", "df = 1, all between designs", list(S("AB"), S("BC"), S("CA")), "HR", 2, "ci")
+  sp("df = 0", "a three-arm study with a branch", list(tri, S("CD")), "HR", 2, "ci")
+  sp("one design", "only three-arm studies of one design: no test of direct against indirect evidence", times(list(tri, 5)), "RD", 3, "se", size = c(.05, .2), tau = .05)
+
+  set.seed(8); sp("one decimal, large misfits", "effects and SEs rounded to one decimal, with misfits above 0.15 and a four-arm study with a negative arm variance that is used", c(mixed, list(S("ACDE"))), "HR", 1, "se", "random", size = c(.2, .5), spread = 1.4)
+
+  # Typed by hand
+  h <- function(...) { d <- data.frame(...); d }; row <- function(study, treat1, treat2, effect, se = NA, ci_lo = NA, ci_hi = NA) h(study = study, treat1 = treat1, treat2 = treat2, effect = effect, ci_lo = ci_lo, ci_hi = ci_hi, se = se)
+  four <- c("A", "A", "A", "B", "B", "C"); four2 <- c("B", "C", "D", "C", "D", "D"); cycle <- function(study, effect, se) row(study, c("A", "B", "C"), c("B", "C", "A"), effect, se)
+  base <- rbind(row("Good 1", "A", "B", .8, .21), row("Good 2", "B", "C", 1.1, .18), row("Good 3", "A", "C", .7, .25), row("Good 4", "B", "A", 1.4, .3), row("Good 5", "C", "D", .9, .2), row("Good 6", "D", "A", 1.3, .24))
+  add_effects("studies left out", "special", "studies for each reason to leave a study out, and one with three faults (the first reason counts); treatments F and G are only in such studies. Good 7: SE and CI differ by less than 10%", rbind(base, row("Good 7", "B", "D", .76, .2, .52, 1.13), cycle("Good 8", c(.8, 1.1, 1.14), c(.21, .2, .24)),
+    row("One pair missing", c("A", "C"), c("B", "B"), c(.8, .9), .2), row("Two pairs missing", c("A", "F", "C", "F"), c("B", "B", "D", "A"), c(.9, 1.2, .8, .7), .25),
+    row("SE and CI differ", "A", "B", .8, .2, .44, 1.44), row("Outside its CI", c("A", "B", "C"), c("B", "C", "A"), c(1.1, 2.9, .8), c(.2, .2, .2), c(NA, .6, NA), c(NA, 1.31, NA)), row("Outside its CI, two arms", "A", "G", 1.8, .2, 1.1, 1.75), row("Outside its CI, no SE", "A", "B", 8, NA, .6, 1.1),
+    row("Three faults", c("A", "B"), c("B", "C"), c(.8, 2.9), .2, c(.44, .6), c(1.44, 1.31)),
+    row("SEs, four arms", four, four2, c(.8, .9, 1.1, 1.13, 1.38, 1.22), c(.2, .29, .2, .2, .29, .2)), cycle("SEs, three arms", c(.8, 1.1, 1.14), c(.1, .1, .5)), row("SEs, an arm variance of 0", four, four2, 1, c(.1, .2, .1, .1, .1, .1))), "HR", 2)
+  add_effects("the limits of the rule", "special", "an arm variance of exactly 0 (SEs .3, .4 and .5) and a small negative one, both used by route B only; consistent SEs of very different arms, used by route A only; and four arms with SEs 1 and 1.41, nearly singular: left out", rbind(base,
+    row("Zero", c("C", "C", "A"), c("A", "B", "B"), c(-.2, .1, .3), c(.3, .4, .5)), cycle("Negative", c(.1, .2, -.3), c(.1, .15, .1)), row("Very unequal", c("B", "D", "C"), c("C", "B", "D"), c(.3, -.1, -.2), signif(sqrt(c(.0002, .2501, .2501)), 12)),
+    row("Square", four, four2, c(.1, .2, .1, .1, 0, -.1), c(1, 1.41, 1, 1, 1.41, 1))), "MD", 2)
+  five <- t(combn(5, 2)); arm <- c(0, .1, -.2, .3, -.1); near <- function(study, se) { at <- if (length(se) == 6) t(combn(4, 2)) else five; row(study, LETTERS[at[, 1]], LETTERS[at[, 2]], round(arm[at[, 1]] - arm[at[, 2]], 1), se) }
+  add_effects("near the limits of the rule", "special", "SEs found by trying random ones: a study on either side of each limit, with four and (lambda) with five arms. lambda is 0.267 and 0.258 for those used by A, 0.242 and 0.242 for those left out, all four with eigen below 0.05; eigen is 0.052 for the one used by B and 0.046 for the one left out, both with a negative arm variance",
+    rbind(base, near("lambda above, 4 arms", c(.9, .2, 1, .9, 1.2, 1)), near("lambda below, 4 arms", c(.5, .6, .9, .2, .8, .7)), near("lambda above, 5 arms", c(.8, .8, 1.2, 1.1, .2, .9, 1, .9, 1, 1.2)), near("lambda below, 5 arms", c(.9, .9, .2, .2, 1.3, .9, 1, .9, .8, .2)),
+      near("eigen above", c(.8, .7, .6, .5, .4, .2)), near("eigen below", c(.6, .1, .2, .6, .7, .2))), "MD", 2)
+  add_effects("a typing error", "special", "one effect of a three-arm study has the wrong sign: a large misfit, but the study is used", rbind(base, cycle("Wrong sign", c(.3, .2, .5), c(.2, .25, .22)), cycle("Fits", c(.3, .2, -.5), c(.2, .25, .22))), "MD", 2)
+  add_effects("two parts", "special", "A, B and C are never compared with D and E", rbind(base[1:4, ], row("Other", "D", "E", 1.2, .2)), "HR", 2)
+  add_effects("two parts without the study left out", "special", "connected as typed, but the only study that compares C and D is left out", rbind(base[1:4, ], row("Left out", c("C", "C"), c("D", "E"), 1.1, .2), row("Other", "D", "E", 1.2, .2, .81, 1.78)), "HR", 2)
+}
+
 # ---- Printed results, typed by hand from the papers: this script stops if a result differs after rounding ----
 check_printed <- function(results) {
   of <- function(network, measure) Filter(function(r) r$network == network && r$measure == measure, results)[[1]]
@@ -469,32 +686,59 @@ check_printed <- function(results) {
 if (sys.nframe() == 0L) {
 RNGkind("Mersenne-Twister", "Inversion", "Rejection"); set.seed(20261230)
 check_smd(); published(); special(); random()
-jobs <- unlist(lapply(networks, function(n) lapply(n$measures, function(m) list(net = n, type = m))), recursive = FALSE)
-first <- order(-vapply(jobs, function(j) nrow(j$net$rows), 1L))            # the slowest first
+effects()
+jobs <- unlist(lapply(networks, function(n) lapply(n$measures, function(m) list(net = n, type = m))), recursive = FALSE); arm_jobs <- length(jobs)
+jobs <- c(jobs, lapply(effect_networks, function(n) list(net = n)), lapply(seq_len(240), function(i) list(seed = i)))
+first <- order(-vapply(jobs, function(j) if (is.null(j$net)) 0L else nrow(j$net$rows), 1L))    # the slowest first
 cl <- makePSOCKcluster(min(10, max(1, detectCores() - 1), length(jobs)))
 file <- normalizePath(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)[1]))
 results <- vector("list", length(jobs))
 results[first] <- tryCatch({
   clusterExport(cl, "file"); invisible(clusterEvalQ(cl, { source(file, encoding = "UTF-8"); memoise_settings() }))
-  clusterApplyLB(cl, jobs[first], function(j) tryCatch(analyse(j$net, j$type), error = function(e) paste0("ERROR ", j$net$name, " ", j$type, ": ", conditionMessage(e))))
+  clusterApplyLB(cl, jobs[first], function(j) tryCatch(if (!is.null(j$seed)) agreement(j$seed) else if (is.null(j$type)) analyse_effects(j$net) else analyse(j$net, j$type),
+    error = function(e) paste0("ERROR ", j$net$name, " ", j$type, j$seed, ": ", conditionMessage(e))))
 }, finally = stopCluster(cl))
 bad <- vapply(results, is.character, TRUE)
 if (any(bad)) { cat(unlist(results[bad]), sep = "\n"); quit(status = 1) }
+contrasts <- results[arm_jobs + seq_along(effect_networks)]; random_effects <- do.call(rbind, results[-seq_len(arm_jobs + length(effect_networks))]); results <- results[seq_len(arm_jobs)]
 stop_if(any(vapply(results, function(r) startsWith(r$network, "two maxima") && is.null(r$fits$REML$maxima), TRUE)), "a network without two maxima")
 printed <- check_printed(results)
 
 # The largest differences between the packages
-done <- Filter(function(r) !is.null(r$checks), results); worst <- apply(vapply(done, function(r) r$checks[c("est", "se", "tau2", "Q")], numeric(4)), 1, max)
-stop_if(any(worst > c(1e-8, 1e-8, 1e-5, 1e-8)), "netmeta and metafor differ: ", paste(names(worst), signif(worst, 3), collapse = ", "))
+largest <- function(results) {
+  done <- Filter(function(r) !is.null(r$checks), results); worst <- apply(vapply(done, function(r) r$checks[c("est", "se", "tau2", "Q")], numeric(4)), 1, max)
+  stop_if(any(worst > c(1e-8, 1e-8, 1e-5, 1e-8)), "netmeta and metafor differ: ", paste(names(worst), signif(worst, 3), collapse = ", ")); worst
+}
+worst <- largest(results)
 about$agreement <- list(note = "The largest differences found by this script. est: estimates and limits of rma.mv() and netmeta at the same tau2, in SEs; se: their SEs, relative; tau2: rma.mv() against rma.uni() for REML and ML, relative to tau2 or to 1/1000 of the typical variance; Q: rma.uni() on the transformed data against decomp.design(), relative to Q total.",
   est = signif(worst[["est"]], 2), se = signif(worst[["se"]], 2), tau2 = signif(worst[["tau2"]], 2), Q = signif(worst[["Q"]], 2))
 about$printed <- paste0("The script checks ", printed, " numbers printed by Rücker & Schwarzer (2015, Table 3: Senn) and Balduzzi et al. (2023, sections 5.1 and 5.3: Stowe and Baker), and the printed variances and covariance of Gleser & Olkin's example (study 1, metafor's page analyses:gleser2009).")
 results <- lapply(results, function(r) { r$checks <- NULL; r })
+
+# Reported effects: are all kinds of studies there, and how large are the differences?
+worst2 <- largest(contrasts); studies <- unlist(lapply(contrasts, `[[`, "studies"), recursive = FALSE); multi <- Filter(function(s) !is.null(s$route), studies); left <- unlist(lapply(contrasts, `[[`, "leftOut"), recursive = FALSE); against <- Filter(function(s) !is.null(s$rule), left)
+is_there <- c(A_only = any(vapply(multi, function(s) s$route == "A" && s$rule$eigen < LIMITS$eigen, TRUE)), B_only = any(vapply(multi, function(s) s$route == "B" && min(s$rule$armVar) < -1e-6, TRUE)),
+  B_four = any(vapply(multi, function(s) s$route == "B" && length(s$arms) > 3 && s$rule$eigen < 1.2 * LIMITS$eigen, TRUE)),
+  A_near = any(vapply(multi, function(s) s$route == "A" && s$rule$lambda < 1.2 * LIMITS$lambda && s$rule$eigen < LIMITS$eigen, TRUE)),
+  not_A_near = any(vapply(against, function(s) isTRUE(s$rule$lambda > .8 * LIMITS$lambda), TRUE)), not_B_near = any(vapply(against, function(s) s$rule$eigen > .8 * LIMITS$eigen, TRUE)),
+  zero = any(vapply(multi, function(s) s$route == "B" && min(abs(s$rule$armVar)) < 1e-13, TRUE)), five = any(lengths(lapply(multi, `[[`, "arms")) == 5), misfit = any(vapply(multi, `[[`, 0, "misfit") > LIMITS$misfit),
+  reasons = setequal(vapply(left, `[[`, "", "why"), REASONS), refused = setequal(unlist(lapply(contrasts, `[[`, "netmetaRefuses")), c("effects", "SEs")))
+stop_if(!all(is_there), "reported effects: no example of ", paste(names(is_there)[!is_there], collapse = ", "))
+stop_if(max(netmeta:::multiarm(c(.3, .5, .5, .4, .4, .5)^2, "")$v) < 1e10, "netmeta does not divide by 0 any more: change `about`")
+r <- random_effects; stop_if(max(r$est, r$se, r$parts[r$digits == 12]) > 1e-8 || any(r$refused & !r$negative) || any(r$digits == 12 & r$refused) || max(r$estOwn[r$digits == 12], r$seOwn[r$digits == 12]) > 1e-8, "reported effects, random networks: netmeta and rma.mv() differ")
+about$contrasts$agreement <- c(list(note = paste("As in `agreement`, for the networks of this part. `nearest`: how far the nearest study is from a limit that decides something (relative to that limit).",
+    "`random`: small random networks with 3 or 4 treatments that are not in this file, 80 each with effects and SEs typed with 12 significant digits, with 2 and with 1 decimals, at tau2 = 0 and 0.04. est, se: netmeta(correlated = ) with the effects as typed against rma.mv(), in SEs and relative;",
+    "parts: all numbers of netsplit(), decomp.design() and netrank() with and without `correlated`, relative to 1 + the value. Then what netmeta gives WITHOUT `correlated`, if it is told to accept every misfit: `refused`: networks it refuses because of a negative arm variance;",
+    "estOwn: the largest and the 95% quantile of the difference of its estimates, in SEs; seDiffers: networks in which its SEs differ by more than 1e-8 relative; misfit: the largest.")), as.list(signif(worst2, 2)), list(nearest = signif(min(vapply(contrasts, `[[`, 0, "near")), 2)),
+  list(random = lapply(split(r, -r$digits), function(d) list(digits = if (d$digits[1] == 12) "all" else d$digits[1], networks = nrow(d), est = signif(max(d$est), 2), se = signif(max(d$se), 2), parts = if (d$digits[1] == 12) signif(max(d$parts), 2), refused = sum(d$refused),
+    estOwn = signif(max(d$estOwn, na.rm = TRUE), 2), estOwn95 = signif(unname(quantile(d$estOwn, .95, na.rm = TRUE)), 2), seDiffers = sum(d$seOwn > 1e-8, na.rm = TRUE), misfit = signif(max(d$misfit), 2))) |> unname()))
+contrasts <- lapply(contrasts, function(r) { r$checks <- r$near <- NULL; r })
 networks <- lapply(networks, function(n) { n$rows <- as.list(n$rows); n$measures <- base::I(n$measures); n })
 version <- function(p) as.character(packageVersion(p))
 out <- file.path("js", "tests", "crosscheck_network.json")
 write_json(list(meta = list(netmeta = version("netmeta"), meta = version("meta"), metafor = version("metafor"), metadat = version("metadat"), igraph = version("igraph"), R = paste(R.version$major, R.version$minor, sep = ".")),
-                about = about, networks = networks, analyses = results),
+                about = about, networks = networks, analyses = results, contrasts = contrasts),
            out, digits = base::I(15), na = "null", null = "null", auto_unbox = TRUE, dataframe = "columns")
+cat(length(contrasts), "networks of reported effects; largest differences", paste(names(worst2), signif(worst2, 2), collapse = ", "), "\n"); print(as.data.frame(do.call(rbind, about$contrasts$agreement$random)))
 cat(length(networks), "networks,", length(results), "analyses,", printed, "printed numbers;", round(file.size(out) / 1024), "KB; largest differences", paste(names(worst), signif(worst, 2), collapse = ", "), ";", round(as.numeric(difftime(Sys.time(), started, units = "secs"))), "seconds\n")
 }
