@@ -2,14 +2,16 @@
 # crosscheck_network.R — independent results for network meta-analysis from arm data and from reported effects: netmeta and metafor's rma.mv() and
 # rma.uni(), on published data, special networks and random ones
 #
-#   Rscript scripts/crosscheck_network.R      writes js/tests/crosscheck_network.json (needs netmeta 3.9-0, metafor, metadat, igraph and jsonlite)
-#                                             starts up to 10 R processes; about 3 min
+#   Rscript scripts/crosscheck_network.R      writes js/tests/crosscheck_network.json (needs netmeta 3.9-0, metafor, metadat, clubSandwich, igraph and jsonlite)
+#                                             starts up to 10 R processes; about 3.5 min
 #
 # Arm values      escalc() for one arm (PLO, PLN, PR, IRLN, MN), so netmeta's own rules for zero cells play no part: it gets TE and seTE.
 # Estimates, SEs  rma.mv() at the tau2 of each estimator; netmeta at the same tau2 must agree, otherwise this script stops.
 # tau2            rma.uni() on transformed data for all four estimators; netmeta for DL, rma.mv() for REML and ML, and an own maximisation of the
 #                 likelihood of the untransformed data must agree. Where they do not, `tau2From` says where the value comes from.
 # Tests           decomp.design(), netsplit() and netrank() of netmeta.
+# Interval of tau2  confint() of metafor on the transformed data; the solutions of Q(tau2) = quantile for the untransformed data must agree.
+# Funnel plot     the points that netmeta's funnel() returns; the test of small-study effects: lm() with clubSandwich, clustered by study.
 # Reported effects  conv.wald() for the SE from a CI, lm() for the arm effects, linear equations for the covariance matrix of a study (checked with netmeta's
 #                 covar_study()); from there on the same as for arm data. See about$contrasts.
 #
@@ -17,7 +19,7 @@
 # What the fields of the JSON file mean, and the known differences from netmeta, is in its `about`.
 # =============================================================================
 started <- Sys.time()
-suppressWarnings(suppressPackageStartupMessages({ library(netmeta); library(metafor); library(metadat); library(jsonlite); library(parallel) }))
+suppressWarnings(suppressPackageStartupMessages({ library(netmeta); library(metafor); library(metadat); library(clubSandwich); library(jsonlite); library(parallel) }))
 METHODS <- c("REML", "ML", "DL", "PM")
 
 about <- list(
@@ -40,6 +42,16 @@ about <- list(
   noIndirect = "Positions in `pairs` of comparisons with `tested` = true for which there is still no indirect evidence: V_net = V_dir exactly, so 1/V_ind = 0. The other design says something about other treatments of the study, but nothing about these two. Examples: only one study has treatment C, with arms A, B and C, and all others compare A with B: then all evidence on A-B is direct. Or a study with arms A, B, C and D and others with A-B: C-D is independent of A-B. netsplit() gives no indirect estimate there either (it blanks |V_net/V_dir - 1| < 1.5e-8). Here |1 - V_net/V_dir| is below 1e-10 for them, and above 1e-6 for all other comparisons with a test (checked).",
   netmetaOwn = "What netmeta gives from the same arm data with its own pairwise(), with DL: tau2 and the estimates of every other treatment minus the first. Only where that is a KNOWN DIFFERENCE, and not with df = 0: RR with zero cells and RD with zero cells (netmeta adds 0.5 in another way) and SMD (netmeta takes Cohen's d, without the correction J for small samples; the SD, pooled over all arms of the study, and the formula of the variance are the same). For OR, IRR and MD, and for RR and RD without zero cells, pairwise() gives the same TE and seTE as here (checked).",
   parts = "Only for a network that falls apart: the treatments of each part (netconnection()). Such a network has no results.",
+  order = "The treatments in the order of the table, as positions in `treatments` (studies that are left out do not count). In `analyses` and in `contrasts`. The first one is the reference of the funnel plot.",
+  interval = "Of tau2 and I2 (percent), at 90%, 95% and 99%: `tau2` and `I2`, each [lower, upper] per level; in `analyses` and in `contrasts`, only with df > 0. Q-profile: the tau2 at which Q(tau2) of the network is the upper and the lower quantile of the chi-square distribution with the df of Q (as in Q$total). It does not depend on the estimator of tau2 (so with DL, REML or ML the estimate can be outside). From metafor's confint() on the transformed data (`transformed`), with tol = 1e-14 of the typical variance and tau2.max = 1e8 of it: its defaults (1.2e-4 and 100, absolute) are no good for all units. The roots of Q for the untransformed data agree. I2 = 100 tau2/(tau2 + typical), `typical` = df/trace(P B) with the weights at tau2 = 0: the typical variance that also gives the I2 of `fits`. If Q(0) is below the upper quantile, the lower limit is 0. If Q(0) is below the LOWER quantile, no tau2 >= 0 fits: metafor then gives [0, 0] with a remark that the interval is empty (`ci.null`), and so it is here. heterogeneityCIs() of the app gives 0 and the middle of the last interval of its bisection, e.g. 2.7e-20. Q(tau2) falls to 0, so the upper limit is always finite: up to 290,000 typical variances (99%, df = 2) in this file.",
+  funnel = list(
+    points = "Comparison-adjusted funnel plot (Chaimani & Salanti 2012), in `analyses` and in `contrasts`, also with df = 0. One point per pair of arms of a study that is used, so 3 for a study with three arms: `study` (counted from 0, over the studies that are used, in the order of the table), `pair` (position in `pairs`), `x`, `se`. From the data frame that netmeta's funnel(pooled = \"random\") returns, with tau2 of REML. x = the effect in the study minus the direct estimate of the comparison: the mean with the weights 1/(se^2 + tau2) of all studies that compare the two, multi-arm studies too (checked; it is also `dir` of `splits$REML`). se: of the pair, without tau2. For reported effects the effect is a_i - a_j, not the one that was typed.",
+    direction = "x is for the effect of the treatment that comes LATER in the table (`order`) minus the earlier one. So NOT always a minus b of `pairs`: turn the sign if a comes before b in `order`. netmeta's own convention is the opposite, the treatment that comes first in its argument `order` minus the other one: funnel() got the reverse of `order` here. In the plot \"with the reference\" (order = the reference only) netmeta takes the other treatment minus the reference, so its points are exactly the points of \"all\" whose pair contains the first treatment (checked), and they are not repeated here.",
+    zero = "Comparisons with one study have x = 0, exactly 0 in this file (netmeta: also 0, or the rounding noise of a difference).",
+    tests = "Small-study effects, `reference` and `all`: lm(x/se ~ 1/se) without weights, and clubSandwich: vcovCR(type = \"CR2\", cluster = study), coef_test(test = \"Satterthwaite\"). `k`: studies with a point, `points`; `est`, `se`, `t`, `df`, `p` (two-sided): the intercept. Positive: small studies favour larger x. `netmetaP`: a KNOWN DIFFERENCE, the p of netmeta's metabias(), the same regression with every pair as a study of its own and the t distribution with points - 2 df (checked with lm()).",
+    reason = "There is no test, and nothing but k and points, if, in this order: `few_studies`: fewer than 3 studies; `all_zero`: every |x| below 1e-10 SEs; `one_difference`: only one comparison of the plot has more than one study, and it has exactly two (the sum of studies - 1 over its comparisons is 1; decided from this, not from x). All other points are 0 by construction and these two are d w2/(w1 + w2) and -d w1/(w1 + w2), with d the difference between the two studies and w = 1/(se^2 + tau2): |t|, df and p are the same for every d, they show only the SEs (and, in the weights, tau2). The script checks that with other values of d, and clubSandwich and netmeta give a p nevertheless: a KNOWN DIFFERENCE; `equal_se`: all SEs are equal (relative spread of 1/se below 1e-12), so that intercept and slope cannot be told apart: lm() then drops the slope, and clubSandwich gives the intercept 0 with p = 1; `undetermined`: without one of the studies all SEs are equal, so the intercept rests on that study, whose residuals do not show how uncertain it is: clubSandwich gives a number without a warning, once an SE four times smaller than that of lm(); `no_variance`: all points on a line, so SE 0 but for rounding: clubSandwich gives a warning and p near 0. The last two names are also those of robustTest() of the app, but not its rules: there, `undetermined` is an eigenvalue of at least 1 - 1e-10 for a cluster, and `no_variance` a robust variance of at most 100 times the machine epsilon relative to that of the model. For points that are all 0 it would also say `no_variance`. No network is near a limit: 1/se differs by a factor of 1 +- 1e-12, or by more than 0.1%.",
+    df = "The df can be close to 1 (1.00 in this file) although there are three studies or more; clubSandwich gives p then too."),
+  funnelCases = "Small networks of reported effects, typed by hand, for each reason of no test that no other network has. `rows` as in `contrasts`; treatments, order, pairs and funnel as above. \"equal widths of the CIs\": the SEs from the CIs differ by rounding noise (about 1e-16), which is lost in `funnel$se`, written with 15 digits; so a test in JavaScript must start from `rows`.",
   contrasts = list(
     what = "The part `contrasts`: networks in which each study reports effects per comparison. One entry per network, with its rows, what is read from them, and the results. Fields that are not described here (treatments, parts, k, effects, df, designs, pairs, fits, Q, splits) are those of `analyses`, made by the same code. `digits`: decimals of what is typed; \"all\": 12 significant digits, or as published.",
     rows = "As typed, one element per comparison, in any order and direction: study, treat1, treat2, effect (treat1 against treat2), ci_lo and ci_hi (95%, normal), se. null: not reported. HR, OR, RR and IRR: effect and CI are ratios, but the SE is that of the logarithm.",
@@ -126,7 +138,7 @@ prepare <- function(rows, type) {
     blocks <- lapply(split(d, factor(d$study, unique(d$study))), function(r) list(yi = r$yi[-1] - r$yi[1], V = diag(r$vi[-1], nrow(r) - 1) + r$vi[1]))
   }
   d <- rows[used, ]; study <- factor(d$study, unique(d$study)); trts <- sort(unique(d$treatment), method = "radix")
-  list(rows = d, arms = arms, blocks = blocks, treatments = trts, sets = lapply(split(match(d$treatment, trts), study), identity))
+  list(rows = d, arms = arms, blocks = blocks, treatments = trts, sets = lapply(split(match(d$treatment, trts), study), identity), order = match(unique(d$treatment), trts))
 }
 # All comparisons of all studies, for netmeta: TE = treat1 minus treat2
 code <- function(i) sprintf("t%02d", i)
@@ -163,6 +175,75 @@ own_tau2 <- function(y, V, B, X, typical) {
   Q <- vapply(vals, `[[`, 0, "Q"); i <- which(Q > df)
   pm <- if (!length(i)) 0 else { i <- max(i); exp(uniroot(function(x) at(exp(x))$Q - df, log(c(max(grid[i], 1e-12 * typical), grid[i + 1])), tol = 1e-14, maxiter = 500)$root) }
   list(REML = highest("REML"), ML = highest("ML"), PM = list(tau2 = pm, maxima = 1))
+}
+
+# ---- Interval of tau2: Q-profile ----
+LEVELS <- c("90" = .9, "95" = .95, "99" = .99)
+# From confint() on the transformed data (fit), and from Q of the untransformed data, y ~ N(X theta, V + tau2 B). `tol` is absolute; the default (1.2e-4) and the largest tau2 (100) are no good for all scales
+tau2_interval <- function(fit, y, V, B, X, name, tol = 1e-14) {
+  Q <- function(t2) { r <- backsolve(chol(V + t2 * B), cbind(y, X), transpose = TRUE); sum(qr.resid(qr(r[, -1, drop = FALSE]), r[, 1])^2) }
+  R <- chol(V); H <- qr.Q(qr(backsolve(R, X, transpose = TRUE))); BB <- backsolve(R, t(backsolve(R, B, transpose = TRUE)), transpose = TRUE)
+  df <- length(y) - ncol(X); typical <- df / (sum(diag(BB)) - sum(H * (BB %*% H)))    # df / trace(P B)
+  stop_if(off(fit$vt, typical, typical) > 1e-7, name, ": the typical variance"); worst <- 0; Q0 <- Q(0)
+  root <- function(target) { if (Q0 <= target) return(0); hi <- log(typical); while (Q(exp(hi)) > target) hi <- hi + 2; lo <- hi - 2; while (Q(exp(lo)) < target) { lo <- lo - 2; if (lo < log(typical) - 40) return(0) }
+    exp(uniroot(function(x) Q(exp(x)) - target, c(lo, hi), tol = 1e-13, maxiter = 500)$root) }
+  o <- lapply(LEVELS, function(level) {
+    ci <- quiet(confint(fit, level = 100 * level, control = list(tau2.min = 0, tau2.max = 1e8 * typical, tol = tol * typical, maxiter = 10000))); r <- unname(ci$random[, c("ci.lb", "ci.ub")])
+    own <- c(root(qchisq((1 - level) / 2, df, lower.tail = FALSE)), root(qchisq((1 - level) / 2, df)))
+    stop_if(anyNA(r) || ci$lb.sign == ">" || ci$ub.sign == ">" || ci$ci.null != (own[2] == 0), name, ": no limits of tau2")
+    worst <<- max(worst, off(r[1, ], own, pmax(own, 1e-6 * typical)), off(r[3, ], 100 * own / (own + typical), 100)); list(tau2 = r[1, ], I2 = r[3, ])
+  })
+  list(interval = list(typical = typical, tau2 = lapply(o, function(l) vec(l$tau2)), I2 = lapply(o, function(l) vec(l$I2))), worst = worst)
+}
+
+# ---- Funnel plot and test of small-study effects ----
+# n: netmeta() with the tau2 of REML; sets: the treatments of each study; order: the treatments in the order of the table. Codes of treatments are their positions
+funnel_of <- function(n, dat, ij, pairs_k, sets, order, sm, name, splits) {
+  first <- order[1]; rank <- match(seq_along(order), order); s_of <- function(x) as.integer(substring(x, 2)); worst <- c(centre = 0, test = 0)
+  points <- function(...) {                                                  # as funnel() returns them: the treatment that comes first in ITS order minus the other
+    pdf(NULL); on.exit(dev.off()); f <- quiet(funnel(n, pooled = "random", legend = FALSE, ...)); a <- s_of(f$treat1); b <- s_of(f$treat2)
+    f <- data.frame(study = s_of(f$studlab), a, b, pair = match(paste(pmin(a, b), pmax(a, b)), paste(ij[, 1], ij[, 2])), x = f$TE.adj, se = f$seTE, centre = f$TE.direct); f[order(f$study, f$pair), ]
+  }
+  all <- points(order = code(rev(order))); ref <- points(order = code(first))
+  # Is everything there, and turned as described?
+  stop_if(nrow(all) != sum(choose(lengths(sets), 2)) || anyNA(all) || any(rank[all$a] < rank[all$b]) || any(ref$b != first), name, ": the points of funnel()")
+  sub <- all[all$b == first, ]; stop_if(!identical(paste(sub$study, sub$a, sub$pair), paste(ref$study, ref$a, ref$pair)) || off(sub$x, ref$x, ref$se) > 1e-12, name, ": the points with the first treatment are not the same in both plots")
+  # The centre: netsplit()'s direct estimate, and the mean with the weights 1/(se^2 + tau2)
+  g <- ifelse(all$a == ij[all$pair, 1], 1, -1); y <- dat$TE * ifelse(rank[s_of(dat$t1)] > rank[s_of(dat$t2)], 1, -1); at <- match(paste(all$study, all$pair), paste(s_of(dat$study), match(paste(pmin(s_of(dat$t1), s_of(dat$t2)), pmax(s_of(dat$t1), s_of(dat$t2))), paste(ij[, 1], ij[, 2]))))
+  w <- 1 / (dat$seTE[at]^2 + n$tau^2); mean <- ave(w * y[at], all$pair, FUN = sum) / ave(w, all$pair, FUN = sum)
+  worst["centre"] <- max(off(all$centre, g * as.numeric(splits$REML$dir)[match(all$pair - 1, splits$direct)], all$se), off(all$x, y[at] - mean, all$se), off(all$se, dat$seTE[at], all$se))
+  all$x[pairs_k[all$pair] == 1] <- 0; ref$x <- all$x[all$b == first]          # rounding noise of the difference of two equal numbers
+  test <- function(d, ...) { r <- small_study_test(d$study, d$pair, d$x, d$se, name); worst["test"] <<- max(worst["test"], r$worst); r$worst <- NULL
+    if (!is.null(r[["p"]])) { m <- quiet(meta::metabias(n, pooled = "random", k.min = 3, ...)); r$netmetaP <- clean(m$pval)
+      worst["test"] <<- max(worst["test"], off(m$pval, coef(summary(lm(I(x / se) ~ I(1 / se), d)))[1, 4], 1)) }
+    r }
+  list(funnel = list(study = base::I(all$study - 1), pair = base::I(all$pair - 1), x = vec(all$x), se = vec(all$se), tests = list(reference = test(ref, order = code(first)), all = test(all, order = code(rev(order))))), worst = worst)
+}
+# Egger's regression, z = x/se on 1/se, with CR2 and Satterthwaite's df: the intercept. Or the reason why there is no test
+egger_cr2 <- function(study, x, p) { z <- x / attr(p, "se"); p <- as.numeric(p); f <- lm(z ~ p)
+  as.numeric(as.data.frame(coef_test(f, vcovCR(f, cluster = study, type = "CR2"), test = "Satterthwaite"))[1, c("beta", "SE", "tstat", "df_Satt", "p_Satt")]) }
+small_study_test <- function(study, pair, x, se, name) {
+  p <- 1 / se / mean(1 / se); z <- x / se; k <- length(unique(study)); counts <- list(k = k, points = length(x)); no <- function(reason) c(counts, list(reason = reason, worst = 0))
+  spread <- function(p) if (length(p)) diff(range(p)) / mean(p) else 0; without <- vapply(unique(study), function(s) spread(p[study != s]), 0)
+  stop_if(any(c(spread(p), without) > 1e-12 & c(spread(p), without) < 1e-3), name, ": are the standard errors equal?")
+  if (k < 3) return(no("few_studies"))
+  if (max(abs(z)) < 1e-10) return(no("all_zero"))
+  if (sum(tapply(study, pair, function(s) length(unique(s)) - 1)) == 1) return(no("one_difference"))      # from the structure, not from x
+  if (spread(p) < 1e-12) return(no("equal_se"))
+  if (min(without) < 1e-12) return(no("undetermined"))
+  f <- lm(z ~ p); if (sum(resid(f)^2) < 1e-20 * sum(z^2)) return(no("no_variance"))
+  r <- egger_cr2(study, x, structure(p, se = se)); again <- egger_cr2(study, x, structure(1 / se, se = se)); stop_if(anyNA(r) || r[2] <= 0, name, ": no test")
+  c(counts, list(est = r[1], se = r[2], t = r[3], df = r[4], p = r[5], worst = off(r, again, c(r[2], r[2], 1 + abs(r[3]), r[4], 1))))
+}
+
+# `one_difference`: the points have x = d w2/(w1 + w2) and -d w1/(w1 + w2) for one difference d, and 0. Other values of d must give the same |t|, df and p at the same tau2
+check_one_difference <- function(r) {
+  u <- r$funnel; study <- as.numeric(u$study); pair <- as.numeric(u$pair); x <- as.numeric(u$x); se <- as.numeric(u$se); keep <- (r$pairs$a == r$order[1] | r$pairs$b == r$order[1])[pair + 1]
+  stop_if(!identical(u$tests$reference$reason, "one_difference"), "not a network with one difference"); study <- study[keep]; pair <- pair[keep]; x <- x[keep]; se <- se[keep]
+  at <- which(pair == pair[duplicated(pair)]); stop_if(length(at) != 2, "not one difference"); w <- 1 / (se[at]^2 + r$fits$REML$tau2)
+  test <- function(d) { new <- replace(0 * x, at, d * c(w[2], -w[1]) / sum(w)); list(x = new, r = egger_cr2(study, new, structure(1 / se, se = se))) }
+  d <- x[at[1]] - x[at[2]]; now <- test(d); stop_if(off(now$x, x, se) > 1e-10, "one difference: these are not the points")
+  max(vapply(c(-100, .01, 3) * d, function(e) { o <- test(e)$r; stop_if(off(o[1:2], c(e / d, abs(e / d)) * now$r[1:2], abs(e / d) * now$r[2]) > 1e-10, "one difference: the intercept is not proportional to it"); off(c(abs(o[3]), o[4:5]), c(abs(now$r[3]), now$r[4:5]), 1) }, 0))
 }
 
 # ---- Is there evidence from another design? ----
@@ -321,7 +402,14 @@ solve_network <- function(name, type, p, dat, out) {
   for (m in c("REML", "DL")) for (v in names(s[[m]])) stop_if(!identical(is.na(as.numeric(s[[m]][[v]])), if (v %in% c("dir", "seDir")) rep(FALSE, length(direct)) else blank_ok), name, ": missing values in the splits, ", v)
   for (q in out$Q) stop_if(is.na(q$Q) || is.na(q$p) != (q$df == 0), name, ": a missing value in Q")
 
-  out$checks <- worst
+  # Interval of tau2 (from here on: nothing that changes the fields above)
+  later <- c(interval = 0, centre = 0, test = 0)
+  if (df > 0) { i <- tau2_interval(f, y, V, B, X, name); out$interval <- i$interval; later["interval"] <- i$worst }
+  # Funnel plot
+  order <- if (is.null(out$order)) p$order else as.numeric(out$order) + 1; if (is.null(out$order)) out$order <- base::I(order - 1)
+  u <- funnel_of(net_at(out$fits$REML$tau2), dat, ij, out$pairs$k, sets, order, type, name, s); out$funnel <- u$funnel; later[c("centre", "test")] <- u$worst
+
+  out$checks <- worst; out$later <- later
   out
 }
 
@@ -636,6 +724,20 @@ effects <- function() {
   add_effects("two parts without the study left out", "special", "connected as typed, but the only study that compares C and D is left out", rbind(base[1:4, ], row("Left out", c("C", "C"), c("D", "E"), 1.1, .2), row("Other", "D", "E", 1.2, .2, .81, 1.78)), "HR", 2)
 }
 
+# For the test of small-study effects: a network for each reason that no other network gives
+funnel_cases <- function() {
+  add <- function(name, why, a, b, effect, se = NA, ci_lo = NA, ci_hi = NA, study = paste("Study", seq_along(effect))) add_effects(name, "special", why, data.frame(study = study, treat1 = b, treat2 = a, effect = effect, ci_lo = ci_lo, ci_hi = ci_hi, se = se), "MD", 2)
+  y <- c(.1, .5, .3, .7, .2, .6)
+  add("equal SEs", "intercept and slope cannot be told apart", "A", rep(c("B", "C"), each = 3), y, .2)
+  half <- c(.35, .36, .41); lo <- round(outer(y, half, `-`), 2); hi <- round(outer(y, half, `+`), 2); as_read <- function(x) fromJSON(toJSON(c(x), digits = base::I(15))); noisy <- function(j, i) length(unique(as_read(hi[i, j]) - as_read(lo[i, j]))) > 1
+  j <- which(vapply(1:3, function(j) noisy(j, 1:3) && noisy(j, 4:6), TRUE))[1]; stop_if(is.na(j), "equal widths of the CIs: no rounding noise in the values of the JSON file")
+  add("equal widths of the CIs", "the same, but the SEs calculated from the CIs differ by rounding noise", "A", rep(c("B", "C"), each = 3), y, ci_lo = lo[, j], ci_hi = hi[, j])
+  add("equal SEs but for one study", "without study 7 the intercept cannot be estimated", "A", c(rep(c("B", "C"), each = 3), "B"), c(y, .9), c(rep(.2, 6), .5))
+  add("equal SEs but for one three-arm study", "the same with a study of three points", c(rep("A", 8), "B"), c(rep(c("B", "C"), each = 3), "B", "C", "C"), c(y, .9, .4, -.5), c(rep(.2, 6), .5, .4, .45), study = paste("Study", c(1:7, 7, 7)))
+  add("points on a line", "every effect is 0.1 + 2 SE: no residuals", "A", "B", c(.3, .5, .9, .6), c(.1, .2, .4, .25))
+  add("identical effects", "every point stands at 0, although the comparison has four studies", "A", "B", rep(.3, 4), c(.1, .2, .4, .25))
+}
+
 # ---- Printed results, typed by hand from the papers: this script stops if a result differs after rounding ----
 check_printed <- function(results) {
   of <- function(network, measure) Filter(function(r) r$network == network && r$measure == measure, results)[[1]]
@@ -686,7 +788,7 @@ check_printed <- function(results) {
 if (sys.nframe() == 0L) {
 RNGkind("Mersenne-Twister", "Inversion", "Rejection"); set.seed(20261230)
 check_smd(); published(); special(); random()
-effects()
+effects(); contrast_count <- length(effect_networks); funnel_cases()
 jobs <- unlist(lapply(networks, function(n) lapply(n$measures, function(m) list(net = n, type = m))), recursive = FALSE); arm_jobs <- length(jobs)
 jobs <- c(jobs, lapply(effect_networks, function(n) list(net = n)), lapply(seq_len(240), function(i) list(seed = i)))
 first <- order(-vapply(jobs, function(j) if (is.null(j$net)) 0L else nrow(j$net$rows), 1L))    # the slowest first
@@ -700,7 +802,7 @@ results[first] <- tryCatch({
 }, finally = stopCluster(cl))
 bad <- vapply(results, is.character, TRUE)
 if (any(bad)) { cat(unlist(results[bad]), sep = "\n"); quit(status = 1) }
-contrasts <- results[arm_jobs + seq_along(effect_networks)]; random_effects <- do.call(rbind, results[-seq_len(arm_jobs + length(effect_networks))]); results <- results[seq_len(arm_jobs)]
+contrasts <- results[arm_jobs + seq_len(contrast_count)]; funnelCases <- results[arm_jobs + (contrast_count + 1):length(effect_networks)]; random_effects <- do.call(rbind, results[-seq_len(arm_jobs + length(effect_networks))]); results <- results[seq_len(arm_jobs)]
 stop_if(any(vapply(results, function(r) startsWith(r$network, "two maxima") && is.null(r$fits$REML$maxima), TRUE)), "a network without two maxima")
 printed <- check_printed(results)
 
@@ -713,7 +815,7 @@ worst <- largest(results)
 about$agreement <- list(note = "The largest differences found by this script. est: estimates and limits of rma.mv() and netmeta at the same tau2, in SEs; se: their SEs, relative; tau2: rma.mv() against rma.uni() for REML and ML, relative to tau2 or to 1/1000 of the typical variance; Q: rma.uni() on the transformed data against decomp.design(), relative to Q total.",
   est = signif(worst[["est"]], 2), se = signif(worst[["se"]], 2), tau2 = signif(worst[["tau2"]], 2), Q = signif(worst[["Q"]], 2))
 about$printed <- paste0("The script checks ", printed, " numbers printed by Rücker & Schwarzer (2015, Table 3: Senn) and Balduzzi et al. (2023, sections 5.1 and 5.3: Stowe and Baker), and the printed variances and covariance of Gleser & Olkin's example (study 1, metafor's page analyses:gleser2009).")
-results <- lapply(results, function(r) { r$checks <- NULL; r })
+results_later <- lapply(results, `[[`, "later"); results <- lapply(results, function(r) { r$checks <- r$later <- NULL; r })
 
 # Reported effects: are all kinds of studies there, and how large are the differences?
 worst2 <- largest(contrasts); studies <- unlist(lapply(contrasts, `[[`, "studies"), recursive = FALSE); multi <- Filter(function(s) !is.null(s$route), studies); left <- unlist(lapply(contrasts, `[[`, "leftOut"), recursive = FALSE); against <- Filter(function(s) !is.null(s$rule), left)
@@ -732,13 +834,23 @@ about$contrasts$agreement <- c(list(note = paste("As in `agreement`, for the net
     "estOwn: the largest and the 95% quantile of the difference of its estimates, in SEs; seDiffers: networks in which its SEs differ by more than 1e-8 relative; misfit: the largest.")), as.list(signif(worst2, 2)), list(nearest = signif(min(vapply(contrasts, `[[`, 0, "near")), 2)),
   list(random = lapply(split(r, -r$digits), function(d) list(digits = if (d$digits[1] == 12) "all" else d$digits[1], networks = nrow(d), est = signif(max(d$est), 2), se = signif(max(d$se), 2), parts = if (d$digits[1] == 12) signif(max(d$parts), 2), refused = sum(d$refused),
     estOwn = signif(max(d$estOwn, na.rm = TRUE), 2), estOwn95 = signif(unname(quantile(d$estOwn, .95, na.rm = TRUE)), 2), seDiffers = sum(d$seOwn > 1e-8, na.rm = TRUE), misfit = signif(max(d$misfit), 2))) |> unname()))
-contrasts <- lapply(contrasts, function(r) { r$checks <- r$near <- NULL; r })
+# Interval and funnel plot: agreement, and is there a network for each reason?
+everything <- c(results_later, lapply(c(contrasts, funnelCases), `[[`, "later")); later <- apply(do.call(rbind, everything), 2, max)
+stop_if(any(later > c(1e-8, 1e-10, 1e-8)), "interval or funnel plot: ", paste(names(later), signif(later, 3), collapse = ", "))
+about$agreementLater <- c(list(note = "The largest differences for `interval` and `funnel`. interval: limits of confint() against the roots of Q of the untransformed data, relative (tau2; at least 1e-6 of the typical variance) or relative to 100 (I2); centre: funnel() against `dir` of the splits and against the weighted means, in SEs; test: clubSandwich with 1/se as it is and divided by its mean, and p of metabias() against that of lm()."), as.list(signif(later, 2)))
+reasons <- function(l) unlist(lapply(l, function(r) lapply(r$funnel$tests, `[[`, "reason")))
+stop_if(!setequal(reasons(c(results, contrasts, funnelCases)), c("few_studies", "all_zero", "one_difference", "equal_se", "undetermined", "no_variance")) || length(reasons(funnelCases)) != 2 * length(funnelCases), "a reason of no test without an example")
+one <- Filter(function(r) identical(r$funnel$tests$reference$reason, "one_difference"), c(results, contrasts)); same_t <- max(vapply(one, check_one_difference, 0)); stop_if(!length(one) || same_t > 1e-10, "one difference: the test depends on it, by ", same_t)
+all_intervals <- Filter(Negate(is.null), lapply(c(results, contrasts), `[[`, "interval")); stop_if(!any(vapply(all_intervals, function(i) i$tau2[["95"]][2] == 0, TRUE)), "no empty interval")
+funnelCases <- lapply(funnelCases, function(r) r[c("name", "why", "measure", "rows", "treatments", "order", "pairs", "funnel")])
+contrasts <- lapply(contrasts, function(r) { r$checks <- r$near <- r$later <- NULL; r })
 networks <- lapply(networks, function(n) { n$rows <- as.list(n$rows); n$measures <- base::I(n$measures); n })
 version <- function(p) as.character(packageVersion(p))
 out <- file.path("js", "tests", "crosscheck_network.json")
-write_json(list(meta = list(netmeta = version("netmeta"), meta = version("meta"), metafor = version("metafor"), metadat = version("metadat"), igraph = version("igraph"), R = paste(R.version$major, R.version$minor, sep = ".")),
-                about = about, networks = networks, analyses = results, contrasts = contrasts),
+write_json(list(meta = list(netmeta = version("netmeta"), meta = version("meta"), metafor = version("metafor"), metadat = version("metadat"), clubSandwich = version("clubSandwich"), igraph = version("igraph"), R = paste(R.version$major, R.version$minor, sep = ".")),
+                about = about, networks = networks, analyses = results, contrasts = contrasts, funnelCases = funnelCases),
            out, digits = base::I(15), na = "null", null = "null", auto_unbox = TRUE, dataframe = "columns")
 cat(length(contrasts), "networks of reported effects; largest differences", paste(names(worst2), signif(worst2, 2), collapse = ", "), "\n"); print(as.data.frame(do.call(rbind, about$contrasts$agreement$random)))
+cat("Interval and funnel plot, largest differences:", paste(names(later), signif(later, 2), collapse = ", "), "\n"); print(table(reasons(c(results, contrasts, funnelCases))))
 cat(length(networks), "networks,", length(results), "analyses,", printed, "printed numbers;", round(file.size(out) / 1024), "KB; largest differences", paste(names(worst), signif(worst, 2), collapse = ", "), ";", round(as.numeric(difftime(Sys.time(), started, units = "secs"))), "seconds\n")
 }
