@@ -30,7 +30,7 @@ import {
   drawGoshPlot, drawProfileLikTau2,
   drawBayesTauPosterior, drawBayesMuPosterior,
   drawQQPlot, drawRadialPlot, setTooltipElement,
-  drawPCurve, drawPUniform, drawNetworkGraph, drawNetworkForest,
+  drawPCurve, drawPUniform, drawNetworkGraph, drawNetworkForest, drawNetworkFunnel,
 } from "../../plots/plots.js";
 import { PLOT_THEMES } from "../../plots/plotThemes.js";
 import { HELP } from "../../ui/help.js";
@@ -286,10 +286,46 @@ function networkChecks(expect, smoke) {
   expect('forest plot without degrees of freedom: no prediction interval, in the order of the data', !texts('networkForestPlot').some(t => /rediction/.test(t)) && !$$('#networkForestPlot [stroke-dasharray="6,3"]').length && networkForestNote(tree.args).includes('no prediction interval without degrees of freedom')
     && $$('#networkForestPlot .net-name').map(t => t.textContent).join() === tree.args.res.treatments.filter(t => t !== 'A').join() && networkForestNote(tree.args).endsWith('In the order of the data.'));
 
+  // The funnel plot: every point, the sides, the line of the test, the legend and the tooltips, in each theme and for both choices. Places are read with the ticks of the axes
+  const funnelPlaces = (name, measure, comparisons, theme, alpha = 0.05) => {
+    const { args, ref, rows } = load(name, measure, { alpha, comparisons, reference: undefined }), { funnel } = ref, what = `funnel plot, ${name}, ${comparisons}, ${theme}`, back = ['MD', 'RD', 'SMD'].includes(measure) ? x => x : Math.log;
+    smoke(`drawNetworkFunnel ${name}, ${comparisons}, theme=${theme}`, 'networkFunnelPlot', () => drawNetworkFunnel(args, { theme }));
+    const studies = [...new Set(rows.study.filter(s => !ref.leftOut.some(l => l.study === s)))], all = selector => $$(`#networkFunnelPlot ${selector}`);
+    // R has the treatment that comes later in the table minus the earlier one; the first one is the reference
+    const points = funnel.pair.flatMap((p, i) => {
+      const [later, earlier] = [ref.pairs.a[p], ref.pairs.b[p]].sort((a, b) => ref.order.indexOf(b) - ref.order.indexOf(a));
+      return comparisons === 'all' || earlier === ref.order[0] ? [{ pair: `${ref.treatments[later]} vs ${ref.treatments[earlier]}`, study: studies[funnel.study[i]], x: funnel.x[i], se: funnel.se[i], alone: ref.pairs.k[p] === 1 }] : [];
+    });
+    const at = t => t.getAttribute('transform').match(/\(([-\d.]+),([-\d.]+)/).slice(1).map(Number), number = t => +t.textContent.replace('−', '-');
+    const axes = [0, 1].map(i => {
+      const ticks = all('.domain')[i].parentNode.querySelectorAll('.tick'), list = [...ticks].filter(t => t.textContent).map(t => [at(t)[i], i ? number(t) : back(number(t))]), [[p, v], [q, w]] = [list[0], list.at(-1)];
+      return x => p + (x - v) * (q - p) / (w - v);
+    });
+    const [px, py] = axes, marks = all('.funnel-point').map(e => ({ e, at: at(e), label: e.getAttribute('aria-label') })), own = p => marks.find(m => m.label.startsWith(`${p.study}, ${p.pair}, `));
+    expect(`${what}: each point where R has it, 0 at the top`, marks.length === points.length && points.every(p => own(p) && near(own(p).at[0], px(p.x), 1) && near(own(p).at[1], py(p.se), 1)) && py(0) < py(Math.max(...points.map(p => p.se))));
+    expect(`${what}: the only study of a comparison is smaller and paler, and its tooltip says so`, points.every(p => own(p) && p.alone === own(p).label.endsWith('Only study of this comparison') && p.alone === (num(own(p).e, 'fill-opacity') < 0.5)));
+    const end = Math.max(...points.map(p => p.se)), z = { 0.05: 1.959964, 0.1: 1.644854 }[alpha], sides = all('.funnel-arm').map(l => ['x1', 'y1', 'x2', 'y2'].map(a => num(l, a)));
+    expect(`${what}: the sides, ${z} SEs from the middle`, sides.length === 2 && [-1, 1].every(side => sides.some(s => [px(0), py(0), px(side * z * end), py(end)].every((v, i) => near(s[i], v, 1)))));
+    // The line of the test goes through the means of x/SE and 1/SE, with the intercept of R
+    const test = funnel.tests[comparisons], line = all('.funnel-test'), mean = f => points.reduce((s, p) => s + f(p), 0) / points.length, slope = (mean(p => p.x / p.se) - test.est) / mean(p => 1 / p.se);
+    const drawn = line[0]?.getAttribute('d').match(/-?[\d.]+/g).map(Number), ends = [Math.min(...points.map(p => p.se)), end].flatMap(se => [px(slope + test.est * se), py(se)]), legend = all('.legend-text').map(t => t.textContent);
+    expect(`${what}: the line of the test only if there is one`, test.reason ? !line.length && !legend.includes('Line of the test') : line.length === 1 && ends.every((v, i) => near(drawn[i], v, 1)) && legend.includes('Line of the test'));
+    const pairs = [...new Set(points.map(p => p.pair))], look = e => ['d', 'fill', 'stroke', 'fill-opacity'].map(a => e.getAttribute(a)).join();
+    const lookOf = p => { const key = all('.legend-text').find(t => t.textContent === p).previousElementSibling; return marks.filter(m => m.label.includes(`, ${p}, `)).every(m => look(m.e) === look(key)) ? look(key) : ''; };
+    expect(`${what}: the legend has each of up to 16 comparisons, with its own look`, pairs.every(p => legend.includes(p) === pairs.length <= 16) && (pairs.length > 16 || (looks => looks.size === pairs.length && !looks.has(''))(new Set(pairs.map(lookOf)))));
+    if (theme === 'bw') expect(`${what}: only black, white and grey`, all('*').flatMap(e => [e.getAttribute('fill'), e.getAttribute('stroke')]).filter(c => c?.startsWith('#')).every(c => /^#(..)\1\1$/.test(c)));
+  };
+  for (const comparisons of ['reference', 'all']) {
+    for (const theme of Object.keys(PLOT_THEMES)) funnelPlaces('Dogliotti 2014', 'OR', comparisons, theme);
+    funnelPlaces('Linde 2016', 'OR', comparisons, 'default', 0.1);
+    funnelPlaces('Senn 2013', 'MD', comparisons, 'default');
+    funnelPlaces('tree, one study each', 'MD', comparisons, 'bw');
+  }
+
   const nasty = '<img src=x onerror=1> & "quoted" name of a treatment that goes on and on', arm = (study, treatment, events) => ({ study, treatment, events, n: 40 });
   const named = runNetworkHeadless([arm('1', nasty, 5), arm('1', 'B', 8), arm('2', 'B', 9), arm('2', 'C', 4), arm('3', nasty, 9), arm('3', 'C', 7)], 'OR', { reference: 'B' });
-  drawNetworkGraph(named); drawNetworkForest(named, effectProfiles.OR);
-  expect('a name with signs of HTML is text, and whole in both plots', !$$('#networkGraph img, #networkForestPlot img').length && ['networkGraph', 'networkForestPlot'].every(id => texts(id).includes(nasty) && $$(`#${id} [aria-label]`).some(e => e.getAttribute('aria-label').startsWith(nasty))));
+  drawNetworkGraph(named); drawNetworkForest(named, effectProfiles.OR); drawNetworkFunnel(named);
+  expect('a name with signs of HTML is text, and whole in the three plots', !$$('#networkGraph img, #networkForestPlot img, #networkFunnelPlot img').length && $$('#networkFunnelPlot [aria-label]').some(e => e.getAttribute('aria-label').includes(`${nasty} vs B`)) && $$('#networkFunnelPlot .legend-text').some(t => t.textContent === `${nasty} vs B`) && ['networkGraph', 'networkForestPlot'].every(id => texts(id).includes(nasty) && $$(`#${id} [aria-label]`).some(e => e.getAttribute('aria-label').startsWith(nasty))));
   // A study of B and C that is left out: there is no line, though a study compares them
   const n = (study, treatment, events, n) => ({ study, treatment, events, n }), odd = [n('1', 'A', 3, 10.4), n('1', 'B', 1, 1.4), n('2', 'A', 2, 8), n('2', 'C', 0, 1), n('3', 'B', 0, 10), n('3', 'C', 0, 12)];
   const uneven = runNetworkHeadless(odd, 'OR');
@@ -607,7 +643,7 @@ export function runPlotTests() {
     'cumulativeFunnelPlot', 'pCurvePlot', 'pUniformPlot', 'orchardPlot',
     'caterpillarPlot', 'blupPlot', 'baujatPlot', 'labbePlot',
     'robTrafficLight', 'robSummary', 'goshPlot', 'profileLikTau2Plot',
-    'bayesTauPlot', 'bayesMuPlot', 'qqPlot', 'radialPlot', 'networkGraph', 'networkForestPlot',
+    'bayesTauPlot', 'bayesMuPlot', 'qqPlot', 'radialPlot', 'networkGraph', 'networkForestPlot', 'networkFunnelPlot',
   ];
   SVG_IDS.forEach(id => makeSvg(id, 600, 450));
   const bubbleContainer1 = makeContainer('bubble-year');

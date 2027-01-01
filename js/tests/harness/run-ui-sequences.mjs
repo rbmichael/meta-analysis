@@ -37,7 +37,7 @@ const ANALYSES = {
   "multivariate UN": { mv: MV, mods: ["x"], values: [5, 5, 6, 6, 7, 7, 9, 9], set: { mvStruct: "UN", mvCiMethod: "t", mvSlopes: "common" }, after: "combined" },
   "multivariate CS": { mv: MV.slice(0, 6), set: { mvRho: "0" } },
   "network, odds ratios": { net: "OR", rows: ARMS, set: { netReference: "z", netDirection: "small", ciLevel: "90" } },
-  "network, means": { net: "MD", rows: ARMS.map(([s, t, mean, n]) => [s, t, mean, 2 + mean / 10, n]), set: { netMethod: "PM", netCiMethod: "t" } },
+  "network, means": { net: "MD", rows: ARMS.map(([s, t, mean, n]) => [s, t, mean, 2 + mean / 10, n]), set: { netMethod: "PM", netCiMethod: "t", netFunnelComparisons: "all" }, after: "funnel" },
   "network, reported effects": { effects: "HR", rows: [["A", "x", "y", 0.8, 0.6, 1.07, ""], ["B", "y", "z", 1.2, "", "", 0.2], ["C", "x", "z", 0.9, "", "", 0.25], ["D", "x", "z", 2, 0.6, 1, ""]], set: { netDirection: "large" }, says: "Left out: D (" },
   "a row left out": { type: "SMD", rows: [["A", 5, 1, 20, 4, 1.2, 22, "", ""], ["No SD", 6, "", 25, 5, 1.1, 25, "", ""], ["B", 5.5, 1.1, 30, 4.9, 1, 31, "", ""]], says: "Left out: No SD (" },
   "two studies": { type: "SMD", rows: [["A", 5, 1, 20, 4, 1.2, 22, "", ""], ["B", 5.5, 1.1, 30, 4.9, 1, 31, "", ""]] },
@@ -48,7 +48,7 @@ const ANALYSES = {
 };
 
 const removeAll = id => { for (let b; (b = $(id).querySelector("button"));) b.click(); };
-const settings = [...$("inputControls").querySelectorAll("select, input"), $("cumulativeOrder")].filter(el => !/^(preview|modName|modType|interactTerm|scaleMod|robDomainInput|mvModName|bayesPreset|effectType|netMeasure|netData)/.test(el.id));
+const settings = [...$("inputControls").querySelectorAll("select, input"), $("cumulativeOrder"), $("netFunnelComparisons")].filter(el => !/^(preview|modName|modType|interactTerm|scaleMod|robDomainInput|mvModName|bayesPreset|effectType|netMeasure|netData)/.test(el.id));
 const defaults = settings.map(el => el.type === "checkbox" ? el.checked : el.value);
 const setAll = (set = {}) => {
   const put = (el, v) => {
@@ -162,6 +162,15 @@ for (const [name, a] of Object.entries(ANALYSES)) {
     await until("permutation test", () => $("permResults").textContent);
   }
   if (a.after === "combined") { choose("mvForestView", "combined"); $("mvShowPI").click(); }
+  // The menu of the funnel plot and the plot style after a run: the reports follow both
+  if (a.after === "funnel") {
+    const shown = async () => { const div = document.createElement("div"); div.innerHTML = await report(); const svg = [...div.querySelectorAll("svg")].find(s => s.textContent.includes("Comparison-adjusted funnel plot")); return `${svg.querySelector(".funnel-choice").textContent} ${svg.outerHTML.includes("Times New Roman")} ${/plot, all comparisons/.test(htmlText(div.innerHTML))}`; };
+    const seen = [await shown()];
+    for (const [id, value] of [["netFunnelComparisons", "reference"], ["plotTheme", "cochrane"], ["netFunnelComparisons", "all"], ["plotTheme", "default"]]) { choose(id, value); seen.push(await shown()); }
+    const all = "All comparisons: the later treatment against the earlier one, in the order of the data", one = "Comparisons with x: the other treatment against x";
+    chk(`${name}: the report follows the menu of the funnel plot and the plot style, in any order`, seen.join("\n") === [`${all} false true`, `${one} false false`, `${one} true false`, `${all} true true`, `${all} false true`].join("\n"), seen.join("\n"));
+    for (const svg of document.querySelectorAll('svg[style=""]')) svg.removeAttribute("style");      // what is left of the other plot style, and changes nothing
+  }
   previous = name;
 }
 for (const name of PART === "1" ? [] : FROM_SESSION) {

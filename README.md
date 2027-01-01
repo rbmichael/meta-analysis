@@ -196,6 +196,7 @@ All plots export as SVG, PNG, or TIFF. Log-scale effect types label the axis in 
 | RoB summary | Stacked bar chart showing domain-level rating distributions. |
 | Network graph | Treatments on a circle in the order of the table: the area of a circle is its number of participants (or of studies, if there is no n), the width of a line the number of studies that compare the two. Network mode. |
 | Network forest plot | Network estimate of each treatment against the reference, with CI and prediction interval, sorted by P-score if a direction is chosen. Log axis for ratios. Paginated. Network mode. |
+| Comparison-adjusted funnel plot | Each comparison of a study against the direct estimate of that comparison, by SE, with the line of the test of small-study effects. Comparisons with the reference, or all. Network mode. |
 | GOSH plot | Fixed-effect μ̂ and I² for every non-empty subset of studies. All subsets for k ≤ 15, a random sample for k = 16 to 30. |
 | Profile likelihood (τ²) | Profile log-likelihood curve for τ² with a CI from likelihood-ratio inversion (LRT). x-axis toggles between τ² and τ. ML/REML only. |
 | Bayesian posterior (μ) | Marginal posterior density of the overall effect μ with the credible interval shaded. |
@@ -312,6 +313,7 @@ git checkout offline
 - Brannick, M. T., Potter, S. M., Benitez, B., & Morris, S. B. (2019). Bias and precision of alternate estimators in meta-analysis: Benefits of blending Schmidt-Hunter and Hedges approaches. *Organizational Research Methods, 22*(2), 490–514.
 - Brown, M. B., & Benedetti, J. K. (1977). On the mean and variance of the tetrachoric correlation coefficient. *Psychometrika, 42*(3), 347–355.
 - Burnham, K. P., & Anderson, D. R. (2002). *Model selection and multimodel inference: A practical information-theoretic approach* (2nd ed.). Springer.
+- Chaimani, A., Higgins, J. P. T., Mavridis, D., Spyridonos, P., & Salanti, G. (2013). Graphical tools for network meta-analysis in STATA. *PLoS ONE, 8*(10), e76654.
 - Cheung, M. W.-L. (2014). Modeling dependent effect sizes with three-level meta-analyses: A structural equation modeling approach. *Psychological Methods, 19*(2), 211–229.
 - Citkowicz, M., & Vevea, J. L. (2017). A parsimonious weight function for modeling publication bias. *Psychological Methods, 22*(1), 28–41.
 - Cochran, W. G. (1954). The combination of estimates from different experiments. *Biometrics, 10*(1), 101–129.

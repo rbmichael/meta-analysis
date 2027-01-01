@@ -34,6 +34,7 @@
 //                     data ("arms"|"effects": the kind of data that was shown; absent up to 1.14.0, when there were only arms),
 //                     measure ("OR"|"RR"|"RD"|"MD"|"SMD"|"IRR"|"HR"; HR only with effects), method ("REML"|"ML"|"DL"|"PM"), ciMethod ("normal"|"t"),
 //                     reference (name of a treatment, "" for the first one of the table), direction ("small"|"large": which values are better; "" if not chosen),
+//                     funnelComparisons ("reference"|"all": those in the funnel plot; absent up to 1.14.0, when there was no funnel plot),
 //                     rows: { study, treatment, events, n, mean, sd, time }[], one per arm: the texts as typed, without the empty ones. Also those
 //                     typed for another measure, in columns that this one lacks.
 //                     effects: { study, treat1, treat2, effect, ci_lo, ci_hi, se }[], the rows of reported effects, one per comparison: texts as typed (absent up to 1.14.0).

@@ -190,11 +190,11 @@ export const robustDf = (df, correction) => correction === "CR1" && isFinite(df)
 export const robustT = (df, correction) => `<em>t</em>${isFinite(df) ? `(${robustDf(df, correction)})` : ""}`;
 // The clusters and the correction, of the pooled result or a regression
 export const clusterNote = (r, df) => `Cluster-robust SEs: ${correctionName(r.correction, df)}; C = ${r.clustersUsed} cluster${r.clustersUsed === 1 ? "" : "s"}${r.allSingletons ? "; all singletons (HC-robust)" : ""}.`;
-// The warning for fewer than 4 df. names: the tests or coefficients with so few; what: what they give
-const lowDf = (names, correction, what = "The cluster-robust test", gives = ["p-value", "confidence interval"]) => {
+// The warning for fewer than 4 df. names: the tests or coefficients with so few; what: what they give; clusters: what the clusters are called
+const lowDf = (names, correction, what = "The cluster-robust test", gives = ["p-value", "confidence interval"], clusters = "clusters") => {
   const many = names.length > 1, s = many ? "s" : "";
   return !names.length ? "" : `${what}${s} of ${listed(names)} ${many ? "have" : "has"} fewer than 4 df: ${many ? "their" : "its"} ${gives.map(g => g + s).join(" and ")} cannot be trusted. ${
-    correction === "CR1" ? "There are too few clusters." : "There are too few clusters, or a few of them decide the result."}`;
+    correction === "CR1" ? `There are too few ${clusters}.` : `There are too few ${clusters}, or a few of them decide the result.`}`;
 };
 // The coefficients of a regression with fewer than 4 df, of those that have a robust test
 export const lowDfNote = reg => reg.isClustered ? lowDf(reg.colNames.filter((_, j) => fewDf(reg.robustDf[j]) && isFinite(reg.robustP[j])).map(termLabel), reg.correction) : "";
@@ -1799,6 +1799,8 @@ const NO_SPLIT = {
 const NO_WITHIN = "No set of treatments was compared in more than one study, so heterogeneity within designs cannot be tested.";
 const NO_LOOP = "The network has no loop of different designs, so inconsistency cannot be tested. That does not show that the evidence is consistent.";
 
+// An effect on the scale on which it is shown. se: its SE, against which a rounding error is judged
+export const networkValue = (M, x, se) => netValue(M, x, se);
 const netValue = (M, x, se) => M.ratio ? fmtEst(Math.exp(x)) : fmtEst(x, se);
 // "—" without an interval, such as a prediction interval with df = 0
 const netInterval = (M, lo, hi, se) => Number.isNaN(lo) || Number.isNaN(hi) ? "—" : M.ratio ? fmtInterval(Math.exp(lo), Math.exp(hi)) : fmtInterval(lo, hi, fmtBy(se));
@@ -2005,6 +2007,67 @@ export function networkSplitData(args) {
   return { ...table, rows, note };
 }
 
+// ---- The comparison-adjusted funnel plot, args.funnel, and its test ----
+// The notes say what the plot can show and what not, as section 4.2 of Chaimani et al. (2013) asks: it means something only if the direction of the comparisons stands for an assumption about small studies
+export const NETWORK_FUNNEL_LOOKS = 16;                       // comparisons with a look of their own in the plot, and a name in its legend
+const netNoun = M => M.effect === "SMD" ? M.effect : M.effect.toLowerCase();
+/** Which comparisons are in the plot, and in which direction: in the plot itself */
+export const networkFunnelChoice = ({ funnel, res }) => funnel.choice === "all" ? "All comparisons: the later treatment against the earlier one, in the order of the data"
+  : `Comparisons with ${res.treatments[funnel.reference]}: the other treatment against ${res.treatments[funnel.reference]}`;
+/** The lines below the plot. forReport: without what to do on the page */
+export function networkFunnelNotes({ funnel, res, measure, alpha, arms }, forReport = false) {
+  if (funnel.error) return [];
+  const M = NETWORK_MEASURES[measure], one = noDifference(M), ref = res.treatments[funnel.reference], { comparisons, alone } = funnel.counts;
+  return [
+    [`Each point is one comparison of two treatments in one study: its ${netNoun(M)} ${M.ratio ? "divided by" : "minus"} the direct estimate of that comparison, which pools all studies that compare the two.`,
+      `The dashed lines are ${fmt(normalCritical(alpha), 2)} SEs from ${one}${M.ratio ? " on the log scale" : ""}: about ${fmtLevel(alpha)} or more of the points would lie between them if the studies of a comparison differed only by chance.`,
+      funnel.test.reason ? "" : "The solid line is that of the test below.",
+      alone ? `A small, pale point is the only study of its comparison: it is always at ${one}, whatever the study found.` : "",
+      comparisons > NETWORK_FUNNEL_LOOKS ? `With more than ${NETWORK_FUNNEL_LOOKS} comparisons, here ${fmtCount(comparisons)}, all of them look the same${forReport ? "" : ": point at a study for its treatments"}.` : ""],
+    funnel.choice === "all"
+      ? ["Shown are all comparisons, each as the effect of the treatment that comes later in the data against the earlier one. The plot means something only if small studies can be expected to favour the later treatments, or the earlier ones: for example if the order is from the oldest treatment to the newest.",
+        forReport ? "" : "The order is that in which the treatments first appear in the table, in the studies that are used. To change it, move rows with Alt+↑ and Alt+↓ and click Run.",
+        // A treatment that is always treatment 2, mostly the placebo, cannot come first by moving rows
+        forReport || arms?.data !== "effects" ? "" : `In a row, treatment 1 comes before treatment 2. To turn a row round, swap the two and ${M.ratio ? `replace the ${netNoun(M)} and both limits of its CI by 1 divided by each` : `change the sign of the ${netNoun(M)} and of both limits of its CI`}; the lower limit then becomes the upper one.`]
+      : [`Shown are the comparisons with ${ref}, each as the effect of the other treatment against ${ref}. The plot means something only if small studies can be expected to favour one side: for example if the reference is a placebo or the old treatment.`,
+        forReport ? "" : "To change it, choose another treatment under Reference and click Run."],
+    ["Asymmetry does not prove publication bias: small studies can differ from large ones for other reasons, and by chance."],
+  ].map(line => line.filter(Boolean).join(" "));
+}
+
+// Why there is no test: the reasons of networkFunnel()
+const NO_FUNNEL_TEST = {
+  few_studies:    ({ studies }) => `it needs at least 3 studies, and ${studies === 1 ? "only 1 has a point" : "only 2 have a point"} in this plot.`,
+  all_zero:       ({ comparisons, alone }, one) => alone === comparisons ? `every comparison has only one study, so all points are at ${one}, whatever the studies found.` : `all points are at ${one}: the studies of each comparison found the same.`,
+  one_difference: () => "only one comparison has more than one study, and it has two. The p-value would depend only on their SEs, and not on what they found.",
+  equal_se:       () => "all SEs are equal, so there are no small and large studies to compare.",
+  undetermined:   () => "without one of the studies all SEs would be equal, so the result would rest on that study alone.",
+  uninformative:  () => "with these SEs the p-value would be the same whatever the studies found.",
+  no_variance:    () => "all points are exactly on one line, so they do not show how uncertain it is.",
+  extreme:        () => "the numbers are too extreme to calculate it.",
+};
+export function networkFunnelData({ funnel, res, measure, alpha }) {
+  const M = NETWORK_MEASURES[measure], { test, counts, choice } = funnel, ref = res.treatments[funnel.reference], all = choice === "all";
+  const table = { id: "funnel", title: "Test of small-study effects", help: "net.funnel", rows: [],
+    headers: ["Comparisons", "Intercept", `${fmtLevel(alpha)} CI`, "SE", "<em>t</em>", "<em>df</em>", "<em>p</em>", "Studies", "Points"] };
+  if (funnel.error) return { ...table, note: funnel.error };
+  const alone = counts.alone && counts.alone < counts.comparisons ? `${fmtCount(counts.alone)} of the ${fmtCount(counts.comparisons)} comparisons ${counts.alone === 1 ? "has only one study, so it says" : "have only one study each, so they say"} nothing about small-study effects${test.reason ? "" : `, but ${counts.alone === 1 ? "its point" : "their points"} at ${noDifference(M)} ${counts.alone === 1 ? "counts" : "count"} in the test`}.` : "";
+  const noted = lines => { const noteLines = lines.filter(Boolean); return { note: noteLines.join(" "), noteLines }; };
+  if (test.reason) return { ...table, ...noted([`${all ? "All comparisons" : `Comparisons with ${ref}`}: there is no test, because ${NO_FUNNEL_TEST[test.reason](counts, noDifference(M))}`, alone]) };
+  const half = tCritical(test.df, alpha) * test.se, by = fmtBy(test.se), effects = `${netNoun(M)}s`;
+  return {
+    ...table,
+    rows: [[all ? "All" : `With ${ref}`, by(test.est), fmtInterval(test.est - half, test.est + half, by), fmtSE(test.se), fmt(test.t), robustDf(test.df, "CR2"), fmtP(test.p), fmtCount(test.k), fmtCount(test.points)]],
+    ...noted([
+      `Egger’s test for the points of the plot. An intercept above 0 means that small studies give higher ${effects} than large ones ${all ? "for the treatment that comes later in the data against the earlier one" : `for the other treatments against ${ref}`}, below 0 lower ones.`,
+      "Points of the same study are not independent, and the SE allows for that (a robust SE, CR2 with Satterthwaite df); the CI and p use the t-distribution.",
+      test.k < 10 ? `With fewer than 10 studies, here ${fmtCount(test.k)}, the test often misses small-study effects, and its p-value is only rough.` : "",
+      fewDf(test.df) ? lowDf(["the intercept"], "CR2", "The test", ["p-value", "confidence interval"], "studies") : "",
+      alone,
+    ]),
+  };
+}
+
 const networkLeftOut = (excluded = []) => excluded.length ? `Left out: ${excluded.map(e => `${e.label} (${e.report ?? e.reason})`).join("; ")}.` : "";
 
 // Of reported effects: one row per comparison. What the study reports stands as it was typed; the calculated CI is that of the SE in the analysis.
@@ -2070,7 +2133,7 @@ export function networkStudyData(args) {
 
 // Every result table of Network mode. The screen and both reports take them from here
 export function networkTables(args) {
-  return [networkSummaryData, networkEstimatesData, networkLeagueData, networkRankingData, networkTestsData, networkSplitData, networkStudyData].map(data => data(args));
+  return [networkSummaryData, networkEstimatesData, networkLeagueData, networkRankingData, networkTestsData, networkSplitData, networkFunnelData, networkStudyData].map(data => data(args));
 }
 
 // ---- The reports of Network mode ----
@@ -2122,13 +2185,14 @@ function leagueParts(table) {
 export const isLeagueDiagonal = (table, row, column) => table.id === "league" && column > 0 && table.first + column - 1 === row;
 /** The lines of a cell of networkReportTables(): in the league table an interval goes below its estimate */
 export const networkCellLines = (table, text, row, column) => table.id === "league" && column && !isLeagueDiagonal(table, row, column) ? text.split(/ (?=\[[^[]*\]$)/) : [text];
-/** The lines of a note, on the screen and in the reports: in the split table each reason starts a line with its mark, and the study table of reported effects has noteLines */
+/** The lines of a note, on the screen and in the reports: in the split table each reason starts a line with its mark, and the test of the funnel plot and the study table of reported effects have noteLines */
 export const networkNoteLines = table => !table.note ? [] : table.id === "split" ? table.note.split(/ (?=[ᵃᵇᶜ] )/) : table.noteLines ?? [table.note];
 
 /** Title and note of each plot in the reports */
 export const networkFigureTexts = args => ({
   graph:  ["Network graph", networkGraphNote(args)],
   forest: [`Network estimates against ${args.res.treatments[args.reference]}`, networkForestNote(args)],
+  funnel: [`Comparison-adjusted funnel plot, ${args.funnel.choice === "all" ? "all comparisons" : `comparisons with ${args.res.treatments[args.funnel.reference]}`}`, networkFunnelNotes(args, true).join(" ")],
 });
 /** The line below the title of a report */
 export const networkReportLine = ({ res, measure, method, arms }) =>

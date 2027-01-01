@@ -1128,14 +1128,15 @@ export function networkTableDocx(t, tableNum) {
     { plain: true, plainHeaders: league, keep, largest: league ? 20 : 24, longWord: TABLE_W / 4 });   // names are typed: one may have no spaces
 }
 
-// graph, forest: the images of the plots, from buildNetworkDocx()
-function networkBodyChunks(args, linkMgr, { graph = [], forest = [] } = {}) {
+// graph, forest, funnel: the images of the plots, from buildNetworkDocx()
+function networkBodyChunks(args, linkMgr, { graph = [], forest = [], funnel = [] } = {}) {
   const shown = networkReportArgs(args), tables = networkReportTables(args), figure = networkFigureTexts(args);
-  const after = { summary: [graph, figure.graph], estimates: [forest, figure.forest] };
+  const figures = { summary: [graph, figure.graph], estimates: [forest, figure.forest], funnel: [funnel, figure.funnel] };
   let _tblN = 0, _figN = 0;
   const chunks = tables.flatMap(t => {
-    const [images, [title, note]] = after[t.id] ?? [[], ["", ""]];
-    return [...networkTableDocx(t, t.rows.length ? ++_tblN : 0), para(""), ...(images.length ? [...apaFigureDocx(++_figN, title, images, note), para("")] : [])];
+    const [images, [title, note]] = figures[t.id] ?? [[], ["", ""]];
+    const parts = [[...networkTableDocx(t, t.rows.length ? ++_tblN : 0), para("")], images.length ? [...apaFigureDocx(++_figN, title, images, note), para("")] : []];
+    return (t.id === "funnel" ? parts.reverse() : parts).flat();                    // as on the page: the test of the funnel plot is below it
   });
   return [
     para(bold("Network Meta-Analysis Report"), "Heading1"),
@@ -1154,10 +1155,10 @@ export const buildNetworkDocxBodyXML = args => networkBodyChunks(args, new Hyper
 // args: appState.reportArgs after a run in Network mode, with plotTheme and forestPage ({ pageSize, currentPage }) of the plots
 export async function buildNetworkDocx({ exportScale = 3, ...args }) {
   // The plots are drawn and read before the first wait, in the light colours: see withLightColours()
-  const graph = liveSVG("networkGraph");
+  const graph = liveSVG("networkGraph"), funnel = liveSVG("networkFunnelPlot");
   const forest = collectPagedSVGs("networkForestPlot", drawNetworkForest, [args, effectProfiles[args.measure]],
     { pageSize: 30, currentPage: 0, ...args.forestPage, theme: args.plotTheme ?? "default" });
-  const pngs = await Promise.all([graph, ...forest].map(svg => svgStringToPng(svg, exportScale)));
+  const pngs = await Promise.all([graph, funnel, ...forest].map(svg => svgStringToPng(svg, exportScale)));
   let imgCounter = 0;
   const images = pngs.map(png => {
     if (!png?.blob) return null;
@@ -1166,7 +1167,7 @@ export async function buildNetworkDocx({ exportScale = 3, ...args }) {
   });
 
   const linkMgr = new HyperlinkManager();
-  const bodyChunks = networkBodyChunks(args, linkMgr, { graph: images.slice(0, 1).filter(Boolean), forest: images.slice(1).filter(Boolean) });
+  const bodyChunks = networkBodyChunks(args, linkMgr, { graph: images.slice(0, 1).filter(Boolean), funnel: images.slice(1, 2).filter(Boolean), forest: images.slice(2).filter(Boolean) });
 
   const zip = new window.JSZip();
   zip.file("[Content_Types].xml", contentTypesXML(imgCounter));

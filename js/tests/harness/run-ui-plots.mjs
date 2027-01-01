@@ -460,7 +460,7 @@ console.log("--- Network mode: the graph and the forest plot ---");
   const { collectPagedSVGs, liveSVG } = await import("../../io/export.js");
   const NETWORKS = JSON.parse(readFileSync(new URL("../crosscheck_network.json", import.meta.url))).networks;
   const rowsOf = name => { const { rows: r } = NETWORKS.find(n => n.name === name); return r.study.map((_, i) => [r.study[i], r.treatment[i], r.events[i], r.n[i]]); };
-  const linde = rowsOf("Linde 2016"), graph = $("networkGraph"), forest = $("networkForestPlot"), PLOTS = [graph, forest], nav = () => $("netForestNav").textContent;
+  const linde = rowsOf("Linde 2016"), graph = $("networkGraph"), forest = $("networkForestPlot"), funnel = $("networkFunnelPlot"), PLOTS = [graph, forest, funnel], nav = () => $("netForestNav").textContent;
   const namesOf = svg => [...svg.querySelectorAll(".net-name")].map(t => t.textContent), title = svg => [...svg.querySelectorAll("text")][0].textContent;
   // The rows of the table of estimates, and those of the forest plot: name, direct studies, estimate with CI, prediction interval
   const tableRows = () => [...$("networkEstimates").querySelectorAll("tbody tr")].map(tr => [...tr.cells].map(c => c.textContent)).map(([name, k, est, ci, , pi]) => [name.split(" vs ")[0], k, `${est} ${ci}`, pi].join(" | "));
@@ -481,6 +481,12 @@ console.log("--- Network mode: the graph and the forest plot ---");
     chk("→ goes through the circles, then through the lines", seen.every((el, i) => el === points[i]) && points.slice(0, 22).every(p => p.tagName === "circle") && points.slice(22).every(p => p.tagName === "line") && points.length > 50, points.length);
     press("Home");
     chk("  with the tooltip", tooltipShown() && /^\S.*: \d+ stud(y|ies), \d+ participants$/.test($("tooltip").textContent), $("tooltip").textContent);
+    focused().blur();
+  }
+  {
+    const points = pointsOf(funnel), { length } = points;
+    points[0].focus(); press("ArrowRight");
+    chk("the funnel plot: one Tab stop, → to the next point, with its tooltip", length > 5 && focused() === points[1] && tooltipShown() && /Odds ratio: .*Direct estimate: .*Ratio of the two: .*SE \(log scale\): /.test($("tooltip").textContent), `${length} ${$("tooltip").textContent}`);
     focused().blur();
   }
   choose("netForestPageSize", "20");
@@ -506,7 +512,7 @@ console.log("--- Network mode: the graph and the forest plot ---");
   choose("netForestPageSize", "30");
   choose("netReference", "SSRI"); await run();
   chk("another reference: every other treatment against it", title(forest) === "Network estimates vs SSRI — sorted by P-score" && namesOf(forest).length === 21 && !namesOf(forest).includes("SSRI") && drawnRows(forest).join() === tableRows().join(), title(forest));
-  const empty = () => PLOTS.every(svg => !svg.childElementCount) && ["netForestNav", "networkGraphNote", "networkForestNote"].every(id => !$(id).textContent);
+  const empty = () => PLOTS.every(svg => !svg.childElementCount) && ["netForestNav", "networkGraphNote", "networkForestNote", "networkFunnelNote", "netFunnel"].every(id => !$(id).textContent);
   $("netTableBody").replaceChildren(); $("netAddRow").click();
   await run();
   chk("a run that fails leaves nothing of them", !networkState.last && empty());

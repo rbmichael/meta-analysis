@@ -47,7 +47,7 @@
 //
 // Funnel plot
 // -----------
-// Comparison-adjusted (Chaimani & Salanti 2012): x is the effect of a pair of arms minus the direct estimate of that comparison, so that all comparisons have their centre at 0, and y its
+// Comparison-adjusted (Chaimani et al. 2013): x is the effect of a pair of arms minus the direct estimate of that comparison, so that all comparisons have their centre at 0, and y its
 // SE. The test is Egger's regression of the points, x/SE on 1/SE, with a robust SE (CR2, Satterthwaite df) in which a study is a cluster, because the points of a multi-arm study depend
 // on each other.
 //
@@ -667,7 +667,7 @@ export function networkRanking(res, smallIsGood) {
 
 // ================= FUNNEL PLOT =================
 /**
- * The comparison-adjusted funnel plot (Chaimani & Salanti 2012): one point per pair of arms of every study, and Egger's regression as a test of small-study effects.
+ * The comparison-adjusted funnel plot (Chaimani et al. 2013): one point per pair of arms of every study, and Egger's regression as a test of small-study effects.
  * @param {Object} res - from networkMeta()
  * @param {{ comparisons?: "reference"|"all", reference?: number }} [opts] - "reference": only the comparisons with this treatment (its position in `treatments`), as the effect of the other
  *   one minus that of the reference. "all": every comparison, as the effect of the treatment that comes later in the table minus that of the earlier one

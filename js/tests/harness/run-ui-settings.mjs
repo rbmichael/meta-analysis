@@ -342,7 +342,7 @@ if (!PART || PART === "3") {
     ["netData", "effects", "11 studies · 5 treatments", "Measure | Odds ratio (OR)", "Study | Comparison | Reported OR |"],
     ["netMethod", "ML", "(ML)", "τ² (ML) |", "Viechtbauer, W. (2005)"], ["netMethod", "DL", "(DL)", "τ² (DL) |", "Jackson, D., White, I. R., & Riley, R. D. (2013)"], ["netMethod", "PM", "(PM)", "τ² (PM) |", "Paule, R. C., & Mandel, J. (1982)"],
     ["netCiMethod", "t", "t-distribution", "95% CI, t-distribution (df = 16)", "Follmann, D. A., & Proschan, M. A. (1999)"], ["netCiLevel", "90", "90% CI", "| 90% CI |", "| 90% prediction interval |"],
-    ["netCiLevel", "99", "99% CI", "| 99% CI |", "| 99% prediction interval |"], ["netReference", "Placebo/Control", "Reference treatment: Placebo/Control", "Reference treatment | Placebo/Control", "Estimates against Placebo/Control", "Network estimates against Placebo/Control"],
+    ["netCiLevel", "99", "99% CI", "| 99% CI |", "| 99% prediction interval |"], ["netReference", "Placebo/Control", "Reference treatment: Placebo/Control", "Reference treatment | Placebo/Control", "Estimates against Placebo/Control", "Network estimates against Placebo/Control", "Comparison-adjusted funnel plot, comparisons with Placebo/Control"],
     ["netDirection", "small", "small values are better", "Ranking | small values are better", "Ranking by P-score | Rank | Treatment | P-score | 1 | Dabigatran 150mg"],
     ["netDirection", "large", "large values are better", "Ranking | large values are better", "Ranking by P-score | Rank | Treatment | P-score | 1 | Placebo/Control"]]) {
     for (const [other, start] of Object.entries(START)) choose(other, start);
@@ -367,14 +367,21 @@ if (!PART || PART === "3") {
     const rest = [...new Set(large.treatment)].filter(name => name !== networkState.last.res.treatments[networkState.last.reference]);
     const before = await plots();
     choose("netForestPageSize", "20");
-    const paged = await plots(), shown = $("networkForestPlot").textContent, forest = paged.slice(1).map(svg => svg.textContent).join();
-    chk("netForestPageSize: every page is in the report, and the page on screen stays", rest.length === 21 && before.length === 2 && paged.length === 3
+    const paged = await plots(), shown = $("networkForestPlot").textContent, forest = paged.filter(svg => svg.textContent.includes("Network estimates vs")).map(svg => svg.textContent).join();
+    chk("netForestPageSize: every page is in the report, and the page on screen stays", rest.length === 21 && before.length === 3 && paged.length === 4
       && rest.every(name => forest.includes(name)) && shown.includes("(page 1 of 2)") && $("networkForestPlot").textContent === shown, `${before.length} and ${paged.length} plots`);
     choose("plotTheme", "bw");
     const themed = await plots();
     chk("plotTheme: every plot of the report is drawn with it", paged.length === themed.length && paged.every((svg, i) => svg.outerHTML !== themed[i].outerHTML));
     choose("plotTheme", "default");
     choose("netForestPageSize", "30");
+    // The comparisons of the funnel plot: at once on the screen, and in both reports
+    const funnel = () => `${$("networkFunnelPlot").textContent} ${screenText("networkFunnelNote")} ${screenText("netFunnel")}`, old = [funnel(), ...(await reports()).map(r => r[1])];
+    choose("netFunnelComparisons", "all");
+    const now = [funnel(), ...(await reports()).map(r => r[1])], { all } = analyses.find(a => a.network === "Linde 2016" && a.measure === "OR").funnel.tests;
+    chk("netFunnelComparisons: the plot, its note and the test follow the menu", old[0].includes("Shown are the comparisons with ") && now[0].includes("Shown are all comparisons") && now[0].includes(`All${all.est.toFixed(3)}[`), now[0].slice(-900));
+    chk("netFunnelComparisons: both reports say so", [1, 2].every(i => !old[i].includes("funnel plot, all comparisons") && now[i].includes("Comparison-adjusted funnel plot, all comparisons") && now[i].includes(`All | ${all.est.toFixed(3)} | [`)), now[1].slice(-3000));
+    choose("netFunnelComparisons", "reference");
   }
 }
 

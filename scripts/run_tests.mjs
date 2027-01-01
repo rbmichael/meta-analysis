@@ -16,7 +16,7 @@ const queue = ["run-crosscheck.mjs", "run-ui-plots.mjs", "run-ui-settings.mjs 3"
   "run-ui-both-reports.mjs 3", "run-ui-datasets.mjs", "run-ui-sequences.mjs 1", "run-ui-messages.mjs", "run-ui-convert.mjs 1", "run-ui-convert.mjs 2", "run-ui-convert.mjs 3", "run-extremes.mjs analyses", "run-ui-settings.mjs 2", "run-ui-both-reports.mjs 2",
   "run-ui-both-reports.mjs 1", "run-ui-sweep.mjs 1 3", "run-ui-sweep.mjs 2 3", "run-ui-sweep.mjs 3 3", "run-export-tests.mjs", "run-ui-roundtrips.mjs",
   "run-ui-settings.mjs 4", "run-ui-invalid.mjs 2", "run-ui-glmm-regression.mjs", "run-relations.mjs", "run-ui-busy.mjs", "run-glmm-work.mjs", "run-extremes.mjs reports", "run-cluster.mjs",
-  "run-ui-tutorial.mjs", "run-texts.mjs", "run-convert.mjs", "run-network.mjs", "run-ui-network.mjs", "run-ui-network-effects.mjs", "run-ui-network-files.mjs 1", "run-ui-network-files.mjs 2",
+  "run-ui-tutorial.mjs", "run-texts.mjs", "run-convert.mjs", "run-network.mjs", "run-ui-network.mjs", "run-ui-network-effects.mjs", "run-ui-network-funnel.mjs", "run-ui-network-files.mjs 1", "run-ui-network-files.mjs 2",
   "../../../build-offline.mjs --check"];
 const processes = new Promise((resolve, reject) => {
   const thread = new Worker(new URL("./run_ui_queue.mjs", import.meta.url), { workerData: { queue, atOnce: Math.max(2, Math.min(10, availableParallelism() - 1, Math.floor((freemem() / 2 ** 30 - 2) / 0.8))) } });
@@ -224,9 +224,9 @@ runTests();
   };
   for (const [file, what, text, calls] of [
     ["report.js", "buildNetworkReport()", slice(reportSrc, "export function buildNetworkReport(", "export function buildReport("),
-      ["networkReportTables(", "networkTableHTML(", 'liveSVG("networkGraph")', 'collectPagedSVGs("networkForestPlot", drawNetworkForest', "sectionReferences(networkCitations("]],
+      ["networkReportTables(", "networkTableHTML(", 'liveSVG("networkGraph")', 'liveSVG("networkFunnelPlot")', 'collectPagedSVGs("networkForestPlot", drawNetworkForest', "sectionReferences(networkCitations("]],
     ["docx.js", "the Word report of Network mode", slice(docxSrc, "function networkBodyChunks(", "docSectionXML — headless"),
-      ["networkReportTables(", "networkTableDocx(", 'liveSVG("networkGraph")', 'collectPagedSVGs("networkForestPlot", drawNetworkForest', "docReferences(networkCitations("]],
+      ["networkReportTables(", "networkTableDocx(", 'liveSVG("networkGraph")', 'liveSVG("networkFunnelPlot")', 'collectPagedSVGs("networkForestPlot", drawNetworkForest', "docReferences(networkCitations("]],
   ])
     for (const call of calls)
       if (!text.includes(call)) onFail(`${file}: ${what} lacks ${call}`);

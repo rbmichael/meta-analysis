@@ -118,5 +118,6 @@ export const HELP_LABELS = {
   "net.ranking":           "P-scores",
   "net.tests":             "Heterogeneity and inconsistency",
   "net.split":             "Direct and indirect evidence",
+  "net.funnel":            "Comparison-adjusted funnel plot",
   "net.studies":           "Study data",
 };

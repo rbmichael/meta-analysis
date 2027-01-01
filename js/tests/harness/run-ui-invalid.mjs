@@ -319,18 +319,18 @@ fill("OR", bcg);
 const good = await session();
 const SELECTS = ["tauMethod", "ciMethod", "ciLevel", "cumulativeOrder", "tfEstimator", "selMode", "selPreset", "selSides", "selWeightFn",
   "selDirection", "mccMethod", "threeLevelMethod", "clusterCorrection"];
-const blank = () => [...SELECTS, "effectType", "rveWeighting", "mvStruct", "mvMethod", "mvCiMethod", "mvSlopes", "netMeasure", "netData", "netMethod", "netCiMethod", "netReference", "netDirection"].filter(id => $(id).selectedIndex < 0);
+const blank = () => [...SELECTS, "effectType", "rveWeighting", "mvStruct", "mvMethod", "mvCiMethod", "mvSlopes", "netMeasure", "netData", "netMethod", "netCiMethod", "netReference", "netDirection", "netFunnelComparisons"].filter(id => $(id).selectedIndex < 0);
 for (const [label, value] of [["a value that the list lacks", "nothing like this"], ["quotes", 'x"]'], ["the name of a built-in", "constructor"], ["null", null], ["an array", ["95"]]]) {
   const file = structuredClone(good);
   [...SELECTS, "rveMode"].forEach(k => { file.settings[k] = value; });
   file.mv = { ...file.mv, struct: value, method: value, ciMethod: value, slopes: value };
-  file.network = { ...file.network, measure: value, data: value, method: value, ciMethod: value, direction: value };
+  file.network = { ...file.network, measure: value, data: value, method: value, ciMethod: value, direction: value, funnelComparisons: value };
   $("csvWarning").style.display = "none";
   await load(file);
   const warning = $("csvWarning").style.display === "block" ? screenText("csvWarning") : "";
   const wrong = SELECTS.filter(id => $(id).value !== ([...$(id).options].find(o => o.defaultSelected)?.value ?? $(id).options[0].value));
   chk(`session with ${label} for every choice: the defaults, and a message`, !blank().length && !wrong.length
-    && ["τ² method", "confidence level", "selection model preset", "RVE weighting", "multivariate Ψ structure", "multivariate slopes", "network measure", "network data", "network τ² method", "network CI method", "network direction (which values are better)"].every(n => warning.includes(n)),
+    && ["τ² method", "confidence level", "selection model preset", "RVE weighting", "multivariate Ψ structure", "multivariate slopes", "network measure", "network data", "network τ² method", "network CI method", "network direction (which values are better)", "comparisons of the funnel plot"].every(n => warning.includes(n)),
     `blank ${blank()}, not default ${wrong}, "${warning}"`);
 }
 {

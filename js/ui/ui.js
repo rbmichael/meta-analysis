@@ -133,7 +133,7 @@ import {
   renderMVModTags, rebuildMVTableHeaders, addMVRow,
   buildMVReportHTML, mvForestSVGs, mvDownloadHTML, mvOpenPrintPreview, clearMV, updateMVValidationWarnings,
 } from "./ui-mv.js";
-import { clearNetwork, clearNetworkResults, clearNetworkTable, commitImportNetwork, fillNetwork, gatherNetworkState, initNetwork, networkCSV, networkImportNotes, networkRowNaming, networkState, populateNetworkExample, redrawNetworkPlots, runNetworkAnalysis, setNetworkReference, updateNetworkWarnings } from "./ui-network.js";
+import { clearNetwork, clearNetworkResults, clearNetworkTable, commitImportNetwork, fillNetwork, gatherNetworkState, initNetwork, networkCSV, networkImportNotes, networkRowNaming, networkState, populateNetworkExample, redrawNetworkPlots, runNetworkAnalysis, updateNetworkFunnel, setNetworkReference, updateNetworkWarnings } from "./ui-network.js";
 import { exportSVG, exportPNG, exportTIFF, withLightColours } from "../io/export.js";
 import { HELP_LABELS } from "./help-labels.js";
 // report.js (81 KB) and docx.js (51 KB) are loaded on first export click.
@@ -1817,7 +1817,7 @@ const ADVANCED_SETTINGS = ["ciLevel", "mccMethod", "cumulativeOrder", "tfEstimat
   "selMode", "selPreset", "selSides", "selWeightFn", "selDirection", "selCuts", "selWeights",
   "bayesPreset", "bayesMu0", "bayesSigmaMu", "bayesSigmaTau", "clusterCorrection", "rveWeighting", "rveRho", "threeLevelMethod", "fsnTrivial"];
 const MV_SETTINGS       = ["mvStruct", "mvMethod", "mvCiMethod", "mvSlopes", "mvRho"];   // and ciLevel, which all modes use
-const NETWORK_SETTINGS  = ["netMethod", "netCiMethod", "netReference", "netDirection"];      // also ciLevel; and netMeasure and netData, on which the table depends, like effectType
+const NETWORK_SETTINGS  = ["netMethod", "netCiMethod", "netReference", "netDirection", "netFunnelComparisons"];      // also ciLevel; and netMeasure and netData, on which the table depends, like effectType
 
 // The confidence level has a menu in each mode. The analyses, sessions and reports read #ciLevel, so the others must always show the same.
 // Called after every change of one; `from` is the one that was changed
@@ -1900,6 +1900,7 @@ function _checkNetworkBadge() {
 // The measure and the kind of data stay, as the effect type does
 document.getElementById("resetNetwork").addEventListener("click", () => {
   resetControls([...NETWORK_SETTINGS, "ciLevel"]);
+  updateNetworkFunnel();                                    // its menu acts at once, without a run
   updateNetworkWarnings();
   markStale();
 });
@@ -2139,6 +2140,7 @@ function applySession(session) {
     choose("netCiMethod",  network.ciMethod,  "network CI method");
     choose("netDirection", network.direction, "network direction (which values are better)");
     choose("netData",      network.data,      "network data");
+    choose("netFunnelComparisons", network.funnelComparisons, "comparisons of the funnel plot");
     otherData = fillNetwork({ arms: network.rows, effects: network.effects });      // study arms with a measure that only reported effects have
     if (isText(network.reference)) setNetworkReference(String(network.reference));       // also one that the table lacks: a message says so
     else if (network.reference !== undefined) unusable.push("network reference treatment");
@@ -2408,6 +2410,7 @@ function init() {
   initNetwork({
     appState,
     markStale,
+    scheduleSave,
     getCiAlpha,
     showConvergenceToast,
     onRunSuccess: () => { showFreshResults(); _stampPanels('.results-section[data-results-of="network"] > summary'); _buildJumpPill(); },

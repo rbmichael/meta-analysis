@@ -82,7 +82,7 @@ export default [
     rawData: DOGLIOTTI,
     type: 'OR',
     opts: {
-      method: 'REML', ciMethod: 't', smallIsGood: true, reference: 'Apixaban',
+      method: 'REML', ciMethod: 't', smallIsGood: true, reference: 'Apixaban', comparisons: 'all',
       excluded: [{ label: 'WASPO, 2007', reason: 'no arm has events' }],
     },
     expected: [
@@ -108,9 +108,12 @@ export default [
       { section: 'tests', cells: ['Between designs (inconsistency)', '5.592', '5', '.348'] },
       { section: 'tests', cells: ['Between designs, allowing for heterogeneity within them', '3.118', '5', '.682'] },
       { section: 'split', cells: ['VKAs vs Aspirin', '8', '0.588', '0.467', '0.543', '65.2%', '1.257', '[0.777, 2.033]', '.328'] },
+      // clubSandwich in R (CR2, Satterthwaite) for lm(x/SE ~ 1/SE); the interval is est ± qt(0.975, df) SE
+      { section: 'funnel', cells: ['All', '-0.008', '[-0.597, 0.580]', '0.270', '-0.030', '12.0', '.976', '19', '27'] },
       { section: 'studies', cells: ['AFASAK-I 1989', 'Aspirin', '16', '336', '1.811', '[0.789, 4.158]'] },
     ],
-    says: [{ section: 'studies', text: 'Left out: WASPO, 2007 (no arm has events).' }, { section: 'tests', text: 'τ² = 0.025 within designs' }],
+    says: [{ section: 'studies', text: 'Left out: WASPO, 2007 (no arm has events).' }, { section: 'tests', text: 'τ² = 0.025 within designs' },
+      { section: 'funnel', text: 'the treatment that comes later in the data against the earlier one, below 0 lower ones.' }],
   },
   {
     name: 'network — reported hazard ratios (two three-arm studies, one of them with a misfit, CIs and SEs, a study left out)',
@@ -165,6 +168,7 @@ export default [
       { section: 'tests', cells: ['Total', '—', '0', '—'] },
     ],
     says: [
+      { section: 'funnel', text: 'Comparisons with A: there is no test, because it needs at least 3 studies, and only 1 has a point in this plot.' },
       { section: 'summary', text: 'The network has no degrees of freedom left' },
       { section: 'ranking', text: 'The treatments are not ranked, because it was not said whether small or large values are better.' },
     ],

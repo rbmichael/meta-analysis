@@ -6,7 +6,7 @@
 import { $, screenText, chk } from "./ui-test-env.mjs";
 import { networkState } from "../../ui/ui-network.js";
 
-export const AREAS = ["networkSummary", "networkEstimates", "netLeague", "netRanking", "netInconsistency", "netStudies"];
+export const AREAS = ["networkSummary", "networkEstimates", "netLeague", "netRanking", "netInconsistency", "networkFunnelNote", "netFunnel", "netStudies"];
 export const allText = () => AREAS.map(screenText).join(" ");
 // The n-th table of an area as texts
 export const shownTable = (id, n = 0) => {

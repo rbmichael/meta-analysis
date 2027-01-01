@@ -18,6 +18,7 @@
 //   updateNetworkWarnings()   writes the messages below the table again
 //   runNetworkAnalysis()      true if there are results
 //   redrawNetworkPlots()      in the plot style of now
+//   updateNetworkFunnel()     the funnel plot and its test for the comparisons in the menu, of the last run
 //   clearNetworkResults()     empties the results of this mode
 //   networkCSV(), networkImportNotes(content), commitImportNetwork(parsed, network)
 // =============================================================================
@@ -25,8 +26,8 @@
 import { NETWORK_INPUTS, NETWORK_RATIOS, networkArms, networkContrasts, networkFunnel, networkInconsistency, networkMeta, networkRanking } from "../stats/analysis.js";
 import { effectProfiles } from "../core/profiles.js";
 import { escapeHTML } from "../core/utils-html.js";
-import { cellRich, NETWORK_LABELS, NETWORK_MEASURES, networkForestNote, networkGraphNote, networkNoteLines, networkTables } from "../io/sections.js";
-import { drawNetworkForest, drawNetworkGraph } from "../plots/plots.js";
+import { cellRich, NETWORK_LABELS, NETWORK_MEASURES, networkForestNote, networkFunnelData, networkFunnelNotes, networkGraphNote, networkNoteLines, networkTables } from "../io/sections.js";
+import { drawNetworkForest, drawNetworkFunnel, drawNetworkGraph } from "../plots/plots.js";
 import { announce, focusSpot, renameRows, rescueFocus } from "./ui-a11y.js";
 import { showResultsOf } from "./ui-mode.js";
 import { makeNavRenderer } from "./ui-nav.js";
@@ -91,7 +92,7 @@ const _stored = { arms: [], effects: [] };      // of the kind that is not shown
 let _deps, _timer;
 
 export function initNetwork(deps) {
-  _deps = deps;                    // { appState, markStale, getCiAlpha, onRunSuccess, showConvergenceToast, undoable, examples }
+  _deps = deps;                    // { appState, markStale, scheduleSave, getCiAlpha, onRunSuccess, showConvergenceToast, undoable, examples }
   registerDeleteCompanion(_commitPendingDelete);
 
   el("netAddRow").addEventListener("click", () => { addNetworkRow(); _deps.markStale(); });
@@ -126,6 +127,9 @@ export function initNetwork(deps) {
     networkState.page = 0;
     if (networkState.last) _drawForest();
   });
+
+  // Another view of the same results: they do not become old, but a session saves the choice
+  el("netFunnelComparisons").addEventListener("change", () => { updateNetworkFunnel(); _deps.scheduleSave(); });
 
   clearNetwork();
 }
@@ -262,6 +266,7 @@ function _removeRow(row) {
 export function gatherNetworkState() {
   return {
     data: tableData(), measure: tableMeasure(), method: el("netMethod").value, ciMethod: el("netCiMethod").value, reference: el("netReference").value, direction: el("netDirection").value,
+    funnelComparisons: el("netFunnelComparisons").value,
     rows: _typedRows("arms"), effects: _typedRows("effects"),
   };
 }
@@ -475,7 +480,7 @@ export function runNetworkAnalysis() {
     if (res.error) return failed(res.error);
     inconsistency = networkInconsistency(res);
     ranking = smallIsGood === null ? null : networkRanking(res, smallIsGood);
-    funnel = networkFunnel(res, { reference: res.treatments.indexOf(reference) });
+    funnel = networkFunnel(res, { comparisons: el("netFunnelComparisons").value, reference: res.treatments.indexOf(reference) });
   } catch (e) {
     return failed(`Error: ${e}`);
   }
@@ -498,10 +503,10 @@ export function runNetworkAnalysis() {
 
 // ── Results ──────────────────────────────────────────────────────────────────
 // The tables of networkTables() (sections.js), each in its area of index.html
-const AREAS = { summary: "networkSummary", estimates: "networkEstimates", league: "netLeague", ranking: "netRanking", tests: "netInconsistency", split: "netInconsistency", studies: "netStudies" };
+const AREAS = { summary: "networkSummary", estimates: "networkEstimates", league: "netLeague", ranking: "netRanking", tests: "netInconsistency", split: "netInconsistency", funnel: "netFunnel", studies: "netStudies" };
 
 export function clearNetworkResults() {
-  for (const id of [...new Set(Object.values(AREAS)), "networkGraph", "networkForestPlot", "netForestNav", "networkGraphNote", "networkForestNote"]) el(id).innerHTML = "";
+  for (const id of [...new Set(Object.values(AREAS)), "networkGraph", "networkForestPlot", "netForestNav", "networkGraphNote", "networkForestNote", "networkFunnelPlot", "networkFunnelNote"]) el(id).innerHTML = "";
   networkState.page = 0;
 }
 
@@ -521,6 +526,22 @@ export function redrawNetworkPlots() {
   if (!networkState.last) return;
   drawNetworkGraph(networkState.last, { theme: _deps.appState.plotTheme });
   _drawForest();
+  _drawFunnel();
+}
+
+function _drawFunnel() { drawNetworkFunnel(networkState.last, { theme: _deps.appState.plotTheme }); }
+const _funnelNote = args => { el("networkFunnelNote").innerHTML = networkFunnelNotes(args).map(escapeHTML).join("<br>"); };
+
+// The reports follow the menu. appState.reportArgs can be a copy of networkState.last with a newer plot style
+export function updateNetworkFunnel() {
+  const { last } = networkState, comparisons = el("netFunnelComparisons").value, { appState } = _deps;
+  if (!last || last.funnel.choice === comparisons) return;
+  const funnel = networkFunnel(last.res, { comparisons, reference: last.reference });
+  networkState.last = { ...last, funnel };
+  if (appState.reportArgs?.mode === "network") appState.reportArgs = { ...appState.reportArgs, funnel };
+  el("netFunnel").innerHTML = _block(networkFunnelData(networkState.last));
+  _funnelNote(networkState.last);
+  _drawFunnel();
 }
 
 // A header or a label of the summary: with the <em> of sections.js, the rest escaped
@@ -561,4 +582,5 @@ function _renderResults(args) {
   redrawNetworkPlots();
   el("networkGraphNote").textContent = networkGraphNote(args);
   el("networkForestNote").textContent = networkForestNote(args);
+  _funnelNote(args);
 }

@@ -1770,6 +1770,16 @@ export const HELP = {
            "some small p-values are expected by chance. Without independent indirect evidence there is no test.",
   },
 
+  "net.funnel": {
+    title: "Comparison-adjusted funnel plot",
+    body:  "Do small studies give other results than large ones? Each point is one comparison of two treatments in one study. Its effect is taken relative to the direct estimate " +
+           "of that comparison, so that all comparisons can share one plot. Without small-study effects the points lie evenly on both sides of the middle line.\n\n" +
+           "With the reference: only comparisons with the reference treatment, as the effect of the other one against it. All comparisons: also the others, as the effect of the treatment that " +
+           "comes later in the table against the earlier one. The plot means something only if this direction does: a placebo or the old treatment as reference, or the treatments in order from the " +
+           "oldest to the newest.\n\n" +
+           "The test below the plot is Egger's regression. Asymmetry or a small p-value does not prove publication bias: small studies can differ for other reasons, and by chance.",
+  },
+
   "net.studies": {
     title: "Study data (network)",
     body:  "The data of the studies that are used, as typed. Studies and rows that are left out are listed below the table, with the reason.\n\n" +

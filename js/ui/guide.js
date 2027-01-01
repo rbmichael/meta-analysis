@@ -3953,7 +3953,7 @@ compares, with a width according to the number of studies.</p>
 
 <p><strong>Limits of this version:</strong> study arms and reported effects cannot be combined in one network, and medians
 cannot be used; random effects only,
-without a common-effect, Mantel-Haenszel or GLMM model; no network meta-regression or components; no funnel plot, net
+without a common-effect, Mantel-Haenszel or GLMM model; no network meta-regression or components; no net
 heat plot, contribution of studies or rank probabilities (SUCRA).</p>`,
         citations: [
           "Dias, S., Welton, N. J., Caldwell, D. M., &amp; Ades, A. E. (2010). Checking consistency in mixed treatment comparison meta-analysis. <em>Statistics in Medicine, 29</em>(7–8), 932–944.",
@@ -4116,6 +4116,63 @@ small (Krahn et al., 2013).</p>`,
           "König, J., Krahn, U., &amp; Binder, H. (2013). Visualizing the flow of evidence in network meta-analysis and characterizing mixed treatment comparisons. <em>Statistics in Medicine, 32</em>(30), 5414–5429.",
         ],
       },
+      {
+        id: "guide-network-funnel",
+        title: "Network meta-analysis: funnel plot and small-study effects",
+        body: `<p>Small studies can give other results than large ones, for example because small studies without an effect were not
+published. In a network each comparison has an effect of its own, so an ordinary funnel plot would mix them. The
+<strong>comparison-adjusted funnel plot</strong> (Chaimani et al., 2013) shows every comparison of a study relative to the
+direct estimate of that comparison:</p>
+<pre>x = effect in the study − direct estimate of the comparison
+y = SE of the effect in the study</pre>
+<p>The direct estimate pools all studies that compare the two, with the τ² of the network, as in the table of
+<a href="#guide-network-inconsistency">direct and indirect evidence</a>. For ratios, x is a difference of logarithms, and the axis
+shows the ratio of the two. For example, two studies of A against P give mean differences of −1.0 (SE 0.2) and −1.4 (SE 0.4). With
+τ² = 0 the direct estimate is −1.08, and the two points are at 0.08 and −0.32.</p>
+
+<p>Without small-study effects the points lie evenly on both sides of the middle line. A study with three treatments or more has a
+point for each pair of them. The only study of a comparison is always exactly on the middle line, whatever it found, and is drawn
+smaller and paler. With more than 16 comparisons all look the same.</p>
+
+<p><strong>Choose the comparisons first.</strong> Every point needs a direction, and the plot means something only if that direction
+stands for an assumption about which treatments small studies favour (Chaimani et al., 2013).</p>
+<ul>
+  <li><strong>With the reference</strong> (default): only the comparisons with the reference treatment, as the effect of the other
+  treatment against it. This fits if the reference is a placebo, no treatment or the old treatment. Another one can be chosen
+  under <em>Reference</em>.</li>
+  <li><strong>All comparisons:</strong> each as the effect of the treatment that comes later in the table against the earlier
+  one. This fits if the treatments are in a meaningful order, such as from the oldest to the newest. The order is that in which
+  they first appear in the table, from the top, in the studies that are used: move rows to change it. With reported effects,
+  treatment 1 of a row comes before treatment 2. So a placebo that is always treatment 2 cannot come first by moving rows: turn
+  one row round and move it to the top. Swap its two treatments, change the sign of the effect and of both limits of its CI (for a
+  ratio: 1 divided by each), and swap the limits. The SE stays the same.</li>
+</ul>
+
+<p><strong>The test</strong> is Egger's regression (Egger et al., 1997) of these points, on the scale of the analysis (logarithms for
+ratios):</p>
+<pre>x / SE = intercept + slope · (1 / SE) + error</pre>
+<p>In the plot this is the line x = slope + intercept · SE. An intercept above 0 means that x is higher in small studies, one below 0 that
+it is lower. Whether higher is better depends on the outcome. The points of one study are not independent, so the SE of the intercept
+is a robust one, with a study as a cluster (CR2, with Satterthwaite df; Tipton, 2015). The R package netmeta counts
+every point as a study of its own, so its p-value differs.</p>
+
+<p><strong>No test</strong> is made, and the page says why, if there are fewer than 3 studies, if all points are on the middle line, if all
+SEs are equal or would be without one of the studies, or if all points are exactly on one line. There is none either if the p-value would be
+the same whatever the studies found, as when only one comparison has more than one study, and it has two.</p>
+
+<p><strong>How to read it.</strong></p>
+<ul>
+  <li>Asymmetry, or a small p-value, does not prove publication bias (Chaimani et al., 2013). Small studies can differ from large ones in
+  their patients, dose or quality, and chance can do it too.</li>
+  <li>With fewer than 10 studies the test often misses small-study effects, and with fewer than 4 df its p-value cannot be trusted.</li>
+  <li>A test that finds nothing does not show that there is no bias.</li>
+</ul>`,
+        citations: [
+          "Chaimani, A., Higgins, J. P. T., Mavridis, D., Spyridonos, P., &amp; Salanti, G. (2013). Graphical tools for network meta-analysis in STATA. <em>PLoS ONE, 8</em>(10), e76654.",
+          "Egger, M., Davey Smith, G., Schneider, M., & Minder, C. (1997). Bias in meta-analysis detected by a simple, graphical test. <em>BMJ, 315</em>(7109), 629–634.",
+          "Tipton, E. (2015). Small sample adjustments for robust variance estimation with meta-regression. <em>Psychological Methods, 20</em>(3), 375–393.",
+        ],
+      },
     ],
   },
 
@@ -4146,6 +4203,7 @@ export const HELP_TO_GUIDE = {
   "net.ranking":      "guide-network-ranking",
   "net.tests":        "guide-network-inconsistency",
   "net.split":        "guide-network-inconsistency",
+  "net.funnel":       "guide-network-funnel",
   "net.studies":      "guide-network-results",
   "effect.SMD":       "guide-smd",
   "effect.SMDH":      "guide-smdh",

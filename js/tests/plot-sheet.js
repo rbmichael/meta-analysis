@@ -296,6 +296,7 @@ const inR = (network, measure, more = {}) => ({ rows: armsOf(NETWORKS.networks.f
 const TREATMENTS = ["Placebo", "Cognitive behavioural therapy plus sertraline", "Donaudampfschifffahrtsgesellschaftskapitän", "王小明、李雷與韓梅梅 等人的多中心隨機對照試驗研究", "Müller & <b>Co</b> 5 mg/kg twice daily for twelve weeks",
   "WWWWWWWWWWWWWWWWWWWWWWWW", "دراسة متعددة المراكز لأحمد محمد وآخرون", "A"];
 const longName = i => `${TREATMENTS[i % 8]}${i > 7 ? ` ${i}` : ""}`;
+const effect = (study, treat1, treat2, effect, se) => ({ study, treat1, treat2, effect, se });
 const arm = (study, treatment, events, n) => ({ study, treatment, events, n });
 // Every treatment against the first, and some against one another
 const star = t => Array.from({ length: t - 1 }, (_, i) => [arm(`S${i}`, longName(0), 5 + i % 4, 40 + 7 * i), arm(`S${i}`, longName(i + 1), 4 + i % 7, 40 + 9 * i),
@@ -316,15 +317,31 @@ const NETWORK_DATA = {
   // 30 studies beside 1, and a treatment with nearly all participants
   "one side": { measure: "OR", rows: [...Array.from({ length: 30 }, (_, i) => [arm(`a${i}`, "Warfarin", 5 + i % 3, i ? 50 : 20000), arm(`a${i}`, "Aspirin", 8, 50)]).flat(), arm("b", "Aspirin", 5, 40), arm("b", "Rare", 4, 12), arm("c", "Warfarin", 3, 30), arm("c", "Other", 4, 30)] },
   "limits beyond the possible": { measure: "RD", rows: [arm("a", "x", 1, 3), arm("a", "y", 3, 3), arm("b", "x", 2, 3), arm("b", "z", 0, 3), arm("c", "y", 1, 4), arm("c", "z", 3, 3)] },
+  // Only the funnel plot: no test, for the reasons that R has; one point; SEs from tiny to huge; many points at 0; 16 comparisons, each with a look and a long name, and 17
+  ...Object.fromEntries(NETWORKS.funnelCases.map(c => [c.name, { rows: armsOf(c), data: "effects", measure: c.measure, ref: c, funnelOnly: true }])),
+  "loop, one study each": effectsInR("loop, one study each", { funnelOnly: true }),
+  "Linde, 90%": inR("Linde 2016", "RR", { alpha: 0.1, funnelOnly: true }),
+  "one point": { measure: "HR", data: "effects", funnelOnly: true, rows: [effect("a", "x", "y", 0.8, 0.2)] },
+  "tiny and huge SEs": { measure: "MD", data: "effects", funnelOnly: true, rows: [0.00001, 0.01, 1, 40, 2000, 90000].map((se, i) => effect(`s${i}`, longName(0), longName(i % 2 + 1), (i % 3 - 1) * 1.7 * se, se)) },
+  "tiny SEs": { measure: "MD", data: "effects", funnelOnly: true, rows: [1, 2, 3, 4, 5].map(i => effect(`s${i}`, "x", "y", 1000 + (i % 3) * 1e-6, i * 1e-6)) },
+  "ratios with large SEs": { measure: "OR", data: "effects", funnelOnly: true, rows: [1, 2, 3, 4, 5].map(i => effect(`s${i}`, "x", "y", 10 ** (i % 3 - 1), i * 1.5)) },
+  ...Object.fromEntries([16, 17].map(t => [`${t} comparisons`, { measure: "HR", data: "effects", funnelOnly: true, rows: Array.from({ length: 2 * t }, (_, i) => effect(`s${i}`, longName(0), longName(i % t + 1), 0.6 + i % 5 / 10, 0.1 + i / 50)) }])),
   "every pair": { measure: "OR", rows: Array.from({ length: 8 }, (_, i) => Array.from({ length: i }, (_, j) => [arm(`${i} ${j}`, `T${i + 1}`, 5 + i, 60), arm(`${i} ${j}`, `T${j + 1}`, 6 + j, 70)])).flat(2) },
 };
 function networkPlots(theme) {
-  return Object.entries(NETWORK_DATA).flatMap(([name, { rows: typed, data = "arms", measure, ref, names, smallIsGood = null, alpha = 0.05, pageSize = 30 }]) => {
+  return Object.entries(NETWORK_DATA).flatMap(([name, { rows: typed, data = "arms", measure, ref, names, smallIsGood = null, alpha = 0.05, pageSize = 30, funnelOnly = false }]) => {
     const named = r => data === "effects" ? [r.treat1, r.treat2] : [r.treatment], sorted = ref?.treatments ?? [...new Set(typed.flatMap(named))], shown = new Map(sorted.map((t, i) => [t, names?.(i) ?? t])), of = i => shown.get(sorted[i]);
     const rows = typed.map(r => ({ ...r, ...Object.fromEntries(["treatment", "treat1", "treat2"].filter(f => f in r).map(f => [f, shown.get(r[f]) ?? r[f]])) })), args = runNetworkHeadless(rows, measure, { data, alpha, smallIsGood, reference: of(0) });
     if (args.error) throw new Error(`${name}: ${args.error}`);
+    const used = rows.filter(r => !ref?.leftOut?.some(l => l.study === r.study));
+    const job = (what, id, draw, where) => { draw(); const svg = document.getElementById(id).cloneNode(true); return [`network ${what}, ${name}, ${theme}`, svg, where]; };
+    const funnels = ["reference", "all"].map(comparisons => {
+      const first = of(ref?.order[0] ?? 0), run = runNetworkHeadless(rows, measure, { data, alpha, reference: first, comparisons });
+      return job(`funnel plot, ${comparisons}`, "networkFunnelPlot", () => P.drawNetworkFunnel(run, { theme }), ref && funnelInR(ref, comparisons, of, [...new Set(used.map(r => r.study))], { x: measure === "MD" || measure === "RD" || measure === "SMD" ? same : Math.log, y: same, z: alpha === 0.1 ? 1.644854 : 1.959964 }));
+    });
+    if (funnelOnly) return funnels;
     // The graph: treatments in the order of the table; participants or studies; for each pair the number of studies, counted here or by R
-    const used = rows.filter(r => !ref?.leftOut.some(l => l.study === r.study)), order = [...new Set(used.flatMap(named))], own = t => [...new Map(used.filter(r => named(r).includes(t)).map(r => [r.study, r])).values()];      // one row for each study
+    const order = [...new Set(used.flatMap(named))], own = t => [...new Map(used.filter(r => named(r).includes(t)).map(r => [r.study, r])).values()];      // one row for each study
     const nodes = order.map(t => ({ name: t, k: own(t).length, size: data === "effects" || measure === "IRR" ? own(t).length : own(t).reduce((s, r) => s + r.n, 0) }));
     const pairs = ref ? ref.pairs.a.map((a, p) => [of(a), of(ref.pairs.b[p]), ref.pairs.k[p]]) : order.flatMap((a, i) => order.slice(0, i).map(b => [a, b, own(a).filter(r => own(b).some(q => q.study === r.study)).length]));
     // The forest plot: against the first treatment of R. Its order: by P-score, or that of the table
@@ -336,14 +353,24 @@ function networkPlots(theme) {
     const score = t => ref.fits.REML.pscore[sorted.findIndex((_, i) => of(i) === t)] * (smallIsGood ? 1 : -1);
     const inOrder = (smallIsGood === null ? order : ref ? [...order].sort((a, b) => score(b) - score(a)) : args.ranking.ranking.map(r => args.res.treatments[r.treatment])).filter(t => t !== of(0));
     const profile = effectProfiles[measure], at = { id: "networkForestPlot", x: profile.isLog ? Math.log : same, possible: POSSIBLE[measure] ?? [-Infinity, Infinity], reference: true, rules: true, upright: [] };
-    const job = (what, id, draw, where) => { draw(); const svg = document.getElementById(id).cloneNode(true); return [`network ${what}, ${name}, ${theme}`, svg, where]; };
     return [job("graph", "networkGraph", () => P.drawNetworkGraph(args, { theme }), { graph: { nodes, pairs: pairs.filter(p => p[2]) } }),
       ...Array.from({ length: Math.ceil(inOrder.length / pageSize) }, (_, page) => job(`forest plot, page ${page + 1}`, "networkForestPlot", () => P.drawNetworkForest(args, profile, { theme, page, pageSize }), {
         ...at, rows: inOrder.slice(page * pageSize, (page + 1) * pageSize).flatMap(t => {
           const [e, lo, hi, predLow, predHigh] = byName.get(t), hasPI = Number.isFinite(predLow);
           return [{ name: t, offset: hasPI ? -4 : 0, lines: [[lo, hi]], marks: [e] }, ...(hasPI ? [{ name: t, again: true, offset: 6, lines: [[predLow, predHigh]], ticks: true, marks: [] }] : [])];
-        }) }))];
+        }) })), ...funnels];
   });
+}
+// The funnel plot of R: each point is the effect of the treatment that is later in the table (ref.order) minus the earlier one, or of the other one minus the first. The line of the
+// test, x = slope + intercept · SE: the intercept is that of R; the slope follows from it, because a regression line goes through the means of x/SE and 1/SE
+function funnelInR({ funnel, pairs, order }, comparisons, of, studies, axes) {
+  const at = funnel.pair.flatMap((p, i) => {
+    const [later, earlier] = [pairs.a[p], pairs.b[p]].sort((a, b) => order.indexOf(b) - order.indexOf(a));
+    return comparisons === "all" || earlier === order[0] ? [[`${studies[funnel.study[i]]}, ${of(later)} vs ${of(earlier)}`, funnel.x[i], funnel.se[i]]] : [];
+  });
+  const test = funnel.tests[comparisons], mean = f => at.reduce((s, p) => s + f(p), 0) / at.length, ses = at.map(p => p[2]), ends = [Math.min(...ses), Math.max(...ses)];
+  const slope = (mean(p => p[1] / p[2]) - test.est) / mean(p => 1 / p[2]);
+  return { ...axes, at, onlyThese: true, upright: [0], arms: 0, traces: test.reason ? [] : [{ name: "line of the test", key: "Line of the test", along: "y", at: [0.1, 0.5, 0.9].map(f => ends[0] + f * (ends[1] - ends[0])).map(se => [se, slope + test.est * se]), ends }] };
 }
 
 const expected = new Map();                                                               // svg → its axes and the positions of its points
@@ -422,7 +449,7 @@ function checkShapes(svg, where, { px, py, edges, sides, say, off }) {
   }
   if (where.arms !== undefined) {
     const seMax = Math.max(...where.at.map(p => p[2]));
-    compare("sides of the funnel", segments.filter(l => l.arm).map(l => [...l.from, ...l.to]), [-1, 1].map(side => [px(where.arms), py(0), px(where.arms + side * 1.959964 * seMax), py(seMax)]));
+    compare("sides of the funnel", segments.filter(l => l.arm).map(l => [...l.from, ...l.to]), [-1, 1].map(side => [px(where.arms), py(0), px(where.arms + side * (where.z ?? 1.959964) * seMax), py(seMax)]));
   }
   if (where.level !== undefined) compare("horizontal line", flat.map(l => [l.y]), [[py(where.level)]]);
   if (where.dots) compare("dots", inPlot("circle").map(c => place(c, c.cx.baseVal.value, c.cy.baseVal.value)), where.dots.map(([u, v]) => [px(u), py(v)]));
@@ -634,6 +661,7 @@ export function auditSheet() {
       });
       const wrong = where.at.filter(([label, vx, vy]) => !marks.some(([text, at]) => (text.startsWith(`${label},`) || text.startsWith(`${label} ←`)) && !off(at[0], px(vx)) && (vy === undefined || !off(at[1], py(vy)))));
       if (wrong.length) say(`${wrong.length} of ${where.at.length} studies are not where their numbers are: ${wrong.slice(0, 3).map(w => w[0]).join(", ")}`);
+      if (where.onlyThese && marks.length !== where.at.length) say(`${marks.length} points, not ${where.at.length}`);
     }
     if (where?.bins) {
       const bars = [...svg.querySelectorAll(".pcurve-bar")].map(b => b.getBoundingClientRect()), { bins, expected33, k } = where.bins, zero = py(0);
