@@ -7,7 +7,7 @@
 // Rows are string[][] — renderers wrap cells in <td> or OOXML <w:r>.
 
 import { fmt, fmtBF, fmtBy, fmtCount, fmtEst, fmtIC, fmtInterval, fmtLevel, fmtP, fmtP_APA, fmtPct, fmtReported, fmtSE, fmtSigned, fmtVar, fmtWeight, negligibleVar } from "../core/format.js";
-import { chiSquareCDF, normalQuantile, tCritical } from "../core/utils.js";
+import { chiSquareCDF, normalCritical, normalQuantile, tCritical } from "../core/utils.js";
 import { Z_95 } from "../core/constants.js";
 import { isEstimate, SOURCES, SUMMARY_FIELDS } from "../core/convert.js";
 import { leaveOneOut, estimatorComparison } from "../stats/influence.js";
@@ -1775,6 +1775,9 @@ export function mvStudyData(rows, alpha = 0.05) {
 // the league table, which are names and so plain text too.
 // A comparison "a vs b" is the effect of a relative to b; odds, risk and rate ratios are back-transformed.
 
+// Are the numbers of participants known? Not for rate ratios, whose arms have a time, nor if the data are reported effects, whose studies have no numbers of their arms
+export const networkHasN = ({ measure, arms }) => arms.data !== "effects" && measure !== "IRR";
+
 // low and high: what a value below and above no difference says of the first of the two treatments
 export const NETWORK_MEASURES = {
   OR:  { name: "Odds ratio (OR)", effect: "Odds ratio", a: "An", ratio: true, low: "lower odds of the event", high: "higher odds" },
@@ -1783,6 +1786,7 @@ export const NETWORK_MEASURES = {
   MD:  { name: "Mean difference (MD)", effect: "Mean difference", a: "A", low: "a lower mean", high: "a higher mean" },
   SMD: { name: "Standardized mean difference (SMD)", effect: "SMD", a: "An", low: "a lower mean", high: "a higher mean" },
   IRR: { name: "Rate ratio (IRR)", effect: "Rate ratio", a: "A", ratio: true, low: "a lower rate of events", high: "a higher rate" },
+  HR:  { name: "Hazard ratio (HR)", effect: "Hazard ratio", a: "A", ratio: true, low: "a lower hazard of the event", high: "a higher hazard" },
 };
 export const NETWORK_LABELS = { events: "Events", n: "n", mean: "Mean", sd: "SD", time: "Person-time" };
 
@@ -1812,8 +1816,7 @@ export function networkSummaryData(args) {
   // τ² and I² with their intervals, written as in Standard mode; without df there are none
   const withLevel = (limits, one) => noDf ? "" : `, ${fmtLevel(alpha)} CI ${fmtInterval(...limits, one)}`;
   const tau2 = noDf ? "— (cannot be estimated)" : fmtVar(res.tau2, res.typical), tau2CI = withLevel(res.tauCI, x => fmtVar(x, res.typical));
-  const size = measure === "IRR" ? "time" : "n";
-  const total = arms.studies.reduce((sum, study) => sum + study.arms.reduce((s, a) => s + a[size], 0), 0);
+  const size = networkHasN(args) ? "n" : "time", total = arms.studies.reduce((sum, study) => sum + study.arms.reduce((s, a) => s + a[size], 0), 0);
   const studies = ["Studies", fmtCount(res.k)], treatments = ["Treatments", fmtCount(t)], tau = [`τ² (${method})`, tau2 + tau2CI], named = ["Measure", M.name];
   const rows = [
     named,
@@ -1821,7 +1824,7 @@ export function networkSummaryData(args) {
     studies, treatments,
     ["Designs", fmtCount(res.designs.length)],
     ["Comparisons with direct evidence", `${fmtCount(pairs)} of ${fmtCount(t * (t - 1) / 2)}`],
-    [measure === "IRR" ? "Person-time" : "Participants", networkTotal(total)],
+    ...(arms.data === "effects" ? [] : [[size === "time" ? "Person-time" : "Participants", networkTotal(total)]]),
     ["Reference treatment", res.treatments[reference]],
     tau,
     ["τ", noDf ? "—" : negligibleVar(res.tau2, res.typical) ? fmt(0) : fmtEst(Math.sqrt(res.tau2))],
@@ -1863,7 +1866,7 @@ export const networkTotal = n => Number.isInteger(n) ? fmtCount(n) : fmtEst(n);
 
 // The lines below the two plots, on the screen and in the reports
 export const networkGraphNote = ({ measure, res, arms }) =>
-  `Area of a circle = ${measure === "IRR" ? "number of studies" : "number of participants"} with the treatment; width of a line = number of studies that compare the two. No line: none of the studies used compares them directly.`
+  `Area of a circle = ${networkHasN({ measure, arms }) ? "number of participants" : "number of studies"} with the treatment; width of a line = number of studies that compare the two. No line: none of the studies used compares them directly.`
   + (res.designs.some(d => d.treatments.length > 2) ? " A study with three arms or more counts in the line of each pair of its treatments." : "")
   + (networkSizes({ measure, res, arms }).raised ? " The smallest circles or lines are drawn larger than their number, so that they can be seen." : "");
 export const networkForestNote = args =>
@@ -1872,17 +1875,17 @@ export const networkForestNote = args =>
 
 /**
  * What the network graph draws: areas in proportion to `size` and widths in proportion to `k`, but nothing so small that it cannot be seen
- * @returns {{ R, nodes: { name, size, k, r }[], lines: { a, b, k, multi, width }[], raised }} R: radius of the circle on which the treatments stand, in px; size: participants, or studies for rate ratios (which have no n);
+ * @returns {{ R, nodes: { name, size, k, r }[], lines: { a, b, k, multi, width }[], raised }} R: radius of the circle on which the treatments stand, in px; size: participants, or studies without their numbers (networkHasN());
  *   multi: how many of the k studies have more than two arms; raised: is something drawn larger than its number?
  */
 export function networkSizes({ measure, res, arms }) {
   const MOST_R = 24, LEAST_R = 3, MOST_W = 10, LEAST_W = 0.8, STEP = 2;                    // px; STEP: the width of one study, as long as the widest line allows it
   const t = res.treatments.length, R = Math.max(t === 2 ? 70 : 120, 26 / Math.sin(Math.PI / t)), rMax = Math.min(MOST_R, 0.76 * R * Math.sin(Math.PI / t));   // neighbours never touch
-  const nodes = res.treatments.map(name => ({ name, k: 0, size: 0 })), lines = [], at = new Map(res.treatments.map((name, i) => [name, i])), multi = new Map();
+  const nodes = res.treatments.map(name => ({ name, k: 0, size: 0 })), lines = [], at = new Map(res.treatments.map((name, i) => [name, i])), multi = new Map(), hasN = networkHasN({ measure, arms });
   for (const { arms: own } of arms.studies) for (const a of own) {
     const i = at.get(a.treatment);
     nodes[i].k++;
-    nodes[i].size += measure === "IRR" ? 1 : a.n;
+    nodes[i].size += hasN ? a.n : 1;
     if (own.length > 2) for (const b of own) if (at.get(b.treatment) > i) { const key = `${i} ${at.get(b.treatment)}`; multi.set(key, (multi.get(key) ?? 0) + 1); }
   }
   res.direct.forEach((row, a) => row.forEach((k, b) => { if (a < b && k) lines.push({ a, b, k, multi: multi.get(`${a} ${b}`) ?? 0 }); }));
@@ -1999,9 +2002,23 @@ export function networkSplitData(args) {
   return { ...table, rows, note };
 }
 
-/** The arms of the studies that are used, and what is left out (args.excluded: { label, reason }) */
+const networkLeftOut = (excluded = []) => excluded.length ? `Left out: ${excluded.map(e => `${e.label} (${e.report ?? e.reason})`).join("; ")}.` : "";
+
+// Of reported effects: one row per comparison
+function networkEffectData({ measure, alpha, arms, excluded }) {
+  const M = NETWORK_MEASURES[measure], z = normalCritical(alpha), groups = [];
+  const rows = arms.studies.flatMap((study, s) => {
+    groups.push(s ? groups[s - 1] + arms.studies[s - 1].rows.length : 0);
+    return study.rows.map(({ treat1, treat2, yi, sei }) => [study.study, treat1, treat2, netValue(M, yi, sei), netInterval(M, yi - z * sei, yi + z * sei, sei)]);
+  });
+  const note = ["The reported effect of treatment 1 against treatment 2. The CIs follow from the reported SE or 95% CI and use the normal distribution.", networkLeftOut(excluded)].filter(Boolean).join(" ");
+  return { id: "studies", title: "Study data", help: "net.studies", headers: ["Study", "Treatment 1", "Treatment 2", M.effect, `${fmtLevel(alpha)} CI`], rows, textColumns: [1, 2], groups, note };
+}
+
+/** The arms of the studies that are used (or the reported comparisons), and what is left out (args.excluded: { label, reason }) */
 export function networkStudyData(args) {
-  const { measure, alpha, arms, excluded = [] } = args, M = NETWORK_MEASURES[measure], inputs = NETWORK_INPUTS[measure], z = normalQuantile(1 - alpha / 2);
+  if (args.arms.data === "effects") return networkEffectData(args);
+  const { measure, alpha, arms, excluded } = args, M = NETWORK_MEASURES[measure], inputs = NETWORK_INPUTS[measure], z = normalQuantile(1 - alpha / 2);
   const groups = [];                                        // the first row of each study
   const rows = arms.studies.flatMap((study, s) => {
     groups.push(s ? groups[s - 1] + arms.studies[s - 1].arms.length : 0);
@@ -2016,7 +2033,7 @@ export function networkStudyData(args) {
     "Each arm is compared with the first arm of its study, which has —. The CIs of single studies use the normal distribution.",
     measure === "SMD" ? "The SMD uses one SD for each study, pooled over all its arms." : "",
     arms.studies.some(s => s.zero) ? "* A study with a zero cell: 0.5 is added before the effects are calculated. The numbers are shown as typed." : "",
-    excluded.length ? `Left out: ${excluded.map(e => `${e.label} (${e.report ?? e.reason})`).join("; ")}.` : "",
+    networkLeftOut(excluded),
   ].filter(Boolean).join(" ");
   return { id: "studies", title: "Study data", help: "net.studies", headers: ["Study", "Treatment", ...inputs.map(key => NETWORK_LABELS[key]), `${M.effect} vs first arm`, `${fmtLevel(alpha)} CI`], rows, textColumns: [1], groups, note };
 }

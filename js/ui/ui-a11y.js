@@ -154,12 +154,14 @@ const _inputTables = [];
 /**
  * Names every field and button of an input table by its column and its row ("yi, Smith 2001", or "yi, row 3" without
  * a label), and keeps the names right when rows are added, removed or moved and when the columns change.
- * @param {HTMLTableElement} table      first row: the column headers
- * @param {number}           idColumns  how many columns at the left name the row (their own cells are named by number)
- * @param {string}           what       what a row is
+ * @param {HTMLTableElement} table  first row: the column headers
+ * @param {{idColumns: number, what?: string} | function} naming  how many columns at the left name the row (their own cells are named by number),
+ *   and what a row is ("study"); a function that returns them if they change with the table
  */
-export function watchInputTable(table, idColumns, what = "study") {
+export function watchInputTable(table, naming) {
+  const nowNamed = () => typeof naming === "function" ? naming() : naming;
   const name = () => {
+    const { idColumns, what = "study" } = nowNamed();
     const [head, ...all] = table.querySelectorAll("tr");
     if (!head) return;
     const cells = [...head.cells];
@@ -194,7 +196,7 @@ export function watchInputTable(table, idColumns, what = "study") {
   };
   new window.MutationObserver(soon).observe(table, { childList: true, subtree: true, attributes: true, attributeFilter: ["inert", "data-from"] });
   table.addEventListener("input", e => {
-    if (!(e.target.closest("td")?.cellIndex < idColumns)) return;   // only a label changes names
+    if (!(e.target.closest("td")?.cellIndex < nowNamed().idColumns)) return;   // only a label changes names
     clearTimeout(typing);
     typing = setTimeout(name, 200);
   });

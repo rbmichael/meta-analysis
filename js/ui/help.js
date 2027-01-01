@@ -1655,11 +1655,21 @@ export const HELP = {
 
   "net.measure": {
     title: "Measure (network)",
-    body:  "What the treatments are compared with. The columns of the table follow it, with one row for each arm of a study.\n\n" +
-           "Odds ratio, risk ratio and risk difference: events and n. Mean difference and standardized mean difference: mean, SD and n. " +
-           "Rate ratio: events and person-time.\n\n" +
+    body:  "What the treatments are compared with. The columns of the table follow it.\n\n" +
+           "With one row for each arm of a study: events and n for the odds ratio, risk ratio and risk difference; mean, SD and n for the mean difference and " +
+           "the standardized mean difference; events and person-time for the rate ratio. The hazard ratio needs reported effects, one row per comparison: see Data.\n\n" +
            "Write the name of a study the same way in all its rows, and the name of a treatment the same way in all studies. " +
            "What you typed in a column that the new measure lacks is kept, and comes back with a measure that has it.",
+  },
+
+  "net.data": {
+    title: "Data (network)",
+    body:  "What the studies report. Study arms: one row for each arm, with its numbers. Reported effects: one row for each comparison, with the effect of " +
+           "treatment 1 against treatment 2 and its 95% CI or its SE. If a study reports the numbers of its arms, study arms are the better choice.\n\n" +
+           "Type ratios (HR, OR, RR, IRR) and their CI as ratios. Their SE is that of the logarithm. If both a CI and an SE are typed, the SE is used, and the study is left " +
+           "out if the two differ by more than 10%. The CI must be a 95% CI, whatever CI width is set for the results.\n\n" +
+           "A study with three treatments needs all three comparisons, one with four needs six. Hazard ratios are always reported effects. " +
+           "Each kind of data keeps its own rows when you change this menu.",
   },
 
   "net.method": {
@@ -1709,7 +1719,7 @@ export const HELP = {
   "net.graph": {
     title: "Network graph",
     body:  "Which treatments have been compared, and by how much evidence. Each circle is a treatment, and its area shows how many participants received it " +
-           "(for rate ratios: how many studies have it). A line joins two treatments that at least one study compares, and its width shows how many studies do.\n\n" +
+           "(for rate ratios and reported effects: how many studies have it). A line joins two treatments that at least one study compares, and its width shows how many studies do.\n\n" +
            "Two treatments without a line are only compared indirectly, through the others. The circles stand in the order of the table, clockwise from the top. " +
            "Point at a circle or a line for its numbers.",
   },
@@ -1757,7 +1767,7 @@ export const HELP = {
   "net.studies": {
     title: "Study data (network)",
     body:  "The arms of the studies that are used, as typed, and the effect of each arm against the first arm of its study, with its confidence " +
-           "interval. Studies and rows that are left out are listed below the table, with the reason.",
+           "interval. With reported effects: the comparisons of these studies, with their confidence intervals. Studies and rows that are left out are listed below the table, with the reason.",
   },
 
 };

@@ -10,7 +10,7 @@
 // =============================================================================
 import { execFile } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { $, window, until, choose, fill, fillMV, fillNetwork, addModerator, upload, run, download, report, screenText, htmlText, wordText, chk, finish } from "./ui-test-env.mjs";
+import { $, window, until, choose, fill, fillMV, fillNetwork, fillEffects, addModerator, upload, run, download, report, screenText, htmlText, wordText, chk, finish } from "./ui-test-env.mjs";
 import { currentMode } from "../../ui/ui-mode.js";
 
 const Y = [[.05, .01], [.12, .012], [-.1, .015], [.2, .02], [.35, .04], [.3, .05], [.62, .08], [.7, .1], [.95, .14], [1.1, .2]];
@@ -38,6 +38,7 @@ const ANALYSES = {
   "multivariate CS": { mv: MV.slice(0, 6), set: { mvRho: "0" } },
   "network, odds ratios": { net: "OR", rows: ARMS, set: { netReference: "z", netDirection: "small", ciLevel: "90" } },
   "network, means": { net: "MD", rows: ARMS.map(([s, t, mean, n]) => [s, t, mean, 2 + mean / 10, n]), set: { netMethod: "PM", netCiMethod: "t" } },
+  "network, reported effects": { effects: "HR", rows: [["A", "x", "y", 0.8, 0.6, 1.07, ""], ["B", "y", "z", 1.2, "", "", 0.2], ["C", "x", "z", 0.9, "", "", 0.25], ["D", "x", "z", 2, 0.6, 1, ""]], set: { netDirection: "large" }, says: "Left out: D (" },
   "a row left out": { type: "SMD", rows: [["A", 5, 1, 20, 4, 1.2, 22, "", ""], ["No SD", 6, "", 25, 5, 1.1, 25, "", ""], ["B", 5.5, 1.1, 30, 4.9, 1, 31, "", ""]], says: "Left out: No SD (" },
   "two studies": { type: "SMD", rows: [["A", 5, 1, 20, 4, 1.2, 22, "", ""], ["B", 5.5, 1.1, 30, 4.9, 1, 31, "", ""]] },
   "selection model": { type: "GENERIC", rows: generic(10), set: { selMode: "mle", selWeightFn: "power", bayesPreset: "sceptical" } },
@@ -47,7 +48,7 @@ const ANALYSES = {
 };
 
 const removeAll = id => { for (let b; (b = $(id).querySelector("button"));) b.click(); };
-const settings = [...$("inputControls").querySelectorAll("select, input"), $("cumulativeOrder")].filter(el => !/^(preview|modName|modType|interactTerm|scaleMod|robDomainInput|mvModName|bayesPreset|effectType|netMeasure)/.test(el.id));
+const settings = [...$("inputControls").querySelectorAll("select, input"), $("cumulativeOrder")].filter(el => !/^(preview|modName|modType|interactTerm|scaleMod|robDomainInput|mvModName|bayesPreset|effectType|netMeasure|netData)/.test(el.id));
 const defaults = settings.map(el => el.type === "checkbox" ? el.checked : el.value);
 const setAll = (set = {}) => {
   const put = (el, v) => {
@@ -66,7 +67,9 @@ const type = a => {
   $("modeStandard").click();
   for (const id of ["modTags", "scaleModTags", "robDomainTags", "mvModTags"]) removeAll(id);
   setAll();
-  if (a.net) fillNetwork(a.net, a.rows);
+  // The other kind of network data is emptied first: the page says so if it has rows
+  if (a.net) { fillEffects(a.net, []); fillNetwork(a.net, a.rows); }
+  else if (a.effects) { fillNetwork("OR", []); fillEffects(a.effects, a.rows); }
   else if (a.mv) fillMV(a.mv.map((r, i) => a.values ? [...r, a.values[i]] : r), a.mods);
   else {
     fill(a.type, a.rows);
@@ -117,7 +120,7 @@ if (process.argv[2] === "fresh") {
 }
 
 const PART = process.argv[2];
-const FROM_SESSION = ["everything", "network, odds ratios", "multivariate CS", "network, means", "location-scale", "Mantel-Haenszel", "multivariate UN", "GLMM", "medians", "means", "GLMM regression", "selection model"];
+const FROM_SESSION = ["everything", "network, reported effects", "network, odds ratios", "multivariate CS", "network, means", "location-scale", "Mantel-Haenszel", "multivariate UN", "GLMM", "medians", "means", "GLMM regression", "selection model"];
 const FROM_CSV     = ["odds ratios", "network, means", "network, odds ratios", "regression", "multivariate UN", "fewer studies", "multivariate CS", "GLMM", "medians", "two studies"];
 const queue = PART === "2" ? [...new Set([...FROM_SESSION, ...FROM_CSV])] : Object.keys(ANALYSES), fresh = {}, waiting = {};
 for (const name of queue) fresh[name] = new Promise(r => { waiting[name] = r; });
@@ -168,7 +171,7 @@ for (const name of PART === "1" ? [] : FROM_SESSION) {
 }
 for (const name of PART === "1" ? [] : FROM_CSV) {
   if (ANALYSES[name].mv) $("modeMultivariate").click();
-  if (ANALYSES[name].net) { $("modeNetwork").click(); choose("netMeasure", ANALYSES[name].net); }     // the file fits OR, RR and RD alike
+  if (ANALYSES[name].net) { fillEffects(ANALYSES[name].net, []); choose("netData", "arms"); }     // the measure too: the file fits OR, RR and RD alike
   await upload("csvFile", "data.csv", csv[name]);
   if (ANALYSES[name].type) choose("previewEffectType", ANALYSES[name].type);
   $("previewImport").click();

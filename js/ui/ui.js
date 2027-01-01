@@ -133,7 +133,7 @@ import {
   renderMVModTags, rebuildMVTableHeaders, addMVRow,
   buildMVReportHTML, mvForestSVGs, mvDownloadHTML, mvOpenPrintPreview, clearMV, updateMVValidationWarnings,
 } from "./ui-mv.js";
-import { clearNetwork, clearNetworkResults, commitImportNetwork, fillNetworkTable, gatherNetworkState, initNetwork, networkCSV, networkState, populateNetworkExample, redrawNetworkPlots, runNetworkAnalysis, setNetworkReference, updateNetworkWarnings } from "./ui-network.js";
+import { clearNetwork, clearNetworkResults, clearNetworkTable, commitImportNetwork, fillNetwork, gatherNetworkState, initNetwork, networkCSV, networkImportNotes, networkRowNaming, networkState, populateNetworkExample, redrawNetworkPlots, runNetworkAnalysis, setNetworkReference, updateNetworkWarnings } from "./ui-network.js";
 import { exportSVG, exportPNG, exportTIFF, withLightColours } from "../io/export.js";
 import { HELP_LABELS } from "./help-labels.js";
 // report.js (81 KB) and docx.js (51 KB) are loaded on first export click.
@@ -203,7 +203,7 @@ function _buildSession() {
 
 // Return true if the session has any data worth preserving.
 function _autosaveHasData(session) {
-  if (session.studies?.length > 0 || session.network?.rows?.length > 0) return true;     // both without empty rows
+  if (session.studies?.length > 0 || session.network?.rows?.length > 0 || session.network?.effects?.length > 0) return true;     // all without empty rows
   return !!session.mv?.rows?.some(r => [r.study_id, r.outcome_id, r.yi, r.vi, ...Object.values(r.mods ?? {})].some(Boolean));
 }
 
@@ -941,7 +941,7 @@ defineModes({
   network: {
     rows:       () => document.querySelectorAll("#netTableBody tr"),
     validate:   () => updateNetworkWarnings(),
-    clearTable: () => clearNetwork(),
+    clearTable: () => clearNetworkTable(),
     takesFile:  pending => !!pending?.network,
     importName: "Import to Network Table",
     importFile: pending => { commitImportNetwork(pending.parsed, pending.network); cancelImport(); },
@@ -1372,7 +1372,7 @@ document.getElementById("draftStartFresh").addEventListener("click", () => {
   }
   _discardPending = false;
 
-  resetControls([...MAIN_SETTINGS, ...ADVANCED_SETTINGS, ...MV_SETTINGS, "netMeasure", ...NETWORK_SETTINGS, "plotTheme"]);
+  resetControls([...MAIN_SETTINGS, ...ADVANCED_SETTINGS, ...MV_SETTINGS, "netMeasure", "netData", ...NETWORK_SETTINGS, "plotTheme"]);
   appState.plotTheme = "default";
   storeItem("fosma-plot-theme", null);
   document.getElementById("effectType").value = "SMD";   // as on the first visit
@@ -1817,7 +1817,7 @@ const ADVANCED_SETTINGS = ["ciLevel", "mccMethod", "cumulativeOrder", "tfEstimat
   "selMode", "selPreset", "selSides", "selWeightFn", "selDirection", "selCuts", "selWeights",
   "bayesPreset", "bayesMu0", "bayesSigmaMu", "bayesSigmaTau", "clusterCorrection", "rveWeighting", "rveRho", "threeLevelMethod", "fsnTrivial"];
 const MV_SETTINGS       = ["mvStruct", "mvMethod", "mvCiMethod", "mvSlopes", "mvRho"];   // and ciLevel, which all modes use
-const NETWORK_SETTINGS  = ["netMethod", "netCiMethod", "netReference", "netDirection"];      // also ciLevel; and netMeasure, on which the table depends, like effectType
+const NETWORK_SETTINGS  = ["netMethod", "netCiMethod", "netReference", "netDirection"];      // also ciLevel; and netMeasure and netData, on which the table depends, like effectType
 
 // The confidence level has a menu in each mode. The analyses, sessions and reports read #ciLevel, so the others must always show the same.
 // Called after every change of one; `from` is the one that was changed
@@ -1897,7 +1897,7 @@ function _checkNetworkBadge() {
   document.getElementById("netSettings").classList.toggle("settings-modified", custom);
 }
 
-// The measure stays, as the effect type does
+// The measure and the kind of data stay, as the effect type does
 document.getElementById("resetNetwork").addEventListener("click", () => {
   resetControls([...NETWORK_SETTINGS, "ciLevel"]);
   updateNetworkWarnings();
@@ -1982,9 +1982,10 @@ function applySession(session) {
   // Apply settings. Those that the session lacks (older versions) get their default, not the value of the previous data.
   // So does a choice that is not one of the choices here, and a value of the wrong kind: these are listed in `unusable`.
   // A typed value is taken as it was typed, also if it cannot be used; the field then says why.
-  resetControls([...MAIN_SETTINGS, ...ADVANCED_SETTINGS, ...MV_SETTINGS, "netMeasure", ...NETWORK_SETTINGS]);
+  resetControls([...MAIN_SETTINGS, ...ADVANCED_SETTINGS, ...MV_SETTINGS, "netMeasure", "netData", ...NETWORK_SETTINGS]);
   const s = settings;
   const unusable = [];
+  let otherData = "";
   const el = id => document.getElementById(id);
   const isText = v => typeof v === "string" || (typeof v === "number" && isFinite(v));
   const choose = (id, value, label) => {
@@ -2137,7 +2138,8 @@ function applySession(session) {
     choose("netMethod",    network.method,    "network τ² method");
     choose("netCiMethod",  network.ciMethod,  "network CI method");
     choose("netDirection", network.direction, "network direction (which values are better)");
-    fillNetworkTable(el("netMeasure").value, network.rows ?? []);
+    choose("netData",      network.data,      "network data");
+    otherData = fillNetwork({ arms: network.rows, effects: network.effects });      // study arms with a measure that only reported effects have
     if (isText(network.reference)) setNetworkReference(String(network.reference));       // also one that the table lacks: a message says so
     else if (network.reference !== undefined) unusable.push("network reference treatment");
   }
@@ -2148,8 +2150,7 @@ function applySession(session) {
   _checkAdvancedBadge();
   _checkMvBadge();
   readTypedSettings();
-  const settingsProblem = unusable.length
-    ? `The session has values that cannot be used, so the defaults apply instead: ${unusable.join(", ")}.` : "";
+  const settingsProblem = [unusable.length && `The session has values that cannot be used, so the defaults apply instead: ${unusable.join(", ")}.`, otherData].filter(Boolean).join(" ");
   return { profile, savedStudies, settingsProblem };
 }
 
@@ -2386,6 +2387,7 @@ function init() {
     clearScaleModerators: () => { scaleModerators = []; renderScaleModTags(); },
     undoable,
     onPreviewChanged: _nameImportButton,
+    networkImportNotes,
     importTarget: _importTarget,
   });
 
@@ -2417,9 +2419,9 @@ function init() {
   setTooltipElement(document.getElementById("tooltip"));
 
   // Names that change with the content, and messages that appear (ui-a11y.js)
-  watchInputTable(document.getElementById("inputTable"), 1);
-  watchInputTable(document.getElementById("mvTable"), 2);
-  watchInputTable(document.getElementById("netTable"), 2, "arm");
+  watchInputTable(document.getElementById("inputTable"), { idColumns: 1 });
+  watchInputTable(document.getElementById("mvTable"), { idColumns: 2 });
+  watchInputTable(document.getElementById("netTable"), networkRowNaming);
   watchContent(document.getElementById("outputSection"));
   watchContent(document.getElementById("importPreview"));
   watchScrollBoxes();

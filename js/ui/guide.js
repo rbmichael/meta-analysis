@@ -3892,8 +3892,7 @@ indirect comparison is less precise than a direct one from studies of the same s
 
 <p><strong>Input layout:</strong> Switch to <em>Network</em> mode with the buttons at the top of the input panel. The
 table has one row for each arm of a study: the study, the treatment, and the numbers of that arm. The columns follow the
-measure: events and n (OR, RR, RD), mean, SD and n (MD, SMD), or events and person-time (rate ratio). There is no column
-for a ready effect or contrast.</p>
+measure: events and n (OR, RR, RD), mean, SD and n (MD, SMD), or events and person-time (rate ratio).</p>
 
 <ul>
   <li>Write the name of a study the same way in all its rows, and the name of a treatment the same way in all studies.
@@ -3908,21 +3907,36 @@ for a ready effect or contrast.</p>
   everybody has the event; with the RR and the rate ratio, a study without any event.</li>
 </ul>
 
-<p>A CSV file can be imported in this mode: one row per arm, with the columns study and treatment, and those of the
+<p><strong>Reported effects:</strong> if the studies report only effects, choose <em>Reported effects</em> under
+<em>Data</em>. This is the only way for hazard ratios. The table then has one row for each comparison: the study,
+treatment 1, treatment 2, the effect of treatment 1 against treatment 2, and its 95% CI or its SE. Ratios (HR, OR, RR,
+IRR) and their CIs are typed as ratios, and their SE is that of the logarithm. The SE is used if both are given.</p>
+
+<ul>
+  <li>A study with three treatments or more needs a row for every pair of them: three for three treatments, six for four.
+  The reported numbers then give the correlation of the comparisons, so nothing has to be assumed.</li>
+  <li>Left out, with the reason: a study in which a comparison is missing or cannot be read, an effect is outside its CI,
+  the SE and the CI differ by more than 10%, or the SEs contradict each other.</li>
+  <li>If the effects of a study with three treatments or more do not fit together by more than 0.15 SE, the study is used,
+  with a message that asks to check it.</li>
+</ul>
+
+<p>A CSV file with study arms can be imported in this mode: one row per arm, with the columns study and treatment, and those of the
 measure. The studies must connect all treatments. If the network has separate parts, there are no results, and a
 message below the table names the parts.</p>
 
-<p><strong>Settings:</strong> the measure, the τ² estimator (<a href="#guide-network-assumptions">one τ² for all
+<p><strong>Settings:</strong> the measure, the kind of data, the τ² estimator (<a href="#guide-network-assumptions">one τ² for all
 comparisons</a>), the CI method and CI width, the reference treatment, and whether small or large values are better, which
 is needed only to <a href="#guide-network-ranking">rank the treatments</a>. See also
 <a href="#guide-network-results">reading the results</a> and <a href="#guide-network-inconsistency">direct and indirect
 evidence</a>.</p>
 
 <p><strong>The network graph</strong> shows which treatments have been compared: a circle for each treatment, with an
-area according to its participants (for rate ratios, its studies), and a line for each pair that at least one study
+area according to its participants (for rate ratios and reported effects, its studies), and a line for each pair that at least one study
 compares, with a width according to the number of studies.</p>
 
-<p><strong>Limits of this version:</strong> arm data only (no contrasts, hazard ratios or medians); random effects only,
+<p><strong>Limits of this version:</strong> study arms and reported effects cannot be combined in one network, and medians
+cannot be used; random effects only,
 without a common-effect, Mantel-Haenszel or GLMM model; no network meta-regression or components; no funnel plot, net
 heat plot, contribution of studies or rank probabilities (SUCRA).</p>`,
         citations: [
@@ -4090,6 +4104,7 @@ export const HELP_TO_GUIDE = {
   "mv.rho":           "guide-multivariate",
   "mv.slopes":        "guide-multivariate",
   "net.measure":      "guide-network",
+  "net.data":         "guide-network",
   "net.method":       "guide-network-assumptions",
   "net.ci":           "guide-network-results",
   "net.reference":    "guide-network-results",

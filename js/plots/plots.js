@@ -133,7 +133,7 @@ import { Z_95 } from "../core/constants.js";
 import { PLOT_THEMES, ROB_COLORS, ROB_BORDERS, BW_DASHES } from "./plotThemes.js";
 import { networkComparison, rcsBasis, studyWeights, validStudies } from "../stats/analysis.js";
 import { fmt, fmtCount, fmtEst, fmtInterval, fmtLevel, fmtP_APA, fmtPct, fmtWeight } from "../core/format.js";
-import { GLMM_MARKER_NOTE, ESTIMATE_MARK, forestEstimateNote, estimatedPointName, hasEstimates, sdScaleNote, ciMethodName, seName, NETWORK_MEASURES, networkEstimatesData, networkOrder, networkSizes, networkTotal } from "../io/sections.js";
+import { GLMM_MARKER_NOTE, ESTIMATE_MARK, forestEstimateNote, estimatedPointName, hasEstimates, sdScaleNote, ciMethodName, seName, NETWORK_MEASURES, networkHasN, networkEstimatesData, networkOrder, networkSizes, networkTotal } from "../io/sections.js";
 import { escapeHTML } from "../core/utils-html.js";
 import { textWidth, fitText, wrapText, nameColumn, effectDomain, cutDomain, effectTicks, tickLabel, placeLabels } from "./plotHelpers.js";
 
@@ -4690,9 +4690,9 @@ const boxAt = (x, y, w, h) => ({ x0: x - w / 2, x1: x + w / 2, y0: y - h / 2, y1
 const countOf = (n, one, many) => `${networkTotal(n)} ${n === 1 ? one : many}`;
 
 export function drawNetworkGraph(args, options = {}) {
-  const T = PLOT_THEMES[options.theme] ?? PLOT_THEMES["default"], { res, measure } = args, t = res.treatments.length, family = T.fontFamily;
+  const T = PLOT_THEMES[options.theme] ?? PLOT_THEMES["default"], { res } = args, t = res.treatments.length, family = T.fontFamily;
   const svg = initSvg("#networkGraph", "Network graph", T);
-  const NAME_PX = parseFloat(FONT_SIZE.axisLabel), LINE_H = NAME_PX + 2, NAME_W = 170, NUMBERS_UP_TO = 10, byStudies = measure === "IRR";
+  const NAME_PX = parseFloat(FONT_SIZE.axisLabel), LINE_H = NAME_PX + 2, NAME_W = 170, NUMBERS_UP_TO = 10, byStudies = !networkHasN(args);
 
   // ----------- LAYOUT ----------- the middle of the circle is (0, 0) until the size of the drawing is known
   const step = 2 * Math.PI / t, { R, nodes, lines } = networkSizes(args);

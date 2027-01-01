@@ -57,6 +57,7 @@ let _cb = {
   removeScaleModerator: (_name) => {},
   clearScaleModerators: () => {},
   onPreviewChanged:     () => {},  // the file in the import preview, or how it is read, has changed
+  networkImportNotes:   () => [],          // what a file with study arms changes besides the rows that are shown, as texts
   importTarget:         () => "standard",  // the mode whose table the file in the preview goes into
   undoable:             (_text, action) => action(),   // runs an action that removes typed data, and offers to undo it
 };
@@ -992,6 +993,7 @@ function previewMessages(type) {
     notes.push(`Not imported, because ${unnamed.length === 1 ? "it has" : "they have"} no column name: column ${unnamed.join(", ")}.`);
   if (target === "network") {
     const used = Object.values(network.columns), others = headers.filter((h, i) => h && !used.includes(i));
+    notes.push(..._cb.networkImportNotes(network));
     if (others.length) notes.push(`Not imported, because Network mode does not use ${others.length === 1 ? "it" : "them"}: ${others.map(oneLine).join(", ")}.`);
     return { problems, notes };
   }

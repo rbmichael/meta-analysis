@@ -55,7 +55,7 @@
 // imports are circular (regression → analysis → network → regression) but safe: they are only called inside function bodies.
 // =============================================================================
 
-import { hedgesJ, normalSF, normalQuantile, tCDF, tCritical, chiSquareCDF } from "../core/utils.js";
+import { hedgesJ, normalCritical, normalSF, tCDF, tCritical, chiSquareCDF } from "../core/utils.js";
 import { MIN_VAR } from "../core/constants.js";
 import { wls, separateHeavy, cholFactor, jacobiEigen, symmetricEigen } from "../core/linalg.js";
 import { tau2_metaReg, typicalVariance, qProfileLimits } from "./regression.js";
@@ -496,7 +496,7 @@ export function networkMeta(studies, { method = "REML", ciMethod = "normal", alp
     tau2, tau2Boundary: tau2 === 0,
     convergence: { converged: found.converged, iters: found.iters, maxIters: found.maxIters, reason: found.converged ? null : "max_iters", source: "tau2_" + method },
     tauCI, I2: 100 * tau2 / (tau2 + typical), I2CI: tauCI.map(x => 100 * (x / (x + typical))), typical, Q, Qp: df > 0 ? 1 - chiSquareCDF(Q, df) : NaN,
-    crit: isT ? tCritical(df, alpha) : normalQuantile(1 - alpha / 2), dist: isT ? "t" : "z", noT: ciMethod === "t" && !isT, predCrit: df > 0 ? tCritical(df, alpha) : NaN,
+    crit: isT ? tCritical(df, alpha) : normalCritical(alpha), dist: isT ? "t" : "z", noT: ciMethod === "t" && !isT, predCrit: df > 0 ? tCritical(df, alpha) : NaN,
     method, ciMethod, alpha, blocks,
   };
 }

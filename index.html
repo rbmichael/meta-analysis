@@ -205,6 +205,11 @@
             <option value="MD">Mean difference (MD)</option>
             <option value="SMD">Standardized mean difference (SMD)</option>
             <option value="IRR">Rate ratio (IRR)</option>
+            <option value="HR">Hazard ratio (HR)</option>
+          </select></span>
+          <span class="strip-label"><label for="netData">Data</label><button class="help-btn" data-help="net.data" title="Help">?</button><select id="netData">
+            <option value="arms" selected>Study arms</option>
+            <option value="effects">Reported effects</option>
           </select></span>
           <span class="strip-label"><label for="netMethod">τ²</label><button class="help-btn" data-help="net.method" title="Help">?</button><select id="netMethod">
             <option value="REML" selected>REML – Restricted Maximum Likelihood</option>
@@ -621,8 +626,10 @@
         <div id="mvValidationWarnings"></div>
       </div>
 
-      <!-- Network input table: one row per study arm. Its columns are those of the measure, see ui-network.js -->
+      <!-- Network input table: one row per study arm, or one per comparison. Its columns and the texts above it depend on the measure and the kind of data, see ui-network.js -->
       <div id="netTableWrap" data-for-mode="network" style="display:none">
+        <p id="netDataLock" class="data-note" hidden></p>
+        <p id="netDataNote" class="data-note" hidden></p>
         <div id="netTableScroll" style="overflow-x:auto">
           <table id="netTable" data-measure="OR" aria-label="Study data, one row per study and treatment">
             <thead><tr id="netTableHead"></tr></thead>

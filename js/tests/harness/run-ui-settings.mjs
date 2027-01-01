@@ -11,7 +11,7 @@
 // That the numbers are right is tested elsewhere (run-crosscheck.mjs, run-ui-datasets.mjs).
 // =============================================================================
 import { readFileSync } from "node:fs";
-import { $, window, until, choose, fill, fillMV, fillNetwork, addModerator, run, report, screenText, htmlText, wordText, reportPlots, chk, finish } from "./ui-test-env.mjs";
+import { $, window, until, choose, fill, fillMV, fillNetwork, fillEffects, addModerator, run, report, screenText, htmlText, wordText, reportPlots, chk, finish } from "./ui-test-env.mjs";
 
 const REF = JSON.parse(readFileSync(new URL("../ui_reference.json", import.meta.url)));
 const PART = process.argv[2];
@@ -323,18 +323,23 @@ if (!PART || PART === "3") {
   // Network mode, against the same settings in R: τ² and the limits of every comparison. Each row: the setting, what the summary on screen says, and
   // what both reports say
   console.log("--- Network ---");
-  const { networks, analyses } = JSON.parse(readFileSync(new URL("../crosscheck_network.json", import.meta.url)));
+  const { networks, analyses, contrasts } = JSON.parse(readFileSync(new URL("../crosscheck_network.json", import.meta.url)));
   const { networkState } = await import("../../ui/ui-network.js"), near = (a, b) => Math.abs(a - b) <= 1e-4 * Math.max(1, Math.abs(b));
   const { rows: data } = networks.find(n => n.name === "Dogliotti 2014"), refOf = measure => analyses.find(a => a.network === "Dogliotti 2014" && a.measure === measure);
+  // The table of reported effects has hazard ratios. Typed as odds ratios they give the same numbers
+  const ratios = contrasts.find(c => c.name === "hazard ratios, two decimals");
+  fillEffects("OR", ratios.rows.study.map((_, i) => ["study", "treat1", "treat2", "effect", "ci_lo", "ci_hi", "se"].map(key => ratios.rows[key][i])));
   fillNetwork("OR", data.study.map((s, i) => [s, data.treatment[i], data.events[i], data.n[i]]));
-  const START = { netMeasure: "OR", netMethod: "REML", netCiMethod: "normal", netReference: "", netDirection: "", netCiLevel: "95" }, texts = new Set();
+  const START = { netMeasure: "OR", netData: "arms", netMethod: "REML", netCiMethod: "normal", netReference: "", netDirection: "", netCiLevel: "95" }, texts = new Set();
   const asInR = (measure, method, level, t) => {
-    const ref = refOf(measure), fit = ref.fits[method], { res } = networkState.last, at = ref.treatments.map(name => res.treatments.indexOf(name)), z = { 90: 1.644853627, 95: 1.959963985, 99: 2.575829304 }[level];
+    const ref = $("netData").value === "effects" ? ratios : refOf(measure), fit = ref.fits[method], { res } = networkState.last, at = ref.treatments.map(name => res.treatments.indexOf(name)), z = { 90: 1.644853627, 95: 1.959963985, 99: 2.575829304 }[level];
     // With t only the width is compared: larger than with z. The quantile itself is compared with R in run-network.mjs
     return near(res.tau2, fit.tau2) && fit.se.every((se, p) => near(res.se[at[ref.pairs.a[p]]][at[ref.pairs.b[p]]], se)) && (t ? res.dist === "t" && res.crit > z : near(res.crit, z));
   };
   const written = new Set();
   for (const [id, value, says, ...inReport] of [["netMeasure", "RR", "Risk ratio (RR)", "Measure | Risk ratio (RR)", "· Risk ratio (RR) · REML"], ["netMeasure", "RD", "Risk difference (RD)", "Measure | Risk difference (RD)", "| Risk difference | 95% CI |"],
+    ["netMeasure", "HR", "Hazard ratio (HR)", "Measure | Hazard ratio (HR)", "| Hazard ratio | 95% CI |", "Study | Treatment 1 | Treatment 2 |"],
+    ["netData", "effects", "11 studies · 5 treatments", "Measure | Odds ratio (OR)", "Study | Treatment 1 | Treatment 2 |"],
     ["netMethod", "ML", "(ML)", "τ² (ML) |", "Viechtbauer, W. (2005)"], ["netMethod", "DL", "(DL)", "τ² (DL) |", "Jackson, D., White, I. R., & Riley, R. D. (2013)"], ["netMethod", "PM", "(PM)", "τ² (PM) |", "Paule, R. C., & Mandel, J. (1982)"],
     ["netCiMethod", "t", "t-distribution", "95% CI, t-distribution (df = 16)", "Follmann, D. A., & Proschan, M. A. (1999)"], ["netCiLevel", "90", "90% CI", "| 90% CI |", "| 90% prediction interval |"],
     ["netCiLevel", "99", "99% CI", "| 99% CI |", "| 99% prediction interval |"], ["netReference", "Placebo/Control", "Reference treatment: Placebo/Control", "Reference treatment | Placebo/Control", "Estimates against Placebo/Control", "Network estimates against Placebo/Control"],

@@ -29,7 +29,8 @@
 #inputTable td input.group,
 #inputTable td input.cluster,
 #mvTable td:nth-child(-n+2) input,
-#netTable td:nth-child(-n+2) input { min-width: 8em; }
+#netTable td:nth-child(-n+2) input,
+#netTable[data-data="effects"] td:nth-child(3) input { min-width: 8em; }
 
 /* Long names wrap: nothing else shows them in full */
 .preview-type-label,

@@ -82,18 +82,21 @@ export const fillMV = (rows, moderators = []) => {
     values.forEach((v, i) => { inputs[i].value = String(v); });
   });
 };
-// Network mode. rows: [study, treatment, ...the numbers of the measure]
-export const fillNetwork = (measure, rows) => {
+// Network mode. rows: [study, treatment, ...the numbers of the measure], or for reported effects [study, treatment 1, treatment 2, effect, CI low, CI high, SE]; null: an empty cell
+const typeNetwork = (data, measure, rows) => {
   $("modeNetwork").click();
   if ($("netMeasure").value !== measure) choose("netMeasure", measure);
+  if ($("netData").value !== data) choose("netData", data);
   $("netTableBody").replaceChildren();
   rows.forEach(values => {
     $("netAddRow").click();
     const inputs = $("netTableBody").lastElementChild.querySelectorAll("input");
-    values.forEach((v, i) => { inputs[i].value = String(v); });
+    values.forEach((v, i) => { inputs[i].value = String(v ?? ""); });
   });
   choose("netReference", $("netReference").value);               // checks the table at once, so that the menu has the treatments
 };
+export const fillNetwork = (measure, rows) => typeNetwork("arms", measure, rows);
+export const fillEffects = (measure, rows) => typeNetwork("effects", measure, rows);
 export const removeTag = (containerId, name) => [...$(containerId).children].find(tag => tag.textContent.includes(name)).querySelector("button").click();
 export const upload = async (inputId, name, text) => {
   Object.defineProperty($(inputId), "files", { configurable: true, value: [new window.File([text], name)] });
