@@ -17,10 +17,16 @@ export const HELP = {
            "Study column with the study names is optional but recommended; a Group column assigns studies to subgroups, a " +
            "Cluster column to clusters. Every other named column becomes a moderator. The preview shows how the columns " +
            "were matched before you import. For Network mode, switch to it first: the file needs one row per study arm, with the columns study and treatment, and " +
-           "events and n, or mean, sd and n, or events and time. Importing replaces the studies and moderators and removes the old results; the " +
+           "events and n, or mean, sd and n, or events and time; or one row per comparison, with the columns study, treat1 and treat2, a column with the effect of " +
+           "treatment 1 against treatment 2, and se or both ci_lo and ci_hi (also read: treatment1 and treatment2; t1 and t2, unless they hold numbers or the file " +
+           "has x1 or x2, as for rates; lower and upper, or lower CI and upper CI; seTE, which counts before se). " +
+           "A column of the effect named after the measure (hr, or, rr, rd, md, smd or irr) sets the measure; with a column named effect the measure of the menu stays. " +
+           "Give ratios and their CI as ratios, and se as that of the logarithm. Columns named te or yi are read only for differences (RD, MD, SMD), " +
+           "because for ratios they hold logarithms. Importing replaces the studies and moderators and removes the old results; the " +
            "settings stay as they are. It can be undone. UTF-8, UTF-16 and Windows-1252 files can be read. The preview says " +
            "what is not imported and why a file cannot be imported. Export CSV: download the current data table as a CSV " +
-           "file. It holds only the data, in the columns of the present effect type or measure: to keep the settings, the type of each " +
+           "file. It holds only the data, in the columns of the present effect type or measure (for reported effects the column of the effect has the name of the measure, " +
+           "such as hr): to keep the settings, the type of each " +
            "moderator and the values that a change of effect type has set aside, save a session.",
   },
 

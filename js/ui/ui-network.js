@@ -14,12 +14,12 @@
 //   fillNetwork({ arms, effects })  the rows of both kinds, for the choices in the menus. False if the measure does not have the chosen kind: the other one is then shown
 //   clearNetwork(), clearNetworkTable()   everything typed; only the table that is shown
 //   networkRowNaming()        for watchInputTable() (ui-a11y.js): what the rows are called
-//   populateNetworkExample(), setNetworkReference(name)
+//   populateNetworkExample(measure, data), setNetworkReference(name)
 //   updateNetworkWarnings()   writes the messages below the table again
 //   runNetworkAnalysis()      true if there are results
 //   redrawNetworkPlots()      in the plot style of now
 //   clearNetworkResults()     empties the results of this mode
-//   networkCSV(), commitImportNetwork(parsed, network)
+//   networkCSV(), networkImportNotes(content), commitImportNetwork(parsed, network)
 // =============================================================================
 
 import { NETWORK_INPUTS, NETWORK_RATIOS, networkArms, networkContrasts, networkFunnel, networkInconsistency, networkMeta, networkRanking } from "../stats/analysis.js";
@@ -33,7 +33,7 @@ import { makeNavRenderer } from "./ui-nav.js";
 import { hBtn } from "./ui-render.js";
 import { cellNumber, cellProblem, isMissingText } from "./ui-settings.js";
 import { isEmptyRow } from "./ui-state.js";
-import { commitPendingDelete, hideUndoToast, moveNeighbour, networkFileMeasure, refreshPreviewUI, registerDeleteCompanion, showUndoToast } from "./ui-table.js";
+import { commitPendingDelete, hideUndoToast, moveNeighbour, networkFile, refreshPreviewNotes, refreshPreviewUI, registerDeleteCompanion, showUndoToast } from "./ui-table.js";
 import { describeProblems, effectsLeftOutReason, EMPTY_HINT_EFFECTS, EMPTY_HINT_NETWORK, msgAlike, msgArmLeftOut, msgArmTwice, msgBadComparison, msgEffectsLeftOut, msgExcluded, msgKept, msgLowVariances, msgMisfits, msgNoReference,
   msgNoT, msgNotRanked, msgPairTwice, msgRowsNotShown, msgRowLeftOut, msgStudyLeftOut, msgTreatmentsLeftOut, msgTwoTreatments, msgZeroCells, renderWarningBlocks, studyLeftOutReason } from "./ui-warnings.js";
 import { networkExample } from "./network-examples.js";
@@ -113,7 +113,8 @@ export function initNetwork(deps) {
   for (const id of ["netMeasure", "netData"]) el(id).addEventListener("change", () => {
     commitPendingDelete();                 // else Undo would bring back a row of the old columns
     const measure = el("netMeasure").value, data = KINDS.arms.has(measure) ? el("netData").value : "effects", wasLocked = el("netData").disabled;
-    if (_deps.examples && data === "arms" && id === "netMeasure") populateNetworkExample(measure); else _show(data, measure, _rowsOf(data));
+    // With example data (?tests): another measure brings its own, and so does a kind of data of which nothing is typed
+    if (_deps.examples && (id === "netMeasure" || !_typedRows(data).length)) populateNetworkExample(measure, data); else _show(data, measure, _rowsOf(data));
     if (el("netData").disabled && !wasLocked) announce(LOCKED);
     refreshPreviewUI(el("previewEffectType").value);     // it names the measure of a file
     _deps.markStale();
@@ -221,8 +222,8 @@ export function clearNetworkTable() {
   _show(tableData(), tableMeasure(), []);
 }
 
-/** Example data: study arms only */
-export const populateNetworkExample = (measure = el("netMeasure").value) => _show("arms", measure, networkExample(measure));
+/** The example data of a measure, of study arms or of reported effects; if there is none, the table is empty */
+export const populateNetworkExample = (measure = el("netMeasure").value, data = "arms") => _show(data, measure, networkExample(measure, data));
 
 // ── Undo of a deletion, as in the other tables ───────────────────────────────
 let _pending = null;
@@ -265,29 +266,32 @@ export function gatherNetworkState() {
   };
 }
 
-/** The table that is shown as a CSV file: { headers, rows }. Like the other tables, without what is kept for another measure */
+/** The table that is shown as a CSV file: { headers, rows }. Like the other tables, without what is kept for another measure. The column of a
+ * reported effect has the name of the measure, so that the file is read back with it */
 export function networkCSV() {
-  const headers = _kind().columns(tableMeasure());
-  return { headers, rows: _rows().map(row => headers.map(field => _cell(row, field).value)).filter(values => values.some(Boolean)) };
+  const columns = _kind().columns(tableMeasure());
+  const headers = columns.map(field => field === "effect" ? tableMeasure().toLowerCase() : field);
+  return { headers, rows: _rows().map(row => columns.map(field => _cell(row, field).value)).filter(values => values.some(Boolean)) };
 }
 
-/** What a file with one row per study arm changes besides the rows that are shown: for the preview, plain text. network: from networkColumns() (csv.js) */
-export function networkImportNotes(network) {
-  if (tableData() === "arms") return [];
-  const from = tableMeasure(), to = networkFileMeasure(network), effects = _typedRows("effects").length > 0, arms = _typedRows("arms").length, notes = [];
-  notes.push(`This file has one row per study arm, so Data changes to Study arms.${effects ? " The reported effects in the table are kept." : ""}`);
-  if (effects && from !== to) notes.push(`The measure changes from ${from} to ${to}: choose ${from} again when you go back to the reported effects.`);
-  if (arms) notes.push(`The file replaces the ${arms === 1 ? "row" : `${arms} rows`} of study arms that ${arms === 1 ? "is" : "are"} kept but not shown now.`);
+/** What a file for this table changes besides the rows that are shown: for the preview, plain text. content: from networkFile() (ui-table.js) */
+export function networkImportNotes({ data, measure }) {
+  const other = data === "arms" ? "effects" : "arms", changes = data !== tableData(), from = tableMeasure(), notes = [];
+  const NAMES = { arms: "study arms", effects: "reported effects" }, kept = _typedRows(other).length, replaced = changes ? _typedRows(data).length : 0;
+  if (changes) notes.push(`This file has one row per ${data === "arms" ? "study arm" : "comparison"}, so Data changes to ${data === "arms" ? "Study arms" : "Reported effects"}.${kept ? ` The ${NAMES[other]} in the table are kept.` : ""}`);
+  // The rows of the other kind have the same menu of measures, which the file can change
+  if (kept && measure !== from && KINDS[other].has(from)) notes.push(`The measure changes from ${from} to ${measure}: choose ${from} again when you go back to the ${NAMES[other]}.`);
+  if (replaced) notes.push(`The file replaces the ${replaced === 1 ? "row" : `${replaced} rows`} of ${NAMES[data]} that ${replaced === 1 ? "is" : "are"} kept but not shown now.`);
   return notes;
 }
 
-/** Fills the table from a file with one row per study arm; reported effects are kept. network: from networkColumns() (csv.js) */
+/** Fills the table of the kind of data that the file has; the rows of the other kind are kept. network: from networkColumns() (csv.js) */
 export function commitImportNetwork(parsed, network) {
   _commitPendingDelete();
-  const measure = networkFileMeasure(network);
+  const { data, measure, columns } = networkFile(network);
   el("netMeasure").value = measure;
   const oneLine = text => (text ?? "").replace(/\s*(\r\n|\r|\n)\s*/g, " ");
-  _show("arms", measure, parsed.rows.map(cells => Object.fromEntries(Object.entries(network.columns).map(([field, at]) => [field, oneLine(cells[at])]))));
+  _show(data, measure, parsed.rows.map(cells => Object.fromEntries(Object.entries(columns).map(([field, at]) => [field, oneLine(cells[at])]))));
 }
 
 // ── Reference treatment ──────────────────────────────────────────────────────
@@ -448,6 +452,7 @@ function _showMessages({ errors, warnings, isEmpty }) {
   const kind = _kind(), heads = kind.heads(tableMeasure()), kept = kind.fields.filter(field => _rows().some(row => row._kept[field]));
   renderWarningBlocks(el("netValidationWarnings"), { errors, warnings: [...warnings, ...(kept.length ? [msgKept(kept.map(field => heads[field].label), [], "measure")] : []),
     ...(hidden ? [msgRowsNotShown(hidden, other, el("netData").disabled)] : [])], hint: isEmpty ? kind.hint : "" });
+  refreshPreviewNotes();                     // an import preview speaks of these rows
 }
 
 export function updateNetworkWarnings() {

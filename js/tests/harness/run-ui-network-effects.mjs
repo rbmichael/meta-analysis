@@ -86,7 +86,7 @@ chk("  for differences: 1 minus 2, and nothing about logarithms", heads().includ
 chk("  the titles of the columns too", !/ratio|logarithm/.test([...$("netTableHead").cells].map(c => c.title).join()) && (choose("netMeasure", "OR"), $("netTableHead").cells[6].title.includes("logarithm of the OR") && $("netTableHead").cells[3].title.startsWith("Odds ratio of treatment 1 against treatment 2")));
 fillEffects("HR", []);
 $("netTableBody").replaceChildren(); $("netAddRow").click(); choose("netReference", "");
-chk("an empty table: what to do", screenText("netValidationWarnings") === "Type one row per comparison. Then click Run.", screenText("netValidationWarnings"));
+chk("an empty table: what to do", screenText("netValidationWarnings") === "Type one row per comparison, or import a CSV file. Then click Run.", screenText("netValidationWarnings"));
 chk("the button and the name of the table", $("netAddRow").textContent === "Add Comparison" && $("netTable").getAttribute("aria-label") === "Study data, one row per comparison");
 
 console.log("--- Messages ---");
@@ -194,7 +194,7 @@ chk("means typed for MD come back after HR and OR", table().join() === "m1|x|5|2
 fillEffects("HR", []); fillNetwork("OR", []); choose("netReference", "");
 chk("empty rows of the other kind are not mentioned", messages() === "", messages());
 fillNetwork("OR", ARMS); choose("netMeasure", "HR");
-chk("arms, then HR: the empty table, what to do, and where the arms are", messages() === notShownHR("4 rows") && screenText("netValidationWarnings").startsWith("Type one row per comparison."), screenText("netValidationWarnings"));
+chk("arms, then HR: the empty table, what to do, and where the arms are", messages() === notShownHR("4 rows") && screenText("netValidationWarnings").startsWith("Type one row per comparison,"), screenText("netValidationWarnings"));
 await run();
 chk("  a run has nothing to analyse, and the message stays", !networkState.last && messages() === notShownHR("4 rows") && $("outputPlaceholder").textContent.includes("Nothing to analyse yet"), `${messages()} ${$("outputPlaceholder").textContent}`);
 choose("netMeasure", "OR");
@@ -285,7 +285,7 @@ chk("  a value that cannot be used is a sentence of its own", screenText("csvWar
 // Files: the table that is shown goes out as it is; a file of study arms goes to the study arms, also with HR, and the effects stay
 fillNetwork("OR", ARMS); fillEffects("HR", A);
 const file = await download("export");
-chk("export: the effects as typed", file.replace(/^\uFEFF/, "").trim().split(/\r?\n/).join(" ") === `study,treat1,treat2,effect,ci_lo,ci_hi,se ${texts(A).map(r => r.replaceAll("|", ",")).join(" ")}`, file);
+chk("export: the effects as typed", file.replace(/^\uFEFF/, "").trim().split(/\r?\n/).join(" ") === `study,treat1,treat2,hr,ci_lo,ci_hi,se ${texts(A).map(r => r.replaceAll("|", ",")).join(" ")}`, file);
 await upload("csvFile", "arms.csv", "study,treatment,events,n\nq1,x,5,50\nq1,y,6,50\n");
 chk("import: the preview says that the kind of data changes", screenText("importPreview").includes("one row per study arm, so Data changes to Study arms. The reported effects in the table are kept.") && screenText("importPreview").includes("measure OR"), screenText("importPreview"));
 const back = "The measure changes from HR to OR: choose HR again when you go back to the reported effects.";
@@ -299,8 +299,9 @@ chk("  the file is in the table of study arms", $("netData").value === "arms" &&
 choose("netData", "effects");
 chk("  and the effects are still there", table().join("\n") === texts(A).join("\n"), table().join("\n"));
 await upload("csvFile", "effects.csv", file);
-chk("a file of effects does not go to the study arms", $("previewImport").textContent === "Import to Standard Table" && screenText("importPreview").includes("does not fit the Network table"), screenText("importPreview"));
-$("previewCancel").click();
+chk("a file of effects goes to the table of effects", $("previewImport").textContent === "Import to Network Table" && screenText("importPreview").includes("measure HR"), screenText("importPreview"));
+$("previewImport").click();
+chk("  and leaves the study arms as they are", $("netData").value === "effects" && $("netMeasure").value === "HR" && table().join("\n") === texts(A).join("\n") && (await session()).network.rows.length === 2, table().join("\n"));
 fillNetwork("OR", []); fillEffects("HR", []);
 await upload("csvFile", "arms.csv", "study,treatment,events,n\nq1,x,5,50\nq1,y,6,50\n");
 chk("with both tables empty the preview does not speak of rows", screenText("importPreview").includes("so Data changes to Study arms.") && !/are kept|measure changes|replaces/.test(screenText("importPreview")), screenText("importPreview"));

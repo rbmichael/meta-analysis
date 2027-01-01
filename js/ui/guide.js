@@ -3493,7 +3493,8 @@ in the reports.</p>`,
   <li><strong>Session</strong> (JSON) — everything: data, settings, moderators and risk-of-bias ratings, in both
   modes. Load it to go on where you stopped, or to give an analysis to someone else.</li>
 </ul>
-<p><strong>Import CSV:</strong> the first row must hold the column names. The app chooses the effect type that
+<p><strong>Import CSV:</strong> the first row must hold the column names. In Network mode, a file has one row per study arm or one per comparison
+(see <a href="#guide-network">Network Meta-Analysis</a>). In Standard mode the app chooses the effect type that
 fits these names (e.g. m1, sd1, n1, m2, sd2, n2 for MD). Columns named Study, Group and Cluster
 are recognised, and every other column with a name becomes a moderator. Before anything changes, a preview shows how the columns were
 matched. There you can choose another effect type. Columns for a median, SE or CI are the exception: see
@@ -3921,8 +3922,23 @@ IRR) and their CIs are typed as ratios, and their SE is that of the logarithm. T
   with a message that asks to check it.</li>
 </ul>
 
-<p>A CSV file with study arms can be imported in this mode: one row per arm, with the columns study and treatment, and those of the
-measure. The studies must connect all treatments. If the network has separate parts, there are no results, and a
+<h4>CSV files</h4>
+<p>A CSV file can be imported in this mode. The first row holds the column names; other columns are not used, and the preview names them.
+The file replaces the rows of its own kind of data, and the rows of the other kind are kept. The preview names the measure, and says if <em>Data</em>
+changes, if rows that are not shown are replaced, and which measure to choose again for the rows of the other kind. The import can be undone.</p>
+<ul>
+  <li><strong>One row per arm:</strong> study, treatment, and the columns of the measure: events and n; mean, sd and n; or events and time.</li>
+  <li><strong>One row per comparison:</strong> study, treat1 and treat2 (or treatment1 and treatment2, or t1 and t2), a column with the effect of
+  treatment 1 against treatment 2, and se or seTE (with both, seTE is read), or both ci_lo and ci_hi (or lower and upper, or lower CI and upper CI).
+  Capitals, spaces, points and underscores in these names do not count. t1 and t2 are also the person-times of rates: they are not read as treatments
+  in a file with x1 or x2, or if they hold only numbers.</li>
+  <li><strong>The column of the effect:</strong> a name such as hr, or, rr, rd, md, smd or irr sets the measure. With a column named effect the measure
+  of the menu stays. Columns named te or yi are read only for differences (RD, MD, SMD): for ratios such columns hold logarithms, and the table needs
+  the ratio itself. If a file has several of these columns, the preview says which one is used.</li>
+</ul>
+<p><em>Export CSV</em> writes the table in the same form; for reported effects the column of the effect has the name of the measure.</p>
+
+<p>The studies must connect all treatments. If the network has separate parts, there are no results, and a
 message below the table names the parts.</p>
 
 <p><strong>Settings:</strong> the measure, the kind of data, the τ² estimator (<a href="#guide-network-assumptions">one τ² for all

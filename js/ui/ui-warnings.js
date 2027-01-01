@@ -36,7 +36,7 @@ export const EMPTY_HINT    = "Type one study per row, or import a CSV file. Then
 export const EMPTY_HINT_MV = "Type one row per study and outcome, or import a CSV file. Then click Run.";
 
 export const EMPTY_HINT_NETWORK = "Type one row per study and treatment, or import a CSV file. Then click Run.";
-export const EMPTY_HINT_EFFECTS = "Type one row per comparison. Then click Run.";
+export const EMPTY_HINT_EFFECTS = "Type one row per comparison, or import a CSV file. Then click Run.";
 
 // Below the rows that are left out, if one of them lacks only a mean or SD of a group
 export const CONVERT_HINT = "Does a study report a median, SE or CI instead of a mean or SD? Click ± in its row to enter it.";
@@ -80,6 +80,10 @@ export const msgKept = (keys, groups = [], by = "effect type") => [
 const quoted = names => listed(names.map(name => `“${escapeHTML(name)}”`));
 const RATIOS = { OR: "odds ratio", RR: "risk ratio", IRR: "rate ratio", HR: "hazard ratio" };
 const isRatio = measure => Object.hasOwn(RATIOS, measure);
+
+// Why a file with one row per comparison cannot be imported: its column of the effect is te or yi, and the measure is a ratio. column: its name. Plain text
+export const msgLogColumn = (column, measure) =>
+  `The file cannot be imported as ${RATIOS[measure]}s: in files like this, the column “${column}” holds the logarithms of ratios, and this table needs the ${measure} itself. If the numbers are differences, choose RD, MD or SMD under Measure. If you have the ratios, put them in a column named “${measure.toLowerCase()}”, with their CI as ratios or the SE of their logarithm.`;
 
 // Rows of the kind of data that is not shown. data: their kind; locked: the measure allows only the other one
 export const msgRowsNotShown = (count, data, locked) => {

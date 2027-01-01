@@ -944,7 +944,7 @@ defineModes({
     clearTable: () => clearNetworkTable(),
     takesFile:  pending => !!pending?.network,
     importName: "Import to Network Table",
-    importFile: pending => { commitImportNetwork(pending.parsed, pending.network); cancelImport(); },
+    importFile: pending => { cancelImport(); commitImportNetwork(pending.parsed, pending.network); },   // closed first: its notes follow the table
     exportCSV:  () => { const { headers, rows } = networkCSV(); downloadBlob(serializeCSV(headers, rows), "network_meta_data.csv", "text/csv;charset=utf-8;"); },
     runNote:    () => "",
     run:        () => runNetworkAnalysis() ? "" : "No results: see the messages below the table.",
