@@ -25,7 +25,7 @@
 import { NETWORK_INPUTS, NETWORK_RATIOS, networkArms, networkContrasts, networkFunnel, networkInconsistency, networkMeta, networkRanking } from "../stats/analysis.js";
 import { effectProfiles } from "../core/profiles.js";
 import { escapeHTML } from "../core/utils-html.js";
-import { cellRich, NETWORK_LABELS, NETWORK_MEASURES, networkForestNote, networkGraphNote, networkTables } from "../io/sections.js";
+import { cellRich, NETWORK_LABELS, NETWORK_MEASURES, networkForestNote, networkGraphNote, networkNoteLines, networkTables } from "../io/sections.js";
 import { drawNetworkForest, drawNetworkGraph } from "../plots/plots.js";
 import { announce, focusSpot, renameRows, rescueFocus } from "./ui-a11y.js";
 import { showResultsOf } from "./ui-mode.js";
@@ -543,9 +543,8 @@ function _table(t) {
   </table></div>`;
 }
 
-// In the note of the split table, each reason starts a line with its mark
 const _block = t => `<h4 class="net-title">${escapeHTML(t.title)}${hBtn(t.help)}</h4>${t.rows.length ? _table(t) : ""}
-  <p class="reg-note">${t.id === "split" ? escapeHTML(t.note).replace(/ (?=[ᵃᵇᶜ] )/g, "<br>") : escapeHTML(t.note)}</p>`;
+  <p class="reg-note">${networkNoteLines(t).map(escapeHTML).join("<br>")}</p>`;
 
 function _summary(t) {
   const badge = t.convergence ? `<div class="convergence-warning">⚠ ${escapeHTML(t.convergence.text)}</div>` : "";

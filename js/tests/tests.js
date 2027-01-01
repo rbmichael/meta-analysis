@@ -9399,7 +9399,7 @@ for (const [name, benchmarks, run] of [["P-CURVE", PCURVE_BENCHMARKS, pCurve], [
     const unescape = s => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
     const tidy = s => unescape(s).replace(/\s+/g, " ").trim();
     const read = {
-      HTML: xml => [...xml.matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map(r => [...r[1].matchAll(/<td>([\s\S]*?)<\/td>/g)].map(c => tidy(c[1].replace(/<[^>]+>/g, "")))),
+      HTML: xml => [...xml.matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map(r => [...r[1].matchAll(/<t[dh]>([\s\S]*?)<\/t[dh]>/g)].map(c => tidy(c[1].replace(/<[^>]+>/g, "")))),
       DOCX: xml => [...xml.matchAll(/<w:tr>([\s\S]*?)<\/w:tr>/g)].map(r => [...r[1].matchAll(/<w:tc>([\s\S]*?)<\/w:tc>/g)].map(c => tidy([...c[1].matchAll(/<w:t[^>]*>([^<]*)<\/w:t>/g)].map(t => t[1]).join("")))),
     };
     const report = section => {

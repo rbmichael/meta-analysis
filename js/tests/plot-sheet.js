@@ -290,6 +290,8 @@ function multivariate(theme) {
 
 // Network mode: the graph, and every page of the forest plot. The expected numbers of those with `ref` are from R
 const armsOf = ({ rows }) => rows.study.map((_, i) => Object.fromEntries(Object.entries(rows).map(([key, list]) => [key, list[i]])));
+// Reported effects, one row per comparison
+const effectsInR = (name, more = {}) => { const ref = NETWORKS.contrasts.find(c => c.name === name); return { rows: armsOf(ref), data: "effects", measure: ref.measure, ref, ...more }; };
 const inR = (network, measure, more = {}) => ({ rows: armsOf(NETWORKS.networks.find(n => n.name === network)), measure, ref: NETWORKS.analyses.find(a => a.network === network && a.measure === measure), ...more });
 const TREATMENTS = ["Placebo", "Cognitive behavioural therapy plus sertraline", "Donaudampfschifffahrtsgesellschaftskapitän", "王小明、李雷與韓梅梅 等人的多中心隨機對照試驗研究", "Müller & <b>Co</b> 5 mg/kg twice daily for twelve weeks",
   "WWWWWWWWWWWWWWWWWWWWWWWW", "دراسة متعددة المراكز لأحمد محمد وآخرون", "A"];
@@ -305,6 +307,8 @@ const NETWORK_DATA = {
   "Linde, long names": inR("Linde 2016", "OR", { names: longName }),
   "Senn": inR("Senn 2013", "MD", { smallIsGood: true }),
   "dietary fat": inR("dietaryfat", "IRR", { names: i => ["Low", "Usual", "Other"][i] }),               // the area is by studies; three treatments
+  "hazard ratios": effectsInR("studies left out", { smallIsGood: true }),                               // a study of three treatments, ten studies left out
+  "hazard ratios, long names": effectsInR("hazard ratios, two decimals", { names: longName, alpha: 0.1 }),  // five studies of three treatments or more
   "two": inR("two treatments", "OR"),
   "no df": inR("tree, one study each", "MD"),                                                          // no prediction interval
   "25 treatments": { measure: "OR", rows: star(25) },
@@ -315,13 +319,13 @@ const NETWORK_DATA = {
   "every pair": { measure: "OR", rows: Array.from({ length: 8 }, (_, i) => Array.from({ length: i }, (_, j) => [arm(`${i} ${j}`, `T${i + 1}`, 5 + i, 60), arm(`${i} ${j}`, `T${j + 1}`, 6 + j, 70)])).flat(2) },
 };
 function networkPlots(theme) {
-  return Object.entries(NETWORK_DATA).flatMap(([name, { rows: typed, measure, ref, names, smallIsGood = null, alpha = 0.05, pageSize = 30 }]) => {
-    const sorted = ref?.treatments ?? [...new Set(typed.map(r => r.treatment))], shown = new Map(sorted.map((t, i) => [t, names?.(i) ?? t])), of = i => shown.get(sorted[i]);
-    const rows = typed.map(r => ({ ...r, treatment: shown.get(r.treatment) })), args = runNetworkHeadless(rows, measure, { alpha, smallIsGood, reference: of(0) });
+  return Object.entries(NETWORK_DATA).flatMap(([name, { rows: typed, data = "arms", measure, ref, names, smallIsGood = null, alpha = 0.05, pageSize = 30 }]) => {
+    const named = r => data === "effects" ? [r.treat1, r.treat2] : [r.treatment], sorted = ref?.treatments ?? [...new Set(typed.flatMap(named))], shown = new Map(sorted.map((t, i) => [t, names?.(i) ?? t])), of = i => shown.get(sorted[i]);
+    const rows = typed.map(r => ({ ...r, ...Object.fromEntries(["treatment", "treat1", "treat2"].filter(f => f in r).map(f => [f, shown.get(r[f]) ?? r[f]])) })), args = runNetworkHeadless(rows, measure, { data, alpha, smallIsGood, reference: of(0) });
     if (args.error) throw new Error(`${name}: ${args.error}`);
     // The graph: treatments in the order of the table; participants or studies; for each pair the number of studies, counted here or by R
-    const used = rows.filter(r => !ref?.leftOut.some(l => l.study === r.study)), order = [...new Set(used.map(r => r.treatment))], own = t => used.filter(r => r.treatment === t);
-    const nodes = order.map(t => ({ name: t, k: own(t).length, size: measure === "IRR" ? own(t).length : own(t).reduce((s, r) => s + r.n, 0) }));
+    const used = rows.filter(r => !ref?.leftOut.some(l => l.study === r.study)), order = [...new Set(used.flatMap(named))], own = t => [...new Map(used.filter(r => named(r).includes(t)).map(r => [r.study, r])).values()];      // one row for each study
+    const nodes = order.map(t => ({ name: t, k: own(t).length, size: data === "effects" || measure === "IRR" ? own(t).length : own(t).reduce((s, r) => s + r.n, 0) }));
     const pairs = ref ? ref.pairs.a.map((a, p) => [of(a), of(ref.pairs.b[p]), ref.pairs.k[p]]) : order.flatMap((a, i) => order.slice(0, i).map(b => [a, b, own(a).filter(r => own(b).some(q => q.study === r.study)).length]));
     // The forest plot: against the first treatment of R. Its order: by P-score, or that of the table
     const est = (i, c) => ref ? [-ref.fits.REML.est[ref.pairs.a.findIndex((a, p) => a === 0 && ref.pairs.b[p] === i)], ...[c.normal, c.prediction].flatMap(l => l ? [l[0][i - 1], l[1][i - 1]] : [NaN, NaN])] : null;

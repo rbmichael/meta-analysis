@@ -256,6 +256,22 @@ async function networkReportTests(chk) {
     }
   }
 
+  // Reported effects: one row per comparison in the study table, whose heading says whether the studies report an SE, a CI or both, and nothing about participants or arms
+  for (const [name, method] of [['hazard ratios, two decimals', 'REML'], ['Senn 2013', 'DL']]) {
+    const ref = json.contrasts.find(c => c.name === name), rows = ref.rows.study.map((_, i) => Object.fromEntries(Object.keys(ref.rows).map(key => [key, ref.rows[key][i]])));
+    const args = network(rows, ref.measure, { data: 'effects', method, smallIsGood: true }), r = reports(args), file = await wordFile(args);
+    const what = `reported effects, ${name}`, texts = [r.page.body.textContent, extractWt(file.doc)], study = r.tables.at(-1);
+    headings(what, r, true);
+    bothAlike(what, r);
+    if (ref.measure === 'HR') leagueChecks(what, r, ref, args, ref.fits[method]);          // it reads ratios
+    chk(`network ${what} — the line below the title says what was analysed`, [r.page.querySelector('.report-meta').textContent, extractWt(r.body)]
+      .every(t => t.includes(`k = ${ref.k} studies, ${ref.treatments.length} treatments · ${ref.measure === 'HR' ? 'Hazard ratio (HR)' : 'Mean difference (MD)'}, reported effects · ${method}`)));
+    chk(`network ${what} — the study table has every comparison, and no cell is empty`, study.title === 'Study data' && study.rows.length === rows.length + 1 && study.rows.every(row => row.length === 5 && row.every(cell => cell && cell !== '—'))
+      && same(study.rows[0], ['Study', 'Comparison', `Reported ${ref.measure}`, ref.measure === 'HR' ? 'Reported SE or 95% CI' : 'Reported SE', 'Calculated 95% CI']));
+    chk(`network ${what} — the plots and their notes speak of studies and treatments, not of participants or arms`, file.images === 2
+      && texts.every(t => t.includes('number of studies with the treatment') && t.includes('A study with three treatments or more counts in the line') && !/participants|\barms?\b/i.test(t.slice(0, t.lastIndexOf('References')))));
+  }
+
   // Two treatments
   {
     const r = reports(network(rowsOf('two treatments'), 'OR', { smallIsGood: true }));

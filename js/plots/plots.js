@@ -111,7 +111,7 @@
 //     options: { containerId }  default "#radialPlot"
 //
 //   drawNetworkGraph(args, options), drawNetworkForest(args, profile, options)
-//     Network mode; args: appState.reportArgs of its run. The graph: treatments on a circle, area by participants, lines by studies.
+//     Network mode; args: appState.reportArgs of its run. The graph: treatments on a circle, area by participants (or studies, if their numbers are not known), lines by studies.
 //     The forest plot: every treatment against the reference, with options: { page, pageSize }. Returns { totalPages }.
 //
 // All plots use CSS custom properties (var(--fg), var(--accent), etc.) so
@@ -4779,7 +4779,7 @@ export function drawNetworkGraph(args, options = {}) {
   for (const e of lines) {
     const [p, q] = [nodes[e.a], nodes[e.b]], d = Math.hypot(q.x - p.x, q.y - p.y), at = far => ({ x: p.x + (q.x - p.x) * far / d, y: p.y + (q.y - p.y) * far / d });
     attachTooltip(along(g.append("line").datum(e), at(Math.max(p.r, 8)), at(d - Math.max(q.r, 8))).attr("stroke", "transparent").attr("stroke-width", Math.max(e.width, 12)),
-      l => `<b>${escapeHTML(nodes[l.a].name)} vs ${escapeHTML(nodes[l.b].name)}</b>: ${studies(l.k)}${l.multi ? ` (${fmtCount(l.multi)} with more than two arms)` : ""}`);
+      l => `<b>${escapeHTML(nodes[l.a].name)} vs ${escapeHTML(nodes[l.b].name)}</b>: ${studies(l.k)}${l.multi ? ` (${fmtCount(l.multi)} with more than two ${args.arms.data === "effects" ? "treatments" : "arms"})` : ""}`);
   }
 }
 

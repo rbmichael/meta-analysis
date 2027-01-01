@@ -7,7 +7,7 @@
 // the Word report. The rules are those of js/core/format.js. Axis ticks are not checked. The values themselves are checked elsewhere against R;
 // here, a statistic must be the same text on screen, in HTML and in Word.
 // =============================================================================
-import { $, window, until, choose, fill, fillMV, fillNetwork, addModerator, run, report, screenText, htmlText, wordText, chk, finish } from "./ui-test-env.mjs";
+import { $, window, until, choose, fill, fillMV, fillNetwork, fillEffects, addModerator, run, report, screenText, htmlText, wordText, chk, finish } from "./ui-test-env.mjs";
 import { effectProfiles } from "../../core/profiles.js";
 import { HELP } from "../../ui/help.js";
 import { networkExample } from "../../ui/network-examples.js";
@@ -250,6 +250,17 @@ await run();
 await checkForm("network, small mean differences");
 chk("network, small mean differences: estimates show on which side of 0 they are", [...$("networkEstimates").querySelectorAll("tbody tr")].every(r => !/^-?0\.000$/.test(oneLine(r.cells[2].textContent))),
   $("networkEstimates").querySelector("tbody tr").textContent);
+// Reported effects stand as they were typed; what is calculated from them has the form of every number
+fillEffects("HR", [["s1", "A", "P", 0.72, 0.55, 0.94, null], ["s2", "B", "P", 0.581, 0.462, 0.731, null], ["s3", "A", "B", 0.9, null, null, 0.14], ["s4", "A", "P", 0.68, 0.5, 0.92, 0.155], ["s5", "B", "P", 1.1, 0.8, 1.512, null]]);
+choose("netDirection", "small");
+await run();
+await checkForm("network, reported hazard ratios");
+{
+  // exp(ln 0.72 ± 1.959964 · ln(0.94/0.55)/(2 · 1.959964)), and for s4 with the SE of 0.155
+  const s1 = "s1 | A vs P | 0.72 | 95% CI [0.55, 0.94] | [0.551, 0.941]", s4 = "s4 | A vs P | 0.68 | SE 0.155, 95% CI [0.5, 0.92] | [0.502, 0.921]", shown = name => cells("netStudies", name).join(" | ");
+  chk("network, reported hazard ratios: as typed, and with the calculated CI", shown("s1") === s1 && shown("s4") === s4, `${shown("s1")}; ${shown("s4")}`);
+  await sameInReports("network, reported hazard ratios", [["a comparison with a CI", s1], ["a comparison with both", s4], ["the data", "Reported effects (5 comparisons from 5 studies)"]]);
+}
 $("modeStandard").click();
 
 // ── Noise of an optimiser, and small values that are real ────────────────────

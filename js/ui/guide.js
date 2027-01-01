@@ -4010,7 +4010,7 @@ studies differ less than chance would make expected, and both limits are 0. If d
 the estimate of τ² did not converge, there is no interval.</p>
 
 <p><strong>Estimates against the reference.</strong> Each row is one treatment against the reference, from all the evidence.
-Odds, risk and rate ratios are shown as ratios (1 = no difference), differences as differences (0 = no difference). The
+Odds, risk, rate and hazard ratios are shown as ratios (1 = no difference), differences as differences (0 = no difference). The
 reference changes only which comparisons are shown first, not their results. The forest plot shows the same numbers, and the
 <strong>league table</strong> every treatment against every other: below the diagonal the network estimates, above it the
 direct ones, from the studies that compare the two. A comparison without direct evidence has only the network estimate,
@@ -4025,7 +4025,20 @@ k − 1 df otherwise.</p>
 
 <p><strong>No degrees of freedom.</strong> If df = 0, there is only as much evidence as it takes to estimate the effects.
 Then τ² cannot be estimated and is taken as 0, which is not a finding: there is no I², no Q test and no prediction
-interval, and t intervals are then normal ones.</p>`,
+interval, and t intervals are then normal ones.</p>
+
+<p><strong>Study data.</strong> The last table has the numbers of the studies as they were typed, and names what was left out, with
+the reason. With study arms it also has the effect of each arm against the first arm of its study. With
+<strong>reported effects</strong> it has one row for each comparison: the effect, the CI or SE that the study reports, and the
+CI at the chosen width, calculated from the SE that the analysis uses. That is the reported SE or, without one, the SE
+of the reported 95% CI: (CI high − CI low) / (2 × 1.96), for ratios with the logarithms of the limits. For example, a hazard
+ratio with a 95% CI from 0.60 to 0.90 has SE = (ln 0.90 − ln 0.60) / 3.92 = 0.103.</p>
+
+<p>The reported effects of a study with three treatments or more need not fit together exactly, for example because they were
+rounded. The analysis uses the effects that fit together and are closest to the reported ones: the effects are the differences
+between one value for each treatment, found by least squares. The SEs of all comparisons of the study give the correlation
+between them (Rücker &amp; Schwarzer, 2014). A star in the table marks a study in which an effect differs from the one that is
+used by more than 0.15 SE: check its values.</p>`,
         citations: [
           "Balduzzi, S., Rücker, G., Nikolakopoulou, A., Papakonstantinou, T., Salanti, G., Efthimiou, O., &amp; Schwarzer, G. (2023). netmeta: An R package for network meta-analysis using frequentist methods. <em>Journal of Statistical Software, 106</em>(2), 1–40.",
           "Rücker, G., &amp; Schwarzer, G. (2014). Reduce dimension or reduce weights? Comparing two approaches to multi-arm studies in network meta-analysis. <em>Statistics in Medicine, 33</em>(25), 4353–4369.",
@@ -4133,7 +4146,7 @@ export const HELP_TO_GUIDE = {
   "net.ranking":      "guide-network-ranking",
   "net.tests":        "guide-network-inconsistency",
   "net.split":        "guide-network-inconsistency",
-  "net.studies":      "guide-network",
+  "net.studies":      "guide-network-results",
   "effect.SMD":       "guide-smd",
   "effect.SMDH":      "guide-smdh",
   "effect.SMD1":      "guide-smd1",

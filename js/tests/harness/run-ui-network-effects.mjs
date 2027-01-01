@@ -9,7 +9,7 @@
 import { readFileSync } from "node:fs";
 import { $, window, until, choose, fillNetwork, fillEffects, upload, run, download, report, screenText, htmlText, wordText, chk, finish } from "./ui-test-env.mjs";
 import { networkState } from "../../ui/ui-network.js";
-import { all, allText, backOf, checkScreen, inR, shownTable } from "./network-screen.mjs";
+import { agrees, all, allText, backOf, checkScreen, inR, shownTable } from "./network-screen.mjs";
 
 const REF = JSON.parse(readFileSync(new URL("../crosscheck_network.json", import.meta.url)));
 const FIELDS = ["study", "treat1", "treat2", "effect", "ci_lo", "ci_hi", "se"];
@@ -31,15 +31,26 @@ const load = s => upload("sessionFile", "s.json", JSON.stringify(s));
 const nonsense = /undefined|\bNaN\b|\[object|participant/i;
 
 console.log("--- Against R ---");
-// The study table, one row per comparison of the studies that are used
+// The study table, one row per comparison of the studies that are used: as typed, and the CI from R's SE. A CI and an SE share a column, and its heading says what it holds
 const checkRows = (ref, measure) => (note, { method, level }) => {
   const z = inR(ref, { method, level }).crit;                        // R's quantile of the normal distribution for this level
   const shown = shownTable("netStudies").rows, back = backOf(measure), rows = rowsOf(ref), used = ref.studies.flatMap(s => rows.map((r, i) => [r, i]).filter(([r]) => r[0] === s.study));
   if (shown.length !== used.length) { note("study rows", `${shown.length}, R ${used.length}`); return; }
+  const some = [6, 4].map(f => used.some(([r]) => r[f] !== null)), stars = new Set(ref.studies.filter(s => s.misfit > 0.15).map(s => s.study)), head = shownTable("netStudies").head;
+  const typed = x => { const [m, e] = String(x).split("e"); return e ? `${m}\u00a0×\u00a010${[...String(+e)].map(c => "⁻⁰¹²³⁴⁵⁶⁷⁸⁹"["-0123456789".indexOf(c)]).join("")}` : m; };
   for (const [r, i] of used) {
-    const row = shown.find(x => x.slice(0, 3).join("|") === r.slice(0, 3).join("|")), y = ref.input.yi[i], half = z * ref.input.sei[i];
-    if (!row || !all([row[3], row[4]], [back(y), back(y - half), back(y + half)])) note("study row", `${row?.join(" | ")}, R ${back(y)}`);
+    const row = shown.find(x => x[0].replace(/\s\*$/, "") === r[0] && x[1] === `${r[1]} vs ${r[2]}`), y = ref.input.yi[i], half = z * ref.input.sei[i];
+    const se = r[6] !== null && (some[1] ? "SE " : "") + typed(r[6]), ci = r[4] !== null && (some[0] ? "95% CI " : "") + `[${typed(r[4])}, ${typed(r[5])}]`;
+    if (!row || row[2] !== typed(r[3]) || row[3] !== [se, ci].filter(Boolean).join(", ") || !all([row[4]], [back(y - half), back(y + half)])) note("study row", `${row?.join(" | ")}, typed ${r.join(" | ")}, R ${back(y - half)}`);
+    else if (/\s\*$/.test(row[0]) !== stars.has(r[0])) note("study row, star", row[0]);
   }
+  if (head.join() !== ["Study", "Comparison", `Reported ${measure}`, `Reported ${["SE", "95% CI"].filter((_, i) => some[i]).join(" or ")}`, `Calculated ${level}% CI`].join()) note("study table, headings", head);
+  const said = screenText("netStudies"), multi = ref.studies.some(s => s.arms.length > 2), both = used.some(([r]) => r[6] !== null && r[4] !== null);
+  if (said.includes("closest to the reported ones") !== multi || said.includes("the SE is used.") !== both || said.includes("divided by 2 × 1.96") !== used.some(([r]) => r[6] === null) || said.includes("* In this study") !== stars.size > 0) note("study table, note", said.slice(-900));
+  for (const s of ref.studies.filter(s => stars.has(s.study))) { const x = said.match(new RegExp(`${s.study}, up to ([\\d.]+) SE`)); if (!x || !agrees(x[1], s.misfit)) note("misfit", x?.[0]); }
+  if (!screenText("networkSummary").includes(`Data: Reported effects (${used.length} comparisons from ${ref.k} studies)`)) note("summary, data", screenText("networkSummary").slice(0, 300));
+  const words = [...ref.studies, ...ref.leftOut].map(s => s.study).sort((a, b) => b.length - a.length).reduce((t, name) => t.replaceAll(name, ""), [allText(), screenText("networkGraphNote"), screenText("networkForestNote"), $("networkGraph").textContent].join(" "));
+  if (/\barms?\b/.test(words)) note("arms", words.match(/.{30}\barms?\b/)?.[0]);
 };
 // Without `reference`: the first treatment by name, against which the file has its limits
 async function compare(ref, { method = "REML", level = 95, t = false, better = "small", reference = ref.treatments[0] } = {}) {
@@ -69,7 +80,7 @@ for (const [i, ref] of REF.contrasts.entries()) {
 {
   await compare(of("hazard ratios, two decimals"), { level: 90 });
   const typedCI = shownTable("netStudies");
-  chk("another CI level changes the CIs of the results and not what the typed CI means", typedCI.head.at(-1) === "90% CI");
+  chk("another CI level changes the CIs of the results and not what the typed CI means", typedCI.head.at(-1) === "Calculated 90% CI" && typedCI.head.at(-2) === "Reported SE or 95% CI", typedCI.head.join());
   const { mode, data, measure, arms } = networkState.last;
   chk("the results say what the data are", mode === "network" && data === "effects" && measure === "HR" && arms.data === "effects");
   const both = [htmlText(await report()), await wordText()];

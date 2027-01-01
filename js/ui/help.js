@@ -1716,7 +1716,7 @@ export const HELP = {
 
   "net.estimates": {
     title: "Estimates against the reference",
-    body:  "Each treatment compared with the reference treatment, from all the evidence, direct and indirect. Odds, risk and rate ratios are shown " +
+    body:  "Each treatment compared with the reference treatment, from all the evidence, direct and indirect. Odds, risk, rate and hazard ratios are shown " +
            "as ratios, so 1 means no difference; for differences 0 means no difference.\n\n" +
            "The prediction interval is where the effect in a new study is expected to lie. It is wider than the confidence interval if the " +
            "studies differ from one another.",
@@ -1772,8 +1772,11 @@ export const HELP = {
 
   "net.studies": {
     title: "Study data (network)",
-    body:  "The arms of the studies that are used, as typed, and the effect of each arm against the first arm of its study, with its confidence " +
-           "interval. With reported effects: the comparisons of these studies, with their confidence intervals. Studies and rows that are left out are listed below the table, with the reason.",
+    body:  "The data of the studies that are used, as typed. Studies and rows that are left out are listed below the table, with the reason.\n\n" +
+           "Study arms: one row for each arm, also with its effect against the first arm of its study and the confidence interval of that effect.\n\n" +
+           "Reported effects: one row for each comparison, with the effect of the treatment named first against the second, and the CI or SE that was typed. The last column is the " +
+           "confidence interval at the chosen CI width, calculated from the SE that the analysis uses: the typed one or, without one, that of the typed CI. " +
+           "A star marks a study of three treatments or more in which an effect differs from the one that is used by more than 0.15 SE: check its values.",
   },
 
 };

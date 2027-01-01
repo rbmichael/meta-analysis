@@ -338,8 +338,8 @@ if (!PART || PART === "3") {
   };
   const written = new Set();
   for (const [id, value, says, ...inReport] of [["netMeasure", "RR", "Risk ratio (RR)", "Measure | Risk ratio (RR)", "· Risk ratio (RR) · REML"], ["netMeasure", "RD", "Risk difference (RD)", "Measure | Risk difference (RD)", "| Risk difference | 95% CI |"],
-    ["netMeasure", "HR", "Hazard ratio (HR)", "Measure | Hazard ratio (HR)", "| Hazard ratio | 95% CI |", "Study | Treatment 1 | Treatment 2 |"],
-    ["netData", "effects", "11 studies · 5 treatments", "Measure | Odds ratio (OR)", "Study | Treatment 1 | Treatment 2 |"],
+    ["netMeasure", "HR", "Hazard ratio (HR)", "Measure | Hazard ratio (HR)", "| Hazard ratio | 95% CI |", "Study | Comparison | Reported HR |"],
+    ["netData", "effects", "11 studies · 5 treatments", "Measure | Odds ratio (OR)", "Study | Comparison | Reported OR |"],
     ["netMethod", "ML", "(ML)", "τ² (ML) |", "Viechtbauer, W. (2005)"], ["netMethod", "DL", "(DL)", "τ² (DL) |", "Jackson, D., White, I. R., & Riley, R. D. (2013)"], ["netMethod", "PM", "(PM)", "τ² (PM) |", "Paule, R. C., & Mandel, J. (1982)"],
     ["netCiMethod", "t", "t-distribution", "95% CI, t-distribution (df = 16)", "Follmann, D. A., & Proschan, M. A. (1999)"], ["netCiLevel", "90", "90% CI", "| 90% CI |", "| 90% prediction interval |"],
     ["netCiLevel", "99", "99% CI", "| 99% CI |", "| 99% prediction interval |"], ["netReference", "Placebo/Control", "Reference treatment: Placebo/Control", "Reference treatment | Placebo/Control", "Estimates against Placebo/Control", "Network estimates against Placebo/Control"],

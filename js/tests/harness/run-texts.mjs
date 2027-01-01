@@ -998,6 +998,21 @@ console.log("--- Network meta-analysis ---");
     chk("I² as printed", text("guide-network-results").includes("I² = τ²/(τ² + typical variance within studies)") && all.tau2 > 0 && all.I2 > 0, `${all.tau2} ${all.I2}`);
   }
 
+  // Reported effects: the SE of a CI, when an SE and a CI differ too much, and when effects do not fit together
+  const typed = (treat1, treat2, effect, rest) => ({ study: "1", treat1, treat2, effect, ...rest }), readHR = rows => A.networkContrasts(rows, "HR");
+  const ciText = found("guide-network-results", /\(CI high − CI low\) \/ \(2 × 1\.96\), for ratios with the logarithms of the limits\. For example, a hazard ratio with a 95% CI from ([\d.]+) to ([\d.]+) has SE = \(ln ([\d.]+) − ln ([\d.]+)\) \/ 3\.92 = ([\d.]+)\./);
+  if (ciText) {
+    const [lo, hi, hi2, lo2, se] = ciText, one = readHR([typed("A", "B", 0.75, { ci_lo: +lo, ci_hi: +hi })]).rows[0];
+    chk("the example: the SE of a CI", lo === lo2 && hi === hi2 && near(se, one.sei), one.sei);
+  }
+  const apart = [["guide-network", /the SE and the CI differ by more than (\d+)%/], ["net.data", /left out if the two differ by more than (\d+)%/]].map(([id, pattern]) => found(id, pattern)?.[0]);
+  const withSE = se => readHR([typed("A", "B", 0.75, { ci_lo: 0.6, ci_hi: 0.9, se })]).leftOut.length, seCI = Math.log(0.9 / 0.6) / (2 * normalQuantile(0.975));
+  for (const p of apart) chk("an SE that differs from its CI by more than the texts say", withSE(seCI / (1 + (p - 0.1) / 100)) === 0 && withSE(seCI / (1 + (+p + 0.1) / 100)) === 1, p);
+  const fits = [["guide-network", /do not fit together by more than ([\d.]+) SE/], ["guide-network-results", /differs from the one that is used by more than ([\d.]+) SE/], ["net.studies", /differs from the one that is used by more than ([\d.]+) SE/]].map(([id, pattern]) => found(id, pattern)?.[0]);
+  // A loop of three differences with SE 1 that is `gap` from fitting together: each of them differs by a third of that from the one that is used
+  const loop = gap => A.networkContrasts([typed("A", "B", 1, { se: 1 }), typed("B", "C", 1, { se: 1 }), typed("A", "C", 2 + gap, { se: 1 })], "MD").misfits.length;
+  for (const x of fits) chk("the misfit that is marked", loop(3 * x - 0.01) === 0 && loop(3 * x + 0.01) === 1, x);
+
   // Prediction interval, also with normal confidence intervals
   chk("the formula of the prediction interval", text("guide-network-results").includes("estimate ± t × √(SE² + τ²), with t from the t-distribution with the df of Q"));
   for (const ciMethod of ["normal", "t"]) {
