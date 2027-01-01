@@ -3838,13 +3838,62 @@ For network meta-analysis from arm data (`scripts/crosscheck_network.R`, functio
 
 ## Network meta-analysis
 
-`js/stats/network.js` estimates every treatment against every other from arm data (OR, RR, RD, MD, SMD, IRR), with random effects and one τ² for all comparisons.
+`js/stats/network.js` estimates every treatment against every other, with random effects and one τ² for all comparisons. The data are study arms (OR, RR, RD, MD, SMD, IRR) or reported effects, one row per comparison (HR, OR, RR, RD, IRR, MD, SMD).
 
-**References.** `Rscript scripts/crosscheck_network.R` writes `js/tests/crosscheck_network.json`: netmeta, `rma.mv()`, `rma.uni()` on the data transformed to independent effects, and an own maximisation of the likelihood, for 73 networks (published, special and random). The script stops if they disagree, or if one of the numbers that it checks of Rücker & Schwarzer (2015) and Balduzzi et al. (2023) is not reproduced. The field `about` of the file says what each value is. `js/tests/harness/run-network.mjs` compares the app with it. The numbers that the two papers print are also checked in `js/tests/published.js` ([published-results.md](published-results.md)).
+**References.** `Rscript scripts/crosscheck_network.R` writes `js/tests/crosscheck_network.json`: netmeta, `rma.mv()`, `rma.uni()` on the data transformed to independent effects, `confint()`, clubSandwich, and own calculations in R (a maximisation of the likelihood, and the roots of Q). It holds 73 networks from arm data (published, special and random), 29 networks of reported effects (part `contrasts`) and 9 small networks for special cases of the funnel plot and its test (`funnelCases`). The script stops if its own methods disagree, or if one of the numbers that it checks of Rücker & Schwarzer (2015) and Balduzzi et al. (2023) is not reproduced. The field `about` of the file says what each value is. `js/tests/harness/run-network.mjs` compares the app with it. Numbers that the two papers print are also checked in `js/tests/published.js` ([published-results.md](published-results.md)), those of Senn 2013 from arm data and from the reported effects.
 
-**Tolerances** of `run-network.mjs`: estimates, SEs, CI and prediction limits and the direct and indirect evidence 1e-6 (in SEs), τ² 1e-5 relative, Q 1e-9, I² 1e-4 (in %), p-values of Q 1e-9, of comparisons and splits and P-scores 1e-7.
+**Tolerances** of `run-network.mjs`, for arm data and reported effects: estimates, SEs, CI and prediction limits and the direct and indirect evidence 1e-6 (in SEs), τ² 1e-5 relative, Q 1e-9, I² 1e-4 (in %), p-values of Q 1e-9, of comparisons and splits and P-scores 1e-7; limits of the intervals of τ² and I² 1e-6 relative; points of the funnel plot 1e-6 (in SEs) and its test 1e-6. **Measured:** against R, no difference of the app is more than one seventh of its tolerance (the largest: a p-value of a comparison of arm data, 1.3e-8). The R methods differ among themselves by at most 7e-6 in τ² and 7e-10 elsewhere.
 
-**Known differences from netmeta** (version 3.9-0):
+### Reported effects
+
+A row has the study, treatment 1, treatment 2, the effect of treatment 1 against treatment 2, and its 95% CI, its SE or both. Ratios and their CIs are typed as ratios and analyzed as logarithms; the SE is that of the logarithm. Without an SE it comes from the CI, SE = (high − low) / (2 × 1.959964) (the logarithms of the limits for ratios; metafor's `conv.wald()`). With both, the SE is used. A study cannot have two rows for the same pair of treatments, in either direction: there is then no network, only a message.
+
+A study is left out, and named with the reason, by the first of these rules that applies:
+
+1. A row cannot be read: a name or the effect is missing, a treatment is compared with itself, a value is not a number, a ratio, limit of a ratio or SE is not above 0, only one limit of the CI is typed, there is neither CI nor SE, or the lower limit is not below the upper one.
+2. An effect is outside its CI.
+3. A row has both, and the SE from the CI differs from the typed one by more than 10% of the typed one.
+4. A pair of its treatments has no row: a study with m treatments needs all m(m − 1)/2.
+5. Three treatments or more: its SEs contradict each other (below).
+6. Its numbers are too large or too small to calculate with.
+
+**Three treatments or more.** Nothing is assumed about correlations: the SEs of all pairs give them. The effects of a study need not fit together, for example because they were rounded. The app uses the effects that fit together and are closest to the reported ones: one value per treatment, the mean of its differences from the others, which is the least-squares solution of aᵢ − aⱼ = yᵢⱼ. The **misfit** of a study is the largest |yᵢⱼ − (aᵢ − aⱼ)| / SEᵢⱼ; above 0.15 the study is used, with a message that asks to check it. Rounding to two decimals explains a misfit of up to about 0.12 SE (99.9% of simulated studies), rounding to one decimal up to about 1.6.
+
+The only covariance matrix that gives every pair its own SE is, with S = SE², Cov(p − q, r − s) = (S_ps + S_qr − S_pr − S_qs) / 2. It need not be positive definite, and near that limit a study would get an absurd weight. The study is used if
+
+- **A:** the arm variances v, the least-squares solution of vᵢ + vⱼ = Sᵢⱼ, are all above 1e-10 of the largest S, and the smallest eigenvalue of V₀⁻¹V is at least 0.25 (V: the matrix above, V₀: the one that follows from v; with consistent SEs it is 1, however unequal they are, up to about 100,000 times); or else
+- **B:** the smallest eigenvalue of −½JSJ, with J = I − 11′/m, other than that of the vector 1 is at least 0.05 of their mean.
+
+Rule B keeps studies whose rounded SEs give an arm variance of 0 or below, which with one decimal are 19% of the studies with three treatments and 47% of those with four in simulations. With two decimals, rules A and B still leave out up to 4% (three treatments) and 7% (four) of the studies with very unequal arms. A value that is exactly at one of the limits (10%, 0.15, 0.25, 0.05) counts as within it. The 10% rule is strict for coarse numbers: with the SE and both limits typed with one decimal it leaves out about half of such studies (with two decimals none); clearing one of the two helps.
+
+### Confidence intervals of τ² and I²
+
+Q-profile intervals (Viechtbauer, 2007) at the level of CI width: the values of τ² at which Q(τ²), with the weights 1/(v + τ²) on the independent effects, lies between the two quantiles of χ² with the df of Q. I² at each limit is τ² / (τ² + typical variance), with typical variance = df / trace(P) at τ² = 0. The interval does not depend on the estimator of τ², so the DL, ML or REML estimate can lie outside it. If Q(0) is below the lower quantile, no τ² ≥ 0 fits and both limits are 0 (metafor: the same, with a remark that the interval is empty). There is no interval with df = 0 or if τ² did not converge. The reference is `confint()` of metafor with `tol` of 1e-14 of the typical variance: its defaults are absolute (tolerance about 1.2e-4, upper bound 100) and are too coarse or too narrow for some units.
+
+### Comparison-adjusted funnel plot and its test
+
+One point per pair of treatments of every study (Chaimani et al., 2013): x = effect in the study − direct estimate of that comparison (all studies that compare the two, weights 1/(SE² + τ²)), y = SE of the pair without τ². With reported effects the effect is that of the fitted values, not the typed one. Shown are the comparisons with the reference (the other treatment minus the reference) or all of them (the treatment that comes later in the table minus the earlier one). netmeta's `funnel()` takes the opposite direction, the treatment that comes first in `order` minus the other.
+
+The test is Egger's regression of the points without weights, x/SE = intercept + slope · (1/SE), with the study as a cluster: CR2 SE and Satterthwaite df for the intercept, two-sided p from t. It is the line x = slope + intercept · SE in the plot. As a regression of x on SE with the weights 1/SE² it would be the same fit, but CR2 would give another SE for a study with several points: Standard mode's cluster-robust Egger test uses that weighted form (1% apart for `dat.assink2016`).
+
+There is no test, and the reason is shown, if one of these applies (in this order):
+
+| Reason | Condition | What R gives |
+|---|---|---|
+| `few_studies` | fewer than 3 studies with a point | a p-value with 3 points or more |
+| `all_zero` | every x is 0 up to rounding | |
+| `one_difference` | only one comparison has more than one study, and it has two: the points are d·w₂/(w₁ + w₂) and −d·w₁/(w₁ + w₂), all others 0, so \|t\|, df and p are the same for every difference d | a p-value |
+| `equal_se` | all SEs are equal: intercept and slope cannot be told apart | `lm()` drops the slope; clubSandwich gives intercept 0 with p = 1 |
+| `undetermined` | without one of the studies the intercept could not be estimated, as with equal SEs in all others | clubSandwich gives a number without a warning |
+| `uninformative` | \|t\|, df and p would be the same for any other effects in the same studies, with the same SEs and τ² (the general form of `one_difference`), for example if the SEs are equal within every comparison with more than one study. The app tries three fixed sets of random effects; \|t\| must differ by more than 1e-6 (relative if above 1) | a p-value |
+| `no_variance` | all points are on a line: no residuals | a warning, p near 0 |
+| `extreme` | the numbers are too extreme to calculate with | |
+
+**netmeta's p-value** (`metabias()`) is another one: the same regression with every point as a study of its own, and t with points − 2 df. The points of a study with several treatments depend on each other, so in simulations without small-study effects, with 20 studies of which half had three or four arms, netmeta's test rejected at the 5% level in 7 to 8% and 12 to 13% of the networks, and the app's in 3 to 6% (also with 10 and 40 studies, and with only the comparisons with the reference). In single very small networks the app's test can reject too often as well (28% in the worst case found, with 4 studies); the notes for fewer than 10 studies and fewer than 4 df cover that.
+
+### Known differences
+
+**From netmeta** (version 3.9-0), arm data and reported effects:
 
 - **τ² estimator.** netmeta uses DL unless told otherwise; the app uses REML by default. To compare, choose DL in the app or `method.tau = "REML"` in netmeta.
 - **I².** The app calculates τ²/(τ² + typical variance within studies) with the τ² of the chosen estimator, as elsewhere in the app. netmeta prints (Q − df)/Q with every estimator. The two agree with DL.
@@ -3856,6 +3905,16 @@ For network meta-analysis from arm data (`scripts/crosscheck_network.R`, functio
 - **Nearly all evidence direct.** By default netsplit() gives no indirect estimate if the indirect evidence has less than 0.05% of the weight. The app gives one wherever another design says something about the comparison. The reference is netsplit() with `tol.direct = 0`.
 - **How the indirect estimate is calculated.** The app takes it from the independent evidence, not as a difference 1/V_net − 1/V_dir, which loses digits when nearly all evidence is direct. The value is that of netsplit()'s back-calculation.
 
+**From netmeta**, reported effects of studies with three treatments or more:
+
+- netmeta without its argument `correlated` takes an arm variance from each study. It refuses effects that do not fit together by more than 0.001 (`tol.multiarm`) and a negative arm variance: 17 of 80 small random networks typed with one decimal. Told to accept every misfit it has the same SEs, but weights the pairs of such a study, so its estimates differ by up to 0.018 SE (two decimals) and 0.23 SE (one). The reference is `netmeta(correlated = )`, which takes the full covariance matrix, and `rma.mv()`.
+- With `correlated` and REML or ML, netmeta estimates τ² from the typed effects against one arm of each study only, so the value depends on that arm if the effects do not fit together (0.193 or 0.180 instead of 0.180 in one network).
+- `decomp.design()` gives a wrong τ² within designs if a covariance of a study is exactly 0.
+
+netmeta and metadat have no network of hazard ratios: those of the reference are random ones.
+
+**From Standard mode:** the z of a 95% CI is 1.959964 in full precision in Network mode, and 1.96 in the effect type Hazard Ratio of Standard mode, so the SE from the same CI differs by 0.002%.
+
 **The same as netmeta, but not as Standard mode:**
 
 - The prediction interval uses the t-distribution with the df of Q, also with normal confidence intervals (netmeta's `method.predict = "V"`). Standard mode uses z with normal intervals and k − 1 df otherwise.
@@ -3863,9 +3922,9 @@ For network meta-analysis from arm data (`scripts/crosscheck_network.R`, functio
 - With df = 0, τ² is 0, there is no I² and no prediction interval, and t intervals are normal ones.
 - With the OR and RR, a study without events in any arm is left out (OR: also with events in everybody).
 
-**Limit of the app:** no effect has a variance below 1e-8, as in Standard mode: if the difference of two arms has less, the variances of the arms of that study are raised, and a message names the study.
+**Limit of the app:** no effect has a variance below 1e-8, as in Standard mode: if the difference of two arms has less, the variances of that study are raised, and a message names the study.
 
-**Not in the app:** contrast data and hazard ratios; common-effect, Mantel-Haenszel and GLMM models; network meta-regression and components; comparison-adjusted funnel plot, net heat plot and contributions; rank probabilities (SUCRA); intervals for τ².
+**Not in the app:** arm data and reported effects in one network, and medians; common-effect, Mantel-Haenszel and GLMM models; network meta-regression and components; net heat plot and contributions; rank probabilities (SUCRA).
 
 ---
 

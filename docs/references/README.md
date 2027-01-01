@@ -44,7 +44,7 @@ File names are first author and year. To add one, save it in this folder and add
 | `10.1002@jrsm.1058.pdf` | Rücker 2012, Network meta-analysis, electrical networks and graph theory | 10.1002/jrsm.1058 | network meta-analysis: the method of netmeta (section 2) |
 | `rucker2008.pdf` | Rücker, Schwarzer & Carpenter 2008, Arcsine test for publication bias in meta-analyses with binary outcomes | 10.1002/sim.2971 | Rücker's tests without and with τ² (section 2, "AS-Egger" and "AS-Thompson") |
 | `10.1002@sim.6236.pdf` | Rücker & Schwarzer 2014, Reduce dimension or reduce weights? Comparing two approaches to multi-arm studies in network meta-analysis | 10.1002/sim.6236 | network meta-analysis: multi-arm studies (section 3), τ² by the method of moments and I² (section 3.6, eqs. 4 to 6) |
-| `rucker2015.pdf` | Rücker & Schwarzer 2015, Ranking treatments in frequentist network meta-analysis works without resampling methods | 10.1186/s12874-015-0060-8 | network meta-analysis: P-scores; published result (Table 3: Senn 2013) |
+| `rucker2015.pdf` | Rücker & Schwarzer 2015, Ranking treatments in frequentist network meta-analysis works without resampling methods | 10.1186/s12874-015-0060-8 | network meta-analysis: P-scores; published results (Tables 2 and 3, Fig. 4: Senn 2013) |
 | `shi2020.pdf` | Shi, Luo, Weng, Zeng, Lin, Chu & Tong 2020, Optimally estimating the sample standard deviation from the five-number summary | 10.1002/jrsm.1429 | SD from quartiles with minimum and maximum (eq. 10) |
 | `shi2020-2.pdf` | Shi, Tong, Wang & Genton 2020, Estimating the mean and variance from the five-number summary of a log-normal distribution | 10.4310/sii.2020.v13.n4.a9 | mean and SD from the same values of log-normal data, with bias correction (sections 2 and 3) |
 | `shi2023.pdf` | Shi, Luo, Wan, Liu, Liu, Bian & Tong 2023, Detecting the skewness of data from the five-number summary and its application in meta-analysis (arXiv version 2010.05749v2) | 10.1177/09622802231172043 | tests for skewness and their critical values (section 3); published results (Tables 2 and 3, Fig. 7b) |
@@ -65,6 +65,7 @@ File names are first author and year. To add one, save it in this folder and add
 | `viechtbauer2006.pdf` | Viechtbauer 2007 (online 2006), Confidence intervals for the amount of heterogeneity in meta-analysis | 10.1002/sim.2514 | intervals for τ²; published results (Table II) |
 | `viechtbauer2022.pdf` | Viechtbauer & López-López 2022, Location-scale models for meta-analysis | 10.1002/jrsm.1562 | location-scale model: likelihoods and tests (section 2); published results (section 3, Tables 1 to 3) |
 | `wan2014.pdf` | Wan, Wang, Liu & Tong 2014, Estimating the sample mean and standard deviation from the sample size, median, range and/or interquartile range | 10.1186/1471-2288-14-135 | SD from quartiles, or from minimum and maximum (eqs. 9 and 16) |
+| `woods2010.pdf` | Woods, Hawkins & Scott 2010, Network meta-analysis on the log-hazard scale, combining count and hazard ratio statistics accounting for multi-arm trials: a tutorial | 10.1186/1471-2288-10-54 | read, not used: its results cannot be reproduced from reported hazard ratios alone (see published-results.md, "Not covered") |
 
 ## Wanted
 

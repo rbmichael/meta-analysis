@@ -4,10 +4,11 @@
 //   node js/tests/harness/run-ui-tutorial.mjs           (also part of run_tests.mjs, as its own process)
 //
 // The data, numbers and names are read from the tutorial, so a changed button or a changed text in the tutorial fails here.
-// The numbers must also be those of metafor in the file that the tutorial names, and for the network those of R in crosscheck_network.json.
+// The numbers must also be those of metafor in the file that the tutorial names, and for the networks those of R: of crosscheck_network.json, and for the
+// made-up hazard ratios of step 9 of netmeta and clubSandwich, typed here.
 // =============================================================================
 import { readFileSync } from "node:fs";
-import { $, choose, cell, upload, run, screenText, report, htmlText, wordText, chk, finish } from "./ui-test-env.mjs";
+import { $, window, until, choose, cell, upload, run, screenText, report, htmlText, wordText, chk, finish } from "./ui-test-env.mjs";
 
 const read = path => readFileSync(new URL(`../../../${path}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
 const tutorial = read("docs/tutorial.md"), CSV = "comparisons/data/binary_data.csv", FILE = "comparisons/results/results_OR_REML_normal.txt";
@@ -73,7 +74,7 @@ chk("I² of rma()", I2[2] === "20.3%" && step(5).includes("which also gives 20.3
 
 console.log("--- Step 7: names ---");
 const namesIn = text => [...text.matchAll(/^(?!- \*\*|#).*$|^- \*\*[^*]*\*\*(.*)$/gm)].flatMap(m => [...(m[1] ?? m[0]).matchAll(/\*\*([^*]+)\*\*/g)].map(x => x[1]));
-const names = namesIn(tutorial.replace(step(8), ""));                                 // those of step 8 are checked with it
+const names = namesIn(tutorial.replace(step(8), "").replace(step(9), ""));            // those of steps 8 and 9 are checked with them
 const known = [...page(), "Ctrl+Enter"], numbers = /^[\d.[\], -]+$|^https:|:$/;
 const unknown = names.filter(n => !numbers.test(n) && !known.includes(n));
 chk("every name in bold is on the page", names.length > 20 && !unknown.length, unknown.join("; "));
@@ -138,6 +139,60 @@ console.log("--- Step 8: a network ---");
   const [direct, indirect, p] = [f3(Math.exp(turn * split.dir[s])), f3(Math.exp(turn * split.ind[s])), pText(split.p[s])];
   chk("direct against indirect, Aspirin vs VKAs, is R's", words.includes(`an odds ratio of ${direct} and the rest of the network ${indirect} (p = ${p})`) && all.includes(`Aspirin vs VKAs8${direct}${indirect}`), `${direct} ${indirect} ${p}`);
   chk("no test finds a conflict", split.p.every(x => x === null || x > 0.05) && ref.Q.random.p > 0.05);
+}
+
+console.log("--- Step 9: hazard ratios and the funnel plot ---");
+{
+  const words = plain(step(9)), [[head, ...typed], [, ...table]] = tables(step(9));
+  choose("netMeasure", "HR");
+  chk("Data changes to Reported effects and is locked", $("netData").disabled && option("netData") === "Reported effects" && words.includes("Data changes to Reported effects and cannot be changed"));
+  chk("the columns of the table", head.join() === [...$("netTableHead").cells].slice(0, -1).map(c => c.textContent).join(), head.join());
+  chk("the number of comparisons", typed.length === +words.match(/Enter the (\d+) comparisons/)?.[1], typed.length);
+  while ($("netTableBody").rows.length < typed.length) $("netAddRow").click();
+  typed.forEach((row, i) => row.forEach((v, col) => {
+    const input = $("netTableBody").rows[i].querySelectorAll("input")[col];
+    input.value = v;
+    input.dispatchEvent(new window.Event("input", { bubbles: true }));
+  }));
+  await until("the treatments in the menu", () => [...$("netReference").options].some(o => o.value === "Placebo"));
+  chk("Study 07 has an SE and no CI, and no other study", typed.filter(r => r[6] !== "").map(r => r[0]).join() === "Study 07" && typed.filter(r => r[4] === "").map(r => r[0]).join() === "Study 07");
+  choose("netReference", "Placebo");
+  const better = [...$("netDirection").options].find(o => words.includes(`choose ${o.textContent}`));
+  choose("netDirection", better?.value ?? "");
+  await run();
+  // Also the headings of the network table, and the label of the menu of the funnel plot
+  const headings = [...$("netTableHead").cells].map(c => c.textContent), menu = $("netFunnelComparisons").closest("label").firstChild.textContent.trim();
+  const unknownNames = namesIn(step(9)).filter(n => ![...page(), ...headings, menu, "Estimates against Placebo"].includes(n));
+  chk("every name in bold is on the page", namesIn(step(9)).length > 8 && !unknownNames.length, unknownNames.join("; "));
+  chk("  and the heading of the estimates", [...$("networkSection").querySelectorAll("h2, h3, h4")].some(h => h.textContent.startsWith("Estimates against Placebo")));
+
+  // R 4.6.1, netmeta 3.9-0, clubSandwich 0.7.1. d: the rows of the tutorial. TE = log(HR), seTE = SE, or (log(CI high) − log(CI low))/(2·qnorm(.975)). The effects of Study 10
+  // do not fit together exactly, so its TE are made to fit first: the differences between one value per treatment, by lm() on its three pairs (netmeta's REML would
+  // otherwise use the typed effects against one arm only).
+  //   net <- netmeta(TE, seTE, treat1, treat2, study, data = d, sm = "HR", method.tau = "REML", reference.group = "Placebo", correlated = d$study == "Study 10", tol.multiarm = 1)
+  //   exp(net$TE.random, lower.random, upper.random); netrank(net, small.values = "desirable"); net$tau^2, net$Q, df.Q, pval.Q; decomp.design(net)$Q.inc.random
+  //   I²: τ²/(τ² + df/trace(P·B)), and the Q-profile limits of τ²: uniroot() on Q(τ²), B = 1 on the diagonal and ½ beside it in Study 10
+  //   f <- funnel(net, order = "Placebo", pooled = "random"); m <- lm(I(f$TE.adj/f$seTE) ~ I(1/f$seTE))
+  //   coef_test(m, vcovCR(m, cluster = f$studlab, type = "CR2"), test = "Satterthwaite")
+  const R = {
+    rows: [["Drug B", 0.7267806, 0.6577600, 0.8030437, 0.9939], ["Drug A", 0.8205624, 0.7481970, 0.8999271, 0.6533], ["Drug C", 0.9291910, 0.8157838, 1.0583636, 0.3080], ["Placebo", null, null, null, 0.0448]],
+    k: 12, tau2: 0.0004093617, tauCI: [0, 0.05785592], I2: 2.741325, I2CI: [0, 79.93408], Q: 11.90862, df: 10, Qp: 0.2912185,
+    test: { est: -2.4076976, lo: -3.6866219, hi: -1.1287734, se: 0.4929205, t: -4.8845552, df: 4.8505663, p: 0.0049189, studies: 10, points: 11 },
+  };
+  const f3 = x => x.toFixed(3), f1 = x => x.toFixed(1), pText = p => p.toFixed(3).replace(/^0/, ""), t = R.test;
+  const expected = R.rows.map(([name, or, lo, hi, score]) => [name, or === null ? "—" : f3(or), lo === null ? "—" : `[${f3(lo)}, ${f3(hi)}]`, f3(score)]);
+  chk("the table of step 9: R's hazard ratios, intervals and P-scores, best first", JSON.stringify(table) === JSON.stringify(expected), JSON.stringify(expected));
+  const all = plain([...document.querySelectorAll("[data-results-of=network]")].map(e => e.textContent).join(" "));
+  for (const [name, or, ci, score] of expected) chk(`on screen: ${name}`, (name === "Placebo" || screenText("networkEstimates").includes(`${or}${ci}`) && screenText("networkEstimates").includes(`${name} vs Placebo`)) && all.includes(`${name}${score}`), screenText("networkEstimates"));
+  const tau2 = R.tau2.toFixed(5), tauCI = `[${R.tauCI.map(f3).join(", ")}]`, I2CI = `[${R.I2CI.map(x => `${f1(x)}%`).join(", ")}]`, Q = `${f3(R.Q)} (df = ${R.df}), p = ${pText(R.Qp)}`;
+  chk("the summary in the tutorial is R's", words.includes(`${R.k} studies, 4 treatments and τ² = ${tau2}, with the 95% CI ${tauCI}, and I² = ${f1(R.I2)}%, with the 95% CI ${I2CI}`) && words.includes(`Q = ${Q}`), `${tau2} ${tauCI} ${I2CI} ${Q}`);
+  chk("  and on screen", [`${R.k} studies · 4 treatments · τ² = ${tau2}`, `95% CI ${tauCI}`, `I²: ${f1(R.I2)}%, 95% CI ${I2CI}`, Q].every(x => screenText("networkSummary").includes(x)), screenText("networkSummary"));
+  chk("the funnel plot is drawn, for the comparisons with the placebo", $("networkFunnelPlot").childElementCount > 0 && option("netFunnelComparisons") === "With the reference" && screenText("networkFunnelNote").includes("comparisons with Placebo"));
+  const test = `an intercept of ${f3(t.est)} (95% CI [${f3(t.lo)}, ${f3(t.hi)}]), t = ${f3(t.t)}, df = ${f1(t.df)}, p = ${pText(t.p)}, from ${t.studies} studies and ${t.points} points`;
+  chk("the test of the funnel plot is R's", words.includes(test), test);
+  const cells = [...$("netFunnel").querySelectorAll("tbody td")].map(c => c.textContent.trim());
+  const row = [f3(t.est), `[${f3(t.lo)}, ${f3(t.hi)}]`, f3(t.se), f3(t.t), f1(t.df), pText(t.p), String(t.studies), String(t.points)];
+  chk("  and on screen", JSON.stringify(cells) === JSON.stringify(row), `${cells.join(" | ")}; R ${row.join(" | ")}`);
 }
 
 finish("steps of the tutorial");

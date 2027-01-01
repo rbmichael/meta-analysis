@@ -121,15 +121,21 @@ Estimation by REML or ML. Moderators have a separate slope for each outcome or o
 
 ### Network meta-analysis
 
-A **Network** mode compares three or more treatments in one model, from direct and indirect evidence (Rücker, 2012). The data are one row per arm of a study: events and n (odds ratio, risk ratio, risk difference), mean, SD and n (mean difference, standardised mean difference), or events and person-time (rate ratio). Studies with three arms or more are used with the correlation of their comparisons (Rücker & Schwarzer, 2014).
+A **Network** mode compares three or more treatments in one model, from direct and indirect evidence (Rücker, 2012). The data are of one of two kinds:
+
+- **Study arms** — one row per arm of a study: events and n (odds ratio, risk ratio, risk difference), mean, SD and n (mean difference, standardized mean difference), or events and person-time (rate ratio)
+- **Reported effects** — one row per comparison: the effect of one treatment against another with its 95% CI or its SE, for the hazard ratio (only this way), odds ratio, risk ratio, risk difference, rate ratio, mean difference and standardized mean difference
+
+Studies with three treatments or more are used with the correlation of their comparisons (Rücker & Schwarzer, 2014). With reported effects such a study needs a row for every pair of its treatments, and the SEs of the pairs give the correlation. A study that cannot be used is named, with the reason.
 
 - **Model** — random effects, one τ² for all comparisons: REML (default), ML, DL (Jackson et al., 2013) or PM; normal or t intervals; prediction intervals
-- **Results** — every treatment against a reference, a league table of all pairs (network and direct estimates), and P-scores (Rücker & Schwarzer, 2015)
+- **Results** — every treatment against a reference, a league table of all pairs (network and direct estimates), P-scores (Rücker & Schwarzer, 2015), and τ² and I² with Q-profile confidence intervals (Viechtbauer, 2007)
 - **Inconsistency** — Q within and between designs (Krahn et al., 2013), the test of the design-by-treatment interaction model (Higgins et al., 2012), and direct against indirect evidence for each comparison (Dias et al., 2010; König et al., 2013), with the reason where there is no test
-- **Plots and reports** — network graph and forest plot; all results in the HTML and Word reports and in print
-- **Data** — typed, or imported from a CSV file with one row per arm, which can also be exported; saved in sessions and in the browser; an example file is `comparisons/data/network_data.csv`
+- **Small-study effects** — comparison-adjusted funnel plot (Chaimani et al., 2013), for the comparisons with the reference or for all of them, with Egger's test and a robust SE that allows for studies with several points; where a test could not say anything, the reason instead. The plot means something only if the direction of the comparisons stands for an assumption, and asymmetry does not prove publication bias
+- **Plots and reports** — network graph, forest plot and funnel plot; all results in the HTML and Word reports and in print
+- **Data** — typed, or imported from a CSV file with one row per arm or per comparison, which can also be exported; saved in sessions and in the browser; an example file with study arms is `comparisons/data/network_data.csv`
 
-Arm data only: no contrasts or hazard ratios, no common-effect model, and no network meta-regression. The comparison rests on transitivity, which the app cannot test (see the guide). Checked against the R package netmeta and metafor's `rma.mv()`, and against published results (Balduzzi et al., 2023; Rücker & Schwarzer, 2015).
+Study arms and reported effects cannot be combined in one network. There is no common-effect model and no network meta-regression. The comparison rests on transitivity, which the app cannot test (see the guide). Checked against the R package netmeta and metafor's `rma.mv()`, and against published results (Balduzzi et al., 2023; Rücker & Schwarzer, 2015).
 
 ### Meta-regression
 
@@ -214,7 +220,7 @@ All plots export as SVG, PNG, or TIFF. Log-scale effect types label the axis in 
 - **Auto-save** — the work is saved in the browser (`localStorage`) and restored on the next load; the page says when it cannot save, or when another tab has saved other work
 - **Undo** — for clearing, importing, loading a session and removing rows, moderators and risk-of-bias domains; a change of effect type keeps what was typed
 - **Cluster ID column** — optional study identifier for dependent effect sizes (e.g. multiple outcomes or subgroups from the same trial); activates cluster-robust SE, RVE, and three-level meta-analysis sections in the results panel
-- **Network data** — in Network mode, one row per study arm; the columns follow the measure
+- **Network data** — in Network mode, one row per study arm (the columns follow the measure) or one row per comparison (the effect with its CI or SE)
 
 CSV column names match the input fields for each effect type (e.g. `m1,sd1,n1,m2,sd2,n2` for MD; `a,b,c,d` for OR). A `Study` column with the study names is optional but recommended. A `Group` column assigns studies to subgroups, a `Cluster` column to clusters. Columns for a median, SE or CI are read as such if a mean or SD is missing (see the guide). Every other named column becomes a moderator.
 

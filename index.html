@@ -1559,17 +1559,24 @@
       <!-- ---- Network meta-analysis ---- -->
       <h2>Network meta-analysis</h2>
       <p>Switch to <strong>Network</strong> mode to compare <strong>three or more treatments</strong> in one model, from direct and
-      indirect evidence (Rücker, 2012). The data are one row per arm of a study: events and n (odds ratio, risk ratio, risk
-      difference), mean, SD and n (mean difference, standardised mean difference), or events and person-time (rate ratio). Studies
-      with three arms or more are used with the correlation of their comparisons (Rücker &amp; Schwarzer, 2014).</p>
+      indirect evidence (Rücker, 2012). The data are of one of two kinds:</p>
+      <ul>
+        <li><strong>Study arms</strong> — one row per arm of a study: events and n (odds ratio, risk ratio, risk difference), mean, SD and n (mean difference, standardized mean difference), or events and person-time (rate ratio)</li>
+        <li><strong>Reported effects</strong> — one row per comparison: the effect of one treatment against another with its 95% CI or its SE, for the hazard ratio (only this way), odds ratio, risk ratio, risk difference, rate ratio, mean difference and standardized mean difference</li>
+      </ul>
+      <p>Studies with three treatments or more are used with the correlation of their comparisons (Rücker &amp; Schwarzer, 2014).
+      With reported effects such a study needs a row for every pair of its treatments, and the SEs of the pairs give the
+      correlation. A study that cannot be used is named, with the reason.</p>
       <ul>
         <li><strong>Model</strong> — random effects, one τ² for all comparisons: REML (default), ML, DL (Jackson et al., 2013) or PM; normal or t intervals; prediction intervals</li>
-        <li><strong>Results</strong> — every treatment against a reference, a league table of all pairs (network and direct estimates), and P-scores (Rücker &amp; Schwarzer, 2015)</li>
+        <li><strong>Results</strong> — every treatment against a reference, a league table of all pairs (network and direct estimates), P-scores (Rücker &amp; Schwarzer, 2015), and τ² and I² with Q-profile confidence intervals (Viechtbauer, 2007)</li>
         <li><strong>Inconsistency</strong> — Q within and between designs (Krahn et al., 2013), the test of the design-by-treatment interaction model (Higgins et al., 2012), and direct against indirect evidence for each comparison (Dias et al., 2010; König et al., 2013), with the reason where there is no test</li>
-        <li><strong>Plots and reports</strong> — network graph and forest plot; all results in the HTML and Word reports and in print</li>
-        <li><strong>Data</strong> — typed, or imported from a CSV file with one row per arm, which can also be exported; saved in sessions and in the browser</li>
+        <li><strong>Small-study effects</strong> — comparison-adjusted funnel plot (Chaimani et al., 2013), for the comparisons with the reference or for all of them, with Egger’s test and a robust SE that allows for studies with several points; where a test could not say anything, the reason instead. The plot means something only if the direction of the comparisons stands for an assumption, and asymmetry does not prove publication bias</li>
+        <li><strong>Plots and reports</strong> — network graph, forest plot and funnel plot; all results in the HTML and Word reports and in print</li>
+        <li><strong>Data</strong> — typed, or imported from a CSV file with one row per arm or per comparison, which can also be exported; saved in sessions and in the browser</li>
       </ul>
-      <p>Arm data only: no contrasts or hazard ratios, no common-effect model, and no network meta-regression. The comparison rests
+      <p>Study arms and reported effects cannot be combined in one network. There is no common-effect model and no network
+      meta-regression. The comparison rests
       on transitivity, which the app cannot test (see the guide). Checked against the R package netmeta and metafor's
       <code>rma.mv()</code>, and against published results (Balduzzi et al., 2023; Rücker &amp; Schwarzer, 2015).</p>
 
@@ -1618,7 +1625,7 @@
         <li><strong>Auto-save</strong> — the work is saved in the browser (<code>localStorage</code>) and restored on the next load; the page says when it cannot save, or when another tab has saved other work</li>
         <li><strong>Undo</strong> — for clearing, importing, loading a session and removing rows, moderators and risk-of-bias domains; a change of effect type keeps what was typed</li>
         <li><strong>Cluster ID column</strong> — optional study identifier for dependent effect sizes (e.g. multiple outcomes or subgroups from the same trial); activates cluster-robust SE, RVE, and three-level meta-analysis sections in the results panel</li>
-        <li><strong>Network data</strong> — in Network mode, one row per study arm; the columns follow the measure</li>
+        <li><strong>Network data</strong> — in Network mode, one row per study arm (the columns follow the measure) or one row per comparison (the effect with its CI or SE)</li>
       </ul>
       <p>CSV column names match the input fields for each effect type (e.g. <code>m1, sd1, n1, m2, sd2, n2</code>
       for MD; <code>a, b, c, d</code> for OR). A <code>Study</code> column with the study names is optional but recommended.

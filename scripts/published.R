@@ -3,7 +3,7 @@
 #
 #   Rscript scripts/published.R      writes js/tests/published_data.json
 #
-# The study data come from the packages metadat, robumeta, clubSandwich and puniform, or are copied from the
+# The study data come from the packages metadat, robumeta, clubSandwich, puniform and netmeta, or are copied from the
 # paper where noted (Carter et al. 2015: scripts/carter2015.csv; Hedges et al. 2010: scripts/hedges2010.csv; Jackson et al. 2018: below), or are the authors' own file (scripts/holgado2020.csv). The results printed in each
 # paper are typed by hand in js/tests/published.js, and js/tests/harness/run-published.mjs
 # compares the app with them. Sources and known differences: docs/published-results.md
@@ -119,13 +119,16 @@ luo_median <- data.frame(min1 = c(9, 48.5, 26.25), med1 = c(27.25, 69.5, 65.5), 
 luo_reported <- data.frame(m1 = c(95.5, 52.25), sd1 = c(29.25, 15.75), n1 = c(51, 23), m2 = c(69.5, 46.5), sd2 = c(24.5, 18.5), n2 = c(51, 22))
 luo_range <- data.frame(m1 = 48.5, min1 = 22.5, max1 = 145, n1 = 16, m2 = 26.75, min2 = 2.5, max2 = 75, n2 = 35)
 # Network meta-analyses, one row per study arm. Balduzzi et al. 2023 use netmeta's Stowe2010 and Baker2009, the same tables as metadat's. Rücker & Schwarzer
-# 2015 use netmeta's Senn2013, which has the contrasts (rounded to 4 decimals): these are the arms of dat.senn2013, whose differences and SEs are the same
+# 2015 use netmeta's Senn2013, which has one row per comparison (effect and SE, rounded to 4 decimals). The app is run on it and also on the arms of
+# dat.senn2013, whose differences and SEs are the same
 senn  <- with(dat.senn2013, data.frame(study, treatment, mean = mi, sd = sdi, n = ni))
+data(Senn2013, package = "netmeta")
+senn_effects <- with(Senn2013, data.frame(study = studlab, treat1 = tolower(treat1.long), treat2 = tolower(treat2.long), effect = TE, se = seTE))
 stowe <- do.call(rbind, lapply(1:3, function(i) { at <- function(v) dat.stowe2010[[paste0(v, i)]]
   data.frame(study = dat.stowe2010$study, id = dat.stowe2010$id, treatment = at("t"), mean = at("y"), sd = at("sd"), n = at("n")) }))
 stowe <- stowe[order(stowe$id), ]; stowe <- stowe[stowe$treatment != "", names(stowe) != "id"]
 baker <- with(dat.baker2009, data.frame(study = paste(study, year), treatment, events = exac, n = total))
-stopifnot(nrow(senn) == 53, nrow(stowe) == 59, nrow(baker) == 94)
+stopifnot(nrow(senn) == 53, nrow(senn_effects) == 28, nrow(stowe) == 59, nrow(baker) == 94)
 stopifnot(nrow(francis) == 18, nrow(carter) == 118, nrow(depletion) == 116, table(bangert$subject) == c(28, 9, 11))
 
 out <- list(
@@ -174,7 +177,7 @@ out <- list(
   bangert        = bangert,
   shi            = shi,
   luo_median     = luo_median, luo_reported = luo_reported, luo_range = luo_range,
-  senn           = senn, stowe = stowe, baker = baker
+  senn           = senn, senn_effects = senn_effects, stowe = stowe, baker = baker
 )
 
 # ---- Independent values for the known differences ----

@@ -7,7 +7,7 @@ if its result rounds to the reported number. This runs in the test suite, or alo
 | File | Contents |
 |---|---|
 | `js/tests/published.js` | reported numbers, typed by hand, with source and table or page |
-| `js/tests/published_data.json` | study data from the R packages metadat, robumeta, clubSandwich and puniform, typed from the paper, or from the authors' data file; written by `Rscript scripts/published.R` |
+| `js/tests/published_data.json` | study data from the R packages metadat, robumeta, clubSandwich, puniform and netmeta, typed from the paper, or from the authors' data file; written by `Rscript scripts/published.R` |
 | `js/tests/harness/run-published.mjs` | runs the app and compares |
 
 Every reported number is reproduced except the 84 under [Known differences](#known-differences). There the
@@ -62,7 +62,7 @@ The papers read so far are in `docs/references/` (maintainer's computer only; th
 | Viechtbauer & López-López 2022 (writing-to-learn, data of Bangert-Drowns et al.) | section 3, pp. 9–14, Tables 1–3 | location-scale model, REML and ML, Knapp-Hartung, AIC, BIC, likelihood ratio test |
 | Shi et al. 2023 (ALT level in COVID-19, data of Wu and Yang) | Tables 2 and 3, Fig. 7b (arXiv 2010.05749v2: Table 2 on p. 7, the others on pp. 22–23) | skewness test; means and SDs from quartiles, normal and log-normal; SMD, DL |
 | Luo et al. 2018 (vitamin D and tuberculosis, data of Nnoaham and Clarke) | Tables 1 and 3 | means and SDs from median and range, SD from mean and range; Cohen's *d* |
-| Rücker & Schwarzer 2015 (type 2 diabetes, data of Senn et al. 2013) | Table 3 (netmeta), p. 7; τ² in Fig. 4, p. 5 | network meta-analysis: mean differences, DL, P-scores |
+| Rücker & Schwarzer 2015 (type 2 diabetes, data of Senn et al. 2013) | Table 2, p. 6; Table 3 (netmeta), p. 7; τ² and confidence intervals, Fig. 4, p. 5; numbers of studies and treatments, p. 2 | network meta-analysis: mean differences, from arm data and from the reported effects, DL, confidence intervals, P-scores |
 | Balduzzi et al. 2023 (Parkinson's disease, data of Stowe et al. 2010) | section 5.1, pp. 19, 22, 24, 25 | network meta-analysis: mean differences, a three-arm study, Q within and between designs, design-by-treatment test, direct against indirect evidence, P-scores |
 | Balduzzi et al. 2023 (COPD, data of Baker et al. 2009) | section 5.3, pp. 31, 34 | network meta-analysis: odds ratios, multi-arm studies, Q within and between designs, P-scores |
 
@@ -163,12 +163,13 @@ The papers read so far are in `docs/references/` (maintainer's computer only; th
   people in Table 1 but 22 and 23 in Tables 2 and 3; 22 and 23 are used, which give the printed *d* (0.3353; 24 and 24 give 0.3347). Not compared: study 6, which
   reports an odds ratio only; the column "SE", which holds variances of another formula; the weights and the pooled result, which follow from those.
 - **Network meta-analyses (Rücker & Schwarzer; Balduzzi et al.):** both papers used netmeta with its defaults, so the app is run with DL for τ², normal intervals
-  and placebo as the reference, and "small values are better" (HbA1c, time off, exacerbations). Their study data have one row per arm, as the app takes them. netmeta's `Stowe2010` and
-  `Baker2009` are the same tables as metadat's. netmeta's `Senn2013`, which the first paper analysed, has contrasts instead, rounded to 4 decimals: the app is run on the arms
-  in metadat's `dat.senn2013`, whose differences and standard errors between arms are those contrasts. So for Senn the printed numbers are compared with a calculation from arm
-  data, not from the printed contrasts. In Baker's data one study has an event in every participant; the app leaves it out, as the paper does. Not compared: what the app
-  does not give (I² with its interval, the Q of each design and after leaving out a design, rankograms and SUCRA, the net heat plot, the component network
-  meta-analysis of the Baker data) and "p < .0001".
+  and placebo as the reference, and "small values are better" (HbA1c, time off, exacerbations). The data of Stowe and Baker have one row per arm. netmeta's `Stowe2010` and
+  `Baker2009` are the same tables as metadat's. netmeta's `Senn2013`, which the first paper analysed, has one row per comparison (28 contrasts, one study with three arms),
+  rounded to 4 decimals. The app is run on those rows as reported effects, and also on the arms in metadat's `dat.senn2013`, whose differences and standard errors between
+  arms are those contrasts. Both give all the printed numbers. The 90 numbers of Table 2 are, for each pair of treatments, the certainty that the first is better
+  than the second (1 − p/2 or p/2 of the comparison). In Baker's data one study has an event in every participant; the app leaves it out, as the paper does. Not compared:
+  netmeta's interval of I², which comes from Q and is not the app's Q-profile interval; what the app does not give (the Q of each design and after leaving out a design,
+  rankograms and SUCRA, the net heat plot, the component network meta-analysis of the Baker data); and "p < .0001".
 - **Lehmann, Assink, Berkey, Hedges, Fisher & Tipton:** entered as effects and variances, so these test the pooling, not
   the effect-size formulas.
 
@@ -210,3 +211,6 @@ The papers read so far are in `docs/references/` (maintainer's computer only; th
 - **Location-scale models:** the paper's AICc, profile likelihood intervals and predictions are not in the app.
 - **SMD from reported means and SDs:** covered against metafor in `scripts/crosscheck.R`; here only in studies 4 and 5 of Luo.
 - **Means and SDs from an SE or a CI, and from all five quantiles:** no published result here; checked against R (`js/tests/crosscheck_convert.json`).
+- **Network meta-analysis of hazard ratios:** no published result here. Woods, Hawkins & Scott (2010) is the usual example, but its printed results come from a
+  Bayesian model that also uses event counts of three trials, and its largest trial reports only five of the six hazard ratios of its four arms, so the app leaves it out.
+  Hazard ratios are checked against R (`js/tests/crosscheck_network.json`).

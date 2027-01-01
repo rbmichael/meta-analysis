@@ -13,7 +13,7 @@ import { pathToFileURL } from "node:url";
 import { PUBLISHED } from "../published.js";
 import { effectProfiles } from "../../core/profiles.js";
 import { convertGroup } from "../../core/convert.js";
-import { networkArms, networkMeta, networkComparison, networkInconsistency, networkRanking, meta, metaMH, metaPeto, glmm, meta3level, rvePooled, henmiCopas, profileLikTau2, vcalc, mvMeta, beggTest, eggerTest, petPeeseTest, tesTest, pCurve, pUniform, veveaHedges, selectionLogLik, continuousNLL, betaSelModel, halfNormalSelModel, negexpSelModel, bfgs, SELECTION_PRESETS } from "../../stats/analysis.js";
+import { networkArms, networkContrasts, networkMeta, networkComparison, networkInconsistency, networkRanking, meta, metaMH, metaPeto, glmm, meta3level, rvePooled, henmiCopas, profileLikTau2, vcalc, mvMeta, beggTest, eggerTest, petPeeseTest, tesTest, pCurve, pUniform, veveaHedges, selectionLogLik, continuousNLL, betaSelModel, halfNormalSelModel, negexpSelModel, bfgs, SELECTION_PRESETS } from "../../stats/analysis.js";
 import { metaRegression, lsModel } from "../../stats/regression.js";
 import { tCritical, chiSquareCDF, hedgesJ } from "../../core/utils.js";
 import { trimFill } from "../../stats/trimfill.js";
@@ -22,9 +22,10 @@ import { robustTest } from "../../stats/robust.js";
 const { exp } = Math;
 const VW = { "moderate one-tailed": "moderate1", "severe one-tailed": "severe1", "moderate two-tailed": "moderate2", "severe two-tailed": "severe2" };
 
-// A network meta-analysis of arm data as the two papers on netmeta ran it: DL for τ², normal intervals. Comparisons are asked for by the names of the treatments
-function network(rows, measure, smallIsGood) {
-  const arms = networkArms(rows, measure), res = networkMeta(arms.studies, { method: "DL" }), inconsistency = networkInconsistency(res);
+// A network meta-analysis as the two papers on netmeta ran it: DL for τ², normal intervals. Comparisons are asked for by the names of the treatments.
+// read: networkArms() for arm data, networkContrasts() for reported effects
+function network(rows, measure, smallIsGood, read = networkArms) {
+  const table = read(rows, measure), res = networkMeta(table.studies, { method: "DL" }), inconsistency = networkInconsistency(res);
   const at = name => res.treatments.indexOf(name), { ranking } = networkRanking(res, smallIsGood);
   return {
     res, inconsistency,
@@ -43,7 +44,8 @@ function network(rows, measure, smallIsGood) {
   };
 }
 
-// One function per publication; each returns the app's result for every name in published.js.
+// One function per publication; each returns the app's result for every name in published.js, or an array of such results, each with its own `from`, if the
+// printed numbers are reached from more than one form of the data.
 const ANALYSES = {
   nissen: s => {
     const mi = metaPeto(s("nissen_mi", "OR")), d = metaPeto(s("nissen_death", "OR"));
@@ -389,11 +391,19 @@ const ANALYSES = {
       "selection d": v.mu, "selection lower": v.ci_mu[0], "selection upper": v.ci_mu[1], "selection LRT": v.LRT, "selection LRT p": v.LRTp,
     };
   },
-  senn: (_, rows) => {
-    const n = network(rows("senn"), "MD", true), treatments = ["rosiglitazone", "metformin", "pioglitazone", "miglitol", "acarbose", "benfluorex", "vildagliptin", "sitagliptin", "sulfonylurea"];
-    return { "tau2": n.res.tau2, ...Object.fromEntries(treatments.map(t => [t, n.compare(t, "placebo").est])),
-      ...Object.fromEntries([...treatments, "placebo"].map(t => [`P ${t}`, n.score(t)])) };
-  },
+  senn: (_, rows) => [["arm data", "senn", networkArms], ["reported effects", "senn_effects", networkContrasts]].map(([from, data, read]) => {
+    // The names in Table 2 of the paper
+    const short = { acar: "acarbose", benf: "benfluorex", metf: "metformin", migl: "miglitol", piog: "pioglitazone", plac: "placebo", rosi: "rosiglitazone", sita: "sitagliptin", sulf: "sulfonylurea", vild: "vildagliptin" };
+    const n = network(rows(data), "MD", true, read), treatments = Object.values(short).filter(t => t !== "placebo");
+    const out = { from, "studies": n.res.k, "treatments": n.res.treatments.length, "tau2": n.res.tau2, ...Object.fromEntries([...treatments, "placebo"].map(t => [`P ${t}`, n.score(t)])) };
+    for (const t of treatments) { const c = n.compare(t, "placebo"); Object.assign(out, { [t]: c.est, [`${t} lower`]: c.ciLow, [`${t} upper`]: c.ciHigh }); }
+    // Table 2: one minus the one-sided p-value for "a is better than b", a small value being better
+    for (const [a, first] of Object.entries(short)) for (const [b, second] of Object.entries(short)) if (a !== b) {
+      const c = n.compare(first, second);
+      out[`P ${a} > ${b}`] = c.est <= 0 ? 1 - c.pval / 2 : c.pval / 2;
+    }
+    return out;
+  }),
   stowe: (_, rows) => {
     const n = network(rows("stowe"), "MD", true), { res, inconsistency: inc } = n, name = { DA: "Dopamine Agonist", placebo: "Placebo" }, of = x => name[x] ?? x;
     const out = { ...n.summary(), "comparisons with a test": inc.comparisons.filter(c => !c.reason).length };
@@ -440,22 +450,25 @@ export function runPublished(log = console.log) {
 
   let pass = 0, fail = 0;
   for (const p of PUBLISHED) {
-    const got = ANALYSES[p.id](studies, rows), bad = [], differ = [];
-    for (const [what, s] of Object.entries(p.printed))
-      if (p.rounded) {
-        const [r, lo, hi] = ranges[p.id][what], half = 0.5 * 10 ** -decimals(s) + 1e-9;
-        if (!(Math.abs(got[what] - r) <= 1e-4 * Math.max(1, Math.abs(r)))) bad.push(`${what}: app ${got[what]}, independent R value ${r}`);
-        if (!(Number(s) >= lo - half && Number(s) <= hi + half)) bad.push(`${what}: printed ${s}, possible ${lo} to ${hi}`);
-      } else if (!rounds(got[what], s)) bad.push(`${what}: app ${got[what]}, printed ${s}`);
-    for (const [what, { printed, key }] of Object.entries(p.differs ?? {})) {
-      const x = got[what], r = independent[p.id][key];
-      if (!(Math.abs(x - r) <= 1e-4 * Math.abs(r))) bad.push(`${what}: app ${x}, independent R value ${r}`);
-      else if (rounds(x, printed)) bad.push(`${what}: now rounds to the printed ${printed}; move it from differs to printed`);
-      else differ.push(`${what} ${x.toFixed(decimals(printed))} (printed ${printed})`);
+    const runs = [ANALYSES[p.id](studies, rows)].flat(), bad = [], differ = [];
+    for (const got of runs) {
+      const from = got.from ? `${got.from}, ` : "";
+      for (const [what, s] of Object.entries(p.printed))
+        if (p.rounded) {
+          const [r, lo, hi] = ranges[p.id][what], half = 0.5 * 10 ** -decimals(s) + 1e-9;
+          if (!(Math.abs(got[what] - r) <= 1e-4 * Math.max(1, Math.abs(r)))) bad.push(`${from}${what}: app ${got[what]}, independent R value ${r}`);
+          if (!(Number(s) >= lo - half && Number(s) <= hi + half)) bad.push(`${from}${what}: printed ${s}, possible ${lo} to ${hi}`);
+        } else if (!rounds(got[what], s)) bad.push(`${from}${what}: app ${got[what]}, printed ${s}`);
+      for (const [what, { printed, key }] of Object.entries(p.differs ?? {})) {
+        const x = got[what], r = independent[p.id][key];
+        if (!(Math.abs(x - r) <= 1e-4 * Math.abs(r))) bad.push(`${from}${what}: app ${x}, independent R value ${r}`);
+        else if (rounds(x, printed)) bad.push(`${from}${what}: now rounds to the printed ${printed}; move it from differs to printed`);
+        else differ.push(`${what} ${x.toFixed(decimals(printed))} (printed ${printed})`);
+      }
     }
     if (bad.length) fail++; else pass++;
-    const n = Object.keys(p.printed).length;
-    log(`  ${bad.length ? "❌" : "✅"} ${p.source}: ${n} printed numbers checked${p.rounded ? " (rounded study data)" : ""} [${p.covers}]`);
+    const n = Object.keys(p.printed).length, forms = runs.length > 1 ? `, from ${runs.map(r => r.from).join(" and from ")}` : "";
+    log(`  ${bad.length ? "❌" : "✅"} ${p.source}: ${n} printed numbers checked${forms}${p.rounded ? " (rounded study data)" : ""} [${p.covers}]`);
     if (differ.length) log(`       known difference: ${differ.join(", ")}; ${p.note}`);
     bad.forEach(b => log(`       ${b}`));
   }

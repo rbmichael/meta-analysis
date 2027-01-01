@@ -3944,8 +3944,8 @@ message below the table names the parts.</p>
 <p><strong>Settings:</strong> the measure, the kind of data, the τ² estimator (<a href="#guide-network-assumptions">one τ² for all
 comparisons</a>), the CI method and CI width, the reference treatment, and whether small or large values are better, which
 is needed only to <a href="#guide-network-ranking">rank the treatments</a>. See also
-<a href="#guide-network-results">reading the results</a> and <a href="#guide-network-inconsistency">direct and indirect
-evidence</a>.</p>
+<a href="#guide-network-results">reading the results</a>, <a href="#guide-network-inconsistency">direct and indirect
+evidence</a> and the <a href="#guide-network-funnel">funnel plot</a>.</p>
 
 <p><strong>The network graph</strong> shows which treatments have been compared: a circle for each treatment, with an
 area according to its participants (for rate ratios and reported effects, its studies), and a line for each pair that at least one study
