@@ -6,7 +6,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
-## [Unreleased]
+## [1.15.0] — 2027-01-02
 
 ### Added
 - **Network meta-analysis from reported effects:** beside study arms, Network mode now takes one row per comparison: the effect of one treatment against another with its 95% CI or its SE, for the hazard ratio, odds ratio, risk ratio, risk difference, rate ratio, mean difference and standardized mean difference. **Hazard ratios** are new in this mode and can only be entered this way. A study with three treatments or more needs a row for every pair of them; the SEs give the correlation of its comparisons. A study that cannot be used is named, with the reason, and a study whose effects do not fit together well is used with a message to check it.
