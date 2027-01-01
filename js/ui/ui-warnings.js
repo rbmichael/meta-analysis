@@ -152,7 +152,7 @@ export const msgLowVariances = studies =>
   `The variance is set to 1e-8, the lowest that the app uses, and the study can get a very large weight: ${studies.map(escapeHTML).join(", ")}.`;
 
 export const msgTwoTreatments = (forReport = false) =>
-  `The network has only two treatments, so this is an ordinary meta-analysis.${forReport ? "" : " Standard mode has more for it, such as tests for publication bias."}`;
+  `The network has only two treatments, so this is an ordinary meta-analysis.${forReport ? "" : " Standard mode has more for it, such as more tests for small-study effects."}`;
 
 export const msgNoReference = (chosen, used, inTable, forReport = false) =>
   `The reference treatment “${escapeHTML(chosen)}” is ${inTable ? "in no study that is used" : forReport ? "not in the data" : "not in the table"}. The results use “${escapeHTML(used)}” instead${forReport ? "" : ", until you choose another one"}.`;

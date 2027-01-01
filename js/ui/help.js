@@ -1694,7 +1694,8 @@ export const HELP = {
   "net.reference": {
     title: "Reference treatment",
     body:  "The treatment that the others are compared with, often placebo or usual care. Until you choose one, it is the first " +
-           "treatment of the table. The choice changes only which comparisons are shown first: the results of each comparison stay the same.",
+           "treatment of the table. The results of each comparison stay the same, whichever you choose. But the funnel plot and its test use, unless you choose All comparisons there, " +
+           "only the comparisons with this treatment: choose it before you look at them.",
   },
 
   "net.direction": {

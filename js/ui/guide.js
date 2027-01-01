@@ -3490,7 +3490,7 @@ in the reports.</p>`,
         body: `<p>There are two kinds of file:</p>
 <ul>
   <li><strong>CSV</strong> — only the data in the table, to exchange with a spreadsheet or another program.</li>
-  <li><strong>Session</strong> (JSON) — everything: data, settings, moderators and risk-of-bias ratings, in both
+  <li><strong>Session</strong> (JSON) — everything: data, settings, moderators and risk-of-bias ratings, in all
   modes. Load it to go on where you stopped, or to give an analysis to someone else.</li>
 </ul>
 <p><strong>Import CSV:</strong> the first row must hold the column names. In Network mode, a file has one row per study arm or one per comparison
@@ -4011,7 +4011,9 @@ the estimate of τ² did not converge, there is no interval.</p>
 
 <p><strong>Estimates against the reference.</strong> Each row is one treatment against the reference, from all the evidence.
 Odds, risk, rate and hazard ratios are shown as ratios (1 = no difference), differences as differences (0 = no difference). The
-reference changes only which comparisons are shown first, not their results. The forest plot shows the same numbers, and the
+results of each comparison are the same with any reference. But the <a href="#guide-network-funnel">funnel plot and its
+test</a> use, unless you choose <em>All comparisons</em> there, only the comparisons with the reference, so choose it before
+you look at them. The forest plot shows the same numbers, and the
 <strong>league table</strong> every treatment against every other: below the diagonal the network estimates, above it the
 direct ones, from the studies that compare the two. A comparison without direct evidence has only the network estimate,
 which is then entirely indirect.</p>
