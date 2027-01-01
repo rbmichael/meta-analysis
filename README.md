@@ -121,15 +121,21 @@ Estimation by REML or ML. Moderators have a separate slope for each outcome or o
 
 ### Network meta-analysis
 
-A **Network** mode compares three or more treatments in one model, from direct and indirect evidence (Rücker, 2012). The data are one row per arm of a study: events and n (odds ratio, risk ratio, risk difference), mean, SD and n (mean difference, standardised mean difference), or events and person-time (rate ratio). Studies with three arms or more are used with the correlation of their comparisons (Rücker & Schwarzer, 2014).
+A **Network** mode compares three or more treatments in one model, from direct and indirect evidence (Rücker, 2012). The data are of one of two kinds:
+
+- **Study arms** — one row per arm of a study: events and n (odds ratio, risk ratio, risk difference), mean, SD and n (mean difference, standardized mean difference), or events and person-time (rate ratio)
+- **Reported effects** — one row per comparison: the effect of one treatment against another with its 95% CI or its SE, for the hazard ratio (only this way), odds ratio, risk ratio, risk difference, rate ratio, mean difference and standardized mean difference
+
+Studies with three treatments or more are used with the correlation of their comparisons (Rücker & Schwarzer, 2014). With reported effects such a study needs a row for every pair of its treatments, and the SEs of the pairs give the correlation. A study that cannot be used is named, with the reason.
 
 - **Model** — random effects, one τ² for all comparisons: REML (default), ML, DL (Jackson et al., 2013) or PM; normal or t intervals; prediction intervals
-- **Results** — every treatment against a reference, a league table of all pairs (network and direct estimates), and P-scores (Rücker & Schwarzer, 2015)
+- **Results** — every treatment against a reference, a league table of all pairs (network and direct estimates), P-scores (Rücker & Schwarzer, 2015), and τ² and I² with Q-profile confidence intervals (Viechtbauer, 2007)
 - **Inconsistency** — Q within and between designs (Krahn et al., 2013), the test of the design-by-treatment interaction model (Higgins et al., 2012), and direct against indirect evidence for each comparison (Dias et al., 2010; König et al., 2013), with the reason where there is no test
-- **Plots and reports** — network graph and forest plot; all results in the HTML and Word reports and in print
-- **Data** — typed, or imported from a CSV file with one row per arm, which can also be exported; saved in sessions and in the browser; an example file is `comparisons/data/network_data.csv`
+- **Small-study effects** — comparison-adjusted funnel plot (Chaimani et al., 2013), for the comparisons with the reference or for all of them, with Egger's test and a robust SE that allows for studies with several points; where a test could not say anything, the reason instead. The plot means something only if the direction of the comparisons stands for an assumption, and asymmetry does not prove publication bias
+- **Plots and reports** — network graph, forest plot and funnel plot; all results in the HTML and Word reports and in print
+- **Data** — typed, or imported from a CSV file with one row per arm or per comparison, which can also be exported; saved in sessions and in the browser; an example file with study arms is `comparisons/data/network_data.csv`
 
-Arm data only: no contrasts or hazard ratios, no common-effect model, and no network meta-regression. The comparison rests on transitivity, which the app cannot test (see the guide). Checked against the R package netmeta and metafor's `rma.mv()`, and against published results (Balduzzi et al., 2023; Rücker & Schwarzer, 2015).
+Study arms and reported effects cannot be combined in one network. There is no common-effect model and no network meta-regression. The comparison rests on transitivity, which the app cannot test (see the guide). Checked against the R package netmeta and metafor's `rma.mv()`, and against published results (Balduzzi et al., 2023; Rücker & Schwarzer, 2015).
 
 ### Meta-regression
 
@@ -196,6 +202,7 @@ All plots export as SVG, PNG, or TIFF. Log-scale effect types label the axis in 
 | RoB summary | Stacked bar chart showing domain-level rating distributions. |
 | Network graph | Treatments on a circle in the order of the table: the area of a circle is its number of participants (or of studies, if there is no n), the width of a line the number of studies that compare the two. Network mode. |
 | Network forest plot | Network estimate of each treatment against the reference, with CI and prediction interval, sorted by P-score if a direction is chosen. Log axis for ratios. Paginated. Network mode. |
+| Comparison-adjusted funnel plot | Each comparison of a study against the direct estimate of that comparison, by SE, with the line of the test of small-study effects. Comparisons with the reference, or all. Network mode. |
 | GOSH plot | Fixed-effect μ̂ and I² for every non-empty subset of studies. All subsets for k ≤ 15, a random sample for k = 16 to 30. |
 | Profile likelihood (τ²) | Profile log-likelihood curve for τ² with a CI from likelihood-ratio inversion (LRT). x-axis toggles between τ² and τ. ML/REML only. |
 | Bayesian posterior (μ) | Marginal posterior density of the overall effect μ with the credible interval shaded. |
@@ -213,7 +220,7 @@ All plots export as SVG, PNG, or TIFF. Log-scale effect types label the axis in 
 - **Auto-save** — the work is saved in the browser (`localStorage`) and restored on the next load; the page says when it cannot save, or when another tab has saved other work
 - **Undo** — for clearing, importing, loading a session and removing rows, moderators and risk-of-bias domains; a change of effect type keeps what was typed
 - **Cluster ID column** — optional study identifier for dependent effect sizes (e.g. multiple outcomes or subgroups from the same trial); activates cluster-robust SE, RVE, and three-level meta-analysis sections in the results panel
-- **Network data** — in Network mode, one row per study arm; the columns follow the measure
+- **Network data** — in Network mode, one row per study arm (the columns follow the measure) or one row per comparison (the effect with its CI or SE)
 
 CSV column names match the input fields for each effect type (e.g. `m1,sd1,n1,m2,sd2,n2` for MD; `a,b,c,d` for OR). A `Study` column with the study names is optional but recommended. A `Group` column assigns studies to subgroups, a `Cluster` column to clusters. Columns for a median, SE or CI are read as such if a mean or SD is missing (see the guide). Every other named column becomes a moderator.
 
@@ -312,6 +319,7 @@ git checkout offline
 - Brannick, M. T., Potter, S. M., Benitez, B., & Morris, S. B. (2019). Bias and precision of alternate estimators in meta-analysis: Benefits of blending Schmidt-Hunter and Hedges approaches. *Organizational Research Methods, 22*(2), 490–514.
 - Brown, M. B., & Benedetti, J. K. (1977). On the mean and variance of the tetrachoric correlation coefficient. *Psychometrika, 42*(3), 347–355.
 - Burnham, K. P., & Anderson, D. R. (2002). *Model selection and multimodel inference: A practical information-theoretic approach* (2nd ed.). Springer.
+- Chaimani, A., Higgins, J. P. T., Mavridis, D., Spyridonos, P., & Salanti, G. (2013). Graphical tools for network meta-analysis in STATA. *PLoS ONE, 8*(10), e76654.
 - Cheung, M. W.-L. (2014). Modeling dependent effect sizes with three-level meta-analyses: A structural equation modeling approach. *Psychological Methods, 19*(2), 211–229.
 - Citkowicz, M., & Vevea, J. L. (2017). A parsimonious weight function for modeling publication bias. *Psychological Methods, 22*(1), 28–41.
 - Cochran, W. G. (1954). The combination of estimates from different experiments. *Biometrics, 10*(1), 101–129.
@@ -454,18 +462,18 @@ git checkout offline
 
 If you use FOSMA in published work, please cite:
 
-> Michael, R. B. (2026). *Free and Open-Source Meta-Analysis (FOSMA): a browser-based meta-analysis tool* (Version 1.14.0). Zenodo. https://doi.org/10.5281/zenodo.20470389
+> Michael, R. B. (2027). *Free and Open-Source Meta-Analysis (FOSMA): a browser-based meta-analysis tool* (Version 1.15.0). Zenodo. https://doi.org/10.5281/zenodo.20470389
 
 This DOI covers all versions and resolves to the latest. To cite one exact version, use its own DOI from the Zenodo page (v1.0.0: `10.5281/zenodo.20470390`).
 
 BibTeX:
 
 ```bibtex
-@software{michael2026fosma,
+@software{michael2027fosma,
   author    = {Michael, R. B.},
   title     = {Free and Open-Source Meta-Analysis ({FOSMA}): a browser-based meta-analysis tool},
-  year      = {2026},
-  version   = {1.14.0},
+  year      = {2027},
+  version   = {1.15.0},
   publisher = {Zenodo},
   doi       = {10.5281/zenodo.20470389},
   url       = {https://doi.org/10.5281/zenodo.20470389}

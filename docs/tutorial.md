@@ -181,6 +181,69 @@ meta-analysis.
 
 ---
 
+## 9. Reported effects: hazard ratios and the funnel plot
+
+Studies of survival usually report a hazard ratio with its confidence interval, and the numbers of
+events per arm do not give it. So each comparison of two treatments has a row of its own. The numbers
+below are made up: they show how the app works, not how any drug works.
+
+1. Click **Network** if you are not in that mode. Set **Measure** to **Hazard ratio (HR)**. **Data**
+   changes to **Reported effects** and cannot be changed, because hazard ratios are always reported
+   effects. If you did step 8, its study arms are kept, but not shown.
+2. Enter the 14 comparisons below, one row each. Click **Add Comparison** for each new row. Type the
+   hazard ratio and the limits of its 95% CI as they are. A study that reports a standard error
+   instead of a CI gets it in **SE**, as the SE of the log hazard ratio (Study 07). Study 10 has
+   three treatments, so it needs a row for each of its three pairs. Leave the other cells empty.
+
+| Study    | Treatment 1 | Treatment 2 | HR   | CI low | CI high | SE   |
+|----------|-------------|-------------|------|--------|---------|------|
+| Study 01 | Drug A      | Placebo     | 0.86 | 0.72   | 1.03    |      |
+| Study 02 | Drug A      | Placebo     | 0.66 | 0.49   | 0.89    |      |
+| Study 03 | Drug A      | Placebo     | 0.58 | 0.35   | 0.97    |      |
+| Study 04 | Drug B      | Placebo     | 0.80 | 0.68   | 0.95    |      |
+| Study 05 | Drug B      | Placebo     | 0.70 | 0.48   | 1.02    |      |
+| Study 06 | Drug C      | Placebo     | 0.98 | 0.84   | 1.14    |      |
+| Study 07 | Drug C      | Placebo     | 0.62 |        |         | 0.22 |
+| Study 08 | Drug A      | Drug B      | 1.15 | 0.93   | 1.42    |      |
+| Study 09 | Drug C      | Drug B      | 1.28 | 1.00   | 1.64    |      |
+| Study 10 | Drug A      | Placebo     | 0.76 | 0.62   | 0.93    |      |
+| Study 10 | Drug B      | Placebo     | 0.66 | 0.54   | 0.81    |      |
+| Study 10 | Drug A      | Drug B      | 1.14 | 0.93   | 1.40    |      |
+| Study 11 | Drug A      | Placebo     | 0.90 | 0.76   | 1.07    |      |
+| Study 12 | Drug B      | Placebo     | 0.62 | 0.41   | 0.94    |      |
+
+3. Under **Reference** choose **Placebo**. Under **Better** choose **Small values**, because a lower
+   hazard is better. Click **Run**.
+
+The first section says 12 studies, 4 treatments and τ² = 0.00041, with the 95% CI [0.000, 0.058], and
+I² = 2.7%, with the 95% CI [0.0%, 79.9%]. The intervals are wide: 12 studies say little about the
+differences between studies. Q = 11.909 (df = 10), p = .291. Below it, **Estimates against Placebo**
+compares each drug with the placebo. A hazard ratio below 1 means a lower hazard with the drug.
+
+| Treatment | Hazard ratio | 95% CI         | P-score |
+|-----------|--------------|----------------|---------|
+| Drug B    | 0.727        | [0.658, 0.803] | 0.994   |
+| Drug A    | 0.821        | [0.748, 0.900] | 0.653   |
+| Drug C    | 0.929        | [0.816, 1.058] | 0.308   |
+| Placebo   | —            | —              | 0.045   |
+
+The section **Funnel plot** asks whether small studies give other results than large ones. Each point
+is one comparison of a drug with the placebo in one study, divided by the direct estimate of that
+comparison, which pools all studies that compare the two. **Comparisons** is at **With the reference**,
+so Study 08 and Study 09, which compare two drugs, have no point. The test below the plot is Egger's
+regression. Here it gives an intercept of -2.408 (95% CI [-3.687, -1.129]), t = -4.885, df = 4.9,
+p = .005, from 10 studies and 11 points. An intercept below 0 means that small studies give lower hazard
+ratios against the placebo than large ones: in these made-up numbers the small studies favour the
+drugs.
+
+A small p-value does not prove publication bias. Small studies can differ from large ones for other
+reasons, and by chance. The plot means something only because the reference is a placebo, so that small
+studies can be expected to favour the drugs. **All comparisons** also takes the comparisons between
+drugs. It fits treatments in a meaningful order, such as from the oldest to the newest, which these
+are not.
+
+---
+
 ## Further reading
 
 - `comparisons/scripts/README.md` — full coverage table for all six cross-validation scripts.

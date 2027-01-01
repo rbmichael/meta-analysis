@@ -5,7 +5,7 @@
 //
 // That a run after loading gives the same results as typing the data is tested in run-ui-sequences.mjs.
 // =============================================================================
-import { $, window, until, choose, cell, modCell, modColumns, fill, fillMV, fillNetwork, addModerator, removeTag, upload, run, download, report, screenText, chk, finish } from "./ui-test-env.mjs";
+import { $, window, until, choose, cell, modCell, modColumns, fill, fillMV, fillNetwork, fillEffects, addModerator, removeTag, upload, run, download, report, screenText, chk, finish } from "./ui-test-env.mjs";
 import { currentMode, defineModes, isMode, modeActions, setMode } from "../../ui/ui-mode.js";
 
 const parse = text => JSON.parse(text.replace(/^\uFEFF/, ""));
@@ -35,13 +35,14 @@ console.log("--- Every setting is saved in a session ---");
 // Text boxes and sliders need a value here; a new one without it fails the test.
 const VALUES = { fsnTrivial: "0.25", selCuts: "0.01, 0.2, 1", selWeights: "1, 0.7, 0.3", bayesMu0: "-0.3", bayesSigmaMu: "1.5", bayesSigmaTau: "0.7", rveRho: "0.35", mvRho: "-0.25" };
 const NOT_SETTINGS = /^(preview|effectType$|modName|modType|interactTerm|scaleMod|robDomainInput|mvModName)/;   // for adding things, or tested below
-const controls = [...$("inputControls").querySelectorAll("select, input"), $("cumulativeOrder")].filter(el => !NOT_SETTINGS.test(el.id));
+const controls = [...$("inputControls").querySelectorAll("select, input"), $("cumulativeOrder"), $("netFunnelComparisons")].filter(el => !NOT_SETTINGS.test(el.id));
 const value = el => el.type === "checkbox" ? String(el.checked) : el.value;
 const values = () => Object.fromEntries(controls.map(el => [el.id, value(el)]));
 const differ = (a, b) => Object.keys(a).filter(id => a[id] !== b[id]).map(id => `${id}: ${a[id]} / ${b[id]}`).join(", ");
 const defaults = values();
 const ARMS = [["A", "x", 5, 50], ["A", "y", 8, 50], ["B", "y", 9, 60], ["B", "z", 4, 60], ["C", "x", 6, 40], ["C", "z", 7, 40]];
-fillNetwork("OR", ARMS); choose("netReference", ""); $("modeStandard").click();                    // so that the menu of reference treatments has a second choice
+const EFFECTS = [["A", "x", "y", 0.8, 0.6, 1.07, ""], ["B", "y", "z", 1.2, "", "", 0.2]];
+fillEffects("OR", EFFECTS); fillNetwork("OR", ARMS); choose("netReference", ""); $("modeStandard").click();                    // so that the menu of reference treatments has a second choice
 const change = () => {
   for (const el of controls) {
     if (el.type === "checkbox") { el.checked = true; el.dispatchEvent(new window.Event("change", { bubbles: true })); continue; }
@@ -190,8 +191,9 @@ console.log("--- Network ---");
   await load(BLANK);
   chk("a session without Network data empties the table", netTable().join() === "|||" && $("netMeasure").value === "OR" && $("netReference").options.length === 1, netTable().join("\n"));
   fillNetwork("MD", [["A", " x", 5, "1.10", 50], ["A", "y", "n/a", 2, 50], ["", "", "", "", ""], ["B", "y", 9, 2, 60], ["B", "z", 4, 2, 60]]);
-  choose("netMeasure", "OR"); choose("netReference", "z"); choose("netDirection", "large"); choose("netCiLevel", "99");
+  choose("netMeasure", "OR"); choose("netReference", "z"); choose("netDirection", "large"); choose("netCiLevel", "99"); choose("netFunnelComparisons", "all");
   const kept = netTable().filter(r => r !== "|||").join("\n"), s = await session();
+  chk("without reported effects the session has none", s.network.data === "arms" && !s.network.effects?.length, JSON.stringify(s.network));
   chk("only rows with something in them are saved, as typed", s.network.rows.length === 4 && s.network.rows[0].treatment === " x" && s.network.rows[0].sd === "1.10" && s.network.rows[1].mean === "n/a", JSON.stringify(s.network.rows));
   await load(BLANK);
   await load(s);
@@ -200,7 +202,7 @@ console.log("--- Network ---");
   chk("  and saved again as before", JSON.stringify(await session()) === JSON.stringify(s));
   chk("the level is one setting for all modes", $("ciLevel").value === "99" && $("mvCiLevel").value === "99" && $("netBadge").style.display === "");
   $("resetNetwork").click();
-  chk("Reset gives the defaults, and keeps the measure and the table", ["netMethod", "netCiMethod", "netReference", "netDirection", "netCiLevel"].every(id => $(id).value === defaults[id]) && $("netMeasure").value === "OR" && netTable().join("\n") === kept && $("netBadge").style.display === "none");
+  chk("Reset gives the defaults, and keeps the measure and the table", ["netMethod", "netCiMethod", "netReference", "netDirection", "netCiLevel", "netFunnelComparisons"].every(id => $(id).value === defaults[id]) && $("netMeasure").value === "OR" && netTable().join("\n") === kept && $("netBadge").style.display === "none");
   // The reference is a name, also if no row has it
   await load({ ...s, network: { ...s.network, reference: "gone" } });
   chk("a reference treatment that the table lacks stays, and is shown as such", $("netReference").value === "gone" && $("netReference").selectedOptions[0].textContent === "gone (not in the table)" && (await session()).network.reference === "gone");
@@ -208,6 +210,13 @@ console.log("--- Network ---");
   localStorage.removeItem(DRAFT);
   await new Promise(r => setTimeout(r, 1300));
   chk("saved as a draft", parse(localStorage.getItem(DRAFT) ?? "{}").network?.rows.length === 6);
+  // Reported effects alone are work too
+  await load({ ...BLANK, studies: [] });
+  fillEffects("HR", EFFECTS);
+  localStorage.removeItem(DRAFT);
+  await new Promise(r => setTimeout(r, 1300));
+  const draft = parse(localStorage.getItem(DRAFT) ?? "{}").network;
+  chk("  and reported effects too", draft?.data === "effects" && draft.measure === "HR" && draft.effects.length === 2 && draft.effects[0].ci_hi === "1.07", JSON.stringify(draft));
 }
 
 console.log("--- The mode ---");
@@ -294,7 +303,7 @@ fillNetwork("OR", ARMS);
 await run();
 await load(BLANK);
 chkCleared("a session loaded after a Network run");
-fillNetwork("OR", ARMS); choose("netReference", "z"); choose("netDirection", "small"); choose("netMeasure", "RR"); $("modeStandard").click();
+fillNetwork("OR", ARMS); fillEffects("RR", EFFECTS); choose("netReference", "z"); choose("netDirection", "small"); choose("netFunnelComparisons", "all"); $("modeStandard").click();
 addModerator("m", [1, 2, 3, 4, 5, 6, 8]);
 await run();
 choose("permIter", "99"); $("permRunBtn").click();
@@ -306,6 +315,7 @@ removeTag("scaleModTags", "z");
 $("draftStartFresh").click(); $("draftStartFresh").click();
 chkCleared("after discarding the draft");
 chk("  which also empties the tables and moderators", table().join() === "||||||||" && modColumns().length === 0 && mvTable().join() === "|||" && $("effectType").value === "SMD", `${table()} ${modColumns()} ${mvTable()}`);
-chk("  and those of Network mode", netTable().join() === "|||" && ["netMeasure", "netReference", "netDirection"].every(id => $(id).value === defaults[id]) && $("netReference").options.length === 1, `${netTable()} ${$("netReference").textContent}`);
+chk("  and those of Network mode", netTable().join() === "|||" && ["netMeasure", "netData", "netReference", "netDirection", "netFunnelComparisons"].every(id => $(id).value === defaults[id]) && $("netReference").options.length === 1 && !$("netValidationWarnings").textContent.includes("not shown")
+  && !(await session()).network.effects?.length, `${netTable()} ${$("netReference").textContent}`);
 
 finish("round-trip tests");

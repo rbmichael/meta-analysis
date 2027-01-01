@@ -356,7 +356,7 @@ key(document.activeElement, "Tab");
 same("  Tab goes back to the next row", active(), "Remove study, c");
 $("undoToastBtn").focus(); key($("undoToastBtn"), "Enter"); $("undoToastBtn").click();
 same("  Undo goes back to the row", active(), "Remove study, b");
-await wait(20);
+await wait(1200);                                           // messages about what was typed before are said 1 s after the last change: not together with the next one
 remove = rows()[1].querySelector(".remove-btn");
 remove.focus(); mouse(remove);
 same("removed with the mouse: the focus stays in the table", active(), "Remove study, c");

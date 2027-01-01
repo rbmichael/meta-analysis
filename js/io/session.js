@@ -31,10 +31,14 @@
 //                     moderators: string[],
 //                     rows: { study_id, outcome_id, yi, vi, mods: {name: value} }[] (up to 1.3.1 without mods: {…yi, vi, name: value})
 //   network       — the data and settings of Network mode, whatever the mode (absent up to 1.13.0):
-//                     measure ("OR"|"RR"|"RD"|"MD"|"SMD"|"IRR"), method ("REML"|"ML"|"DL"|"PM"), ciMethod ("normal"|"t"),
+//                     data ("arms"|"effects": the kind of data that was shown; absent up to 1.14.0, when there were only arms),
+//                     measure ("OR"|"RR"|"RD"|"MD"|"SMD"|"IRR"|"HR"; HR only with effects), method ("REML"|"ML"|"DL"|"PM"), ciMethod ("normal"|"t"),
 //                     reference (name of a treatment, "" for the first one of the table), direction ("small"|"large": which values are better; "" if not chosen),
+//                     funnelComparisons ("reference"|"all": those in the funnel plot; absent up to 1.14.0, when there was no funnel plot),
 //                     rows: { study, treatment, events, n, mean, sd, time }[], one per arm: the texts as typed, without the empty ones. Also those
-//                     typed for another measure, in columns that this one lacks
+//                     typed for another measure, in columns that this one lacks.
+//                     effects: { study, treat1, treat2, effect, ci_lo, ci_hi, se }[], the rows of reported effects, one per comparison: texts as typed (absent up to 1.14.0).
+//                     Both kinds of rows are saved, whichever was shown
 
 import { effectProfiles } from "../core/profiles.js";
 
@@ -82,7 +86,7 @@ const PARTS = {
   rob: v => isRecord(v) && absentOr(v.domains, d => isList(d, isName)) && absentOr(v.data, d => isRecord(d) && Object.values(d).every(isValues)),
   mv: v => isRecord(v) && absentOr(v.moderators, names => isList(names, isName))
     && absentOr(v.rows, rows => isList(rows, row => isRecord(row) && Object.entries(row).every(([key, x]) => key === "mods" ? isValues(x) : isScalar(x)))),
-  network: v => isRecord(v) && absentOr(v.rows, rows => isList(rows, isValues)),
+  network: v => isRecord(v) && [v.rows, v.effects].every(list => absentOr(list, rows => isList(rows, isValues))),
 };
 
 // Parse and validate a session file's text content.

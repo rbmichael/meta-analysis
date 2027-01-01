@@ -819,16 +819,16 @@ export function buildNetworkReport(args) {
   const shown = networkReportArgs(args), tables = networkReportTables(args), figure = networkFigureTexts(args);
   const forestSVGs = collectPagedSVGs("networkForestPlot", drawNetworkForest, [args, effectProfiles[args.measure]],
     { pageSize: 30, currentPage: 0, ...args.forestPage, theme: args.plotTheme ?? "default" });
-  const after = { summary: [[liveSVG("networkGraph")], figure.graph], estimates: [forestSVGs, figure.forest] };
+  const figures = { summary: [[liveSVG("networkGraph")], figure.graph], estimates: [forestSVGs, figure.forest], funnel: [[liveSVG("networkFunnelPlot")], figure.funnel] };
   let _tblN = 0, _figN = 0;
 
   const body = [
     convWarn(tables.find(t => t.id === "summary").convergence),
     ...shown.messages.map(message => `<p class="report-warning">⚠ ${typed(message)}</p>`),
     ...tables.map(t => {
-      const [svgs, [title, note]] = after[t.id] ?? [[], ["", ""]], plot = svgs.filter(Boolean);
-      return `<section>${networkTableHTML(t, t.rows.length ? ++_tblN : 0)}</section>`
-        + (plot.length ? `\n<section>${buildFigureAPA(++_figN, title, plot, esc(note))}</section>` : "");
+      const [svgs, [title, note]] = figures[t.id] ?? [[], ["", ""]], plot = svgs.filter(Boolean);
+      const parts = [`<section>${networkTableHTML(t, t.rows.length ? ++_tblN : 0)}</section>`, ...(plot.length ? [`<section>${buildFigureAPA(++_figN, title, plot, esc(note))}</section>`] : [])];
+      return (t.id === "funnel" ? parts.reverse() : parts).join("\n");             // as on the page: the test of the funnel plot is below it
     }),
     sectionReferences(networkCitations(args)),
   ].filter(Boolean).join("\n");

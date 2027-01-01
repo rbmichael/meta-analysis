@@ -7,7 +7,7 @@
 // Rows are string[][] — renderers wrap cells in <td> or OOXML <w:r>.
 
 import { fmt, fmtBF, fmtBy, fmtCount, fmtEst, fmtIC, fmtInterval, fmtLevel, fmtP, fmtP_APA, fmtPct, fmtReported, fmtSE, fmtSigned, fmtVar, fmtWeight, negligibleVar } from "../core/format.js";
-import { chiSquareCDF, normalQuantile, tCritical } from "../core/utils.js";
+import { chiSquareCDF, normalCritical, normalQuantile, tCritical } from "../core/utils.js";
 import { Z_95 } from "../core/constants.js";
 import { isEstimate, SOURCES, SUMMARY_FIELDS } from "../core/convert.js";
 import { leaveOneOut, estimatorComparison } from "../stats/influence.js";
@@ -190,11 +190,11 @@ export const robustDf = (df, correction) => correction === "CR1" && isFinite(df)
 export const robustT = (df, correction) => `<em>t</em>${isFinite(df) ? `(${robustDf(df, correction)})` : ""}`;
 // The clusters and the correction, of the pooled result or a regression
 export const clusterNote = (r, df) => `Cluster-robust SEs: ${correctionName(r.correction, df)}; C = ${r.clustersUsed} cluster${r.clustersUsed === 1 ? "" : "s"}${r.allSingletons ? "; all singletons (HC-robust)" : ""}.`;
-// The warning for fewer than 4 df. names: the tests or coefficients with so few; what: what they give
-const lowDf = (names, correction, what = "The cluster-robust test", gives = ["p-value", "confidence interval"]) => {
+// The warning for fewer than 4 df. names: the tests or coefficients with so few; what: what they give; clusters: what the clusters are called
+const lowDf = (names, correction, what = "The cluster-robust test", gives = ["p-value", "confidence interval"], clusters = "clusters") => {
   const many = names.length > 1, s = many ? "s" : "";
   return !names.length ? "" : `${what}${s} of ${listed(names)} ${many ? "have" : "has"} fewer than 4 df: ${many ? "their" : "its"} ${gives.map(g => g + s).join(" and ")} cannot be trusted. ${
-    correction === "CR1" ? "There are too few clusters." : "There are too few clusters, or a few of them decide the result."}`;
+    correction === "CR1" ? `There are too few ${clusters}.` : `There are too few ${clusters}, or a few of them decide the result.`}`;
 };
 // The coefficients of a regression with fewer than 4 df, of those that have a robust test
 export const lowDfNote = reg => reg.isClustered ? lowDf(reg.colNames.filter((_, j) => fewDf(reg.robustDf[j]) && isFinite(reg.robustP[j])).map(termLabel), reg.correction) : "";
@@ -1769,11 +1769,14 @@ export function mvStudyData(rows, alpha = 0.05) {
 // Network meta-analysis
 // ---------------------------------------------------------------------------
 // `args` is appState.reportArgs after a run in Network mode. networkTables() has every result table, in the order of the screen and the reports:
-// { id, title, help (a key of HELP), headers, rows, note }, and for some: nameColumn (the column that names the row; else the first), textColumns.
+// { id, title, help (a key of HELP), headers, rows, note }, and for some: nameColumn (the column that names the row; else the first), textColumns, noteLines (see networkNoteLines()).
 // A table without rows has only its note. Titles, notes and cells are plain text: they can hold names of treatments and studies, which the user types, so
 // escape them as a whole. Only `headers` and the labels of the summary (the first cell of its rows and lines) may hold <em>…</em>, except the headers of
 // the league table, which are names and so plain text too.
-// A comparison "a vs b" is the effect of a relative to b; odds, risk and rate ratios are back-transformed.
+// A comparison "a vs b" is the effect of a relative to b; odds, risk, rate and hazard ratios are back-transformed.
+
+// Are the numbers of participants known? Not for rate ratios, whose arms have a time, nor if the data are reported effects, whose studies have no numbers of their arms
+export const networkHasN = ({ measure, arms }) => arms.data !== "effects" && measure !== "IRR";
 
 // low and high: what a value below and above no difference says of the first of the two treatments
 export const NETWORK_MEASURES = {
@@ -1783,6 +1786,7 @@ export const NETWORK_MEASURES = {
   MD:  { name: "Mean difference (MD)", effect: "Mean difference", a: "A", low: "a lower mean", high: "a higher mean" },
   SMD: { name: "Standardized mean difference (SMD)", effect: "SMD", a: "An", low: "a lower mean", high: "a higher mean" },
   IRR: { name: "Rate ratio (IRR)", effect: "Rate ratio", a: "A", ratio: true, low: "a lower rate of events", high: "a higher rate" },
+  HR:  { name: "Hazard ratio (HR)", effect: "Hazard ratio", a: "A", ratio: true, low: "a lower hazard of the event", high: "a higher hazard" },
 };
 export const NETWORK_LABELS = { events: "Events", n: "n", mean: "Mean", sd: "SD", time: "Person-time" };
 
@@ -1795,6 +1799,8 @@ const NO_SPLIT = {
 const NO_WITHIN = "No set of treatments was compared in more than one study, so heterogeneity within designs cannot be tested.";
 const NO_LOOP = "The network has no loop of different designs, so inconsistency cannot be tested. That does not show that the evidence is consistent.";
 
+// An effect on the scale on which it is shown. se: its SE, against which a rounding error is judged
+export const networkValue = (M, x, se) => netValue(M, x, se);
 const netValue = (M, x, se) => M.ratio ? fmtEst(Math.exp(x)) : fmtEst(x, se);
 // "—" without an interval, such as a prediction interval with df = 0
 const netInterval = (M, lo, hi, se) => Number.isNaN(lo) || Number.isNaN(hi) ? "—" : M.ratio ? fmtInterval(Math.exp(lo), Math.exp(hi)) : fmtInterval(lo, hi, fmtBy(se));
@@ -1809,21 +1815,25 @@ export function networkSummaryData(args) {
   const { measure, method, ciMethod, alpha, smallIsGood, reference, arms, res, ranking, notRanked, messages = [] } = args;
   const M = NETWORK_MEASURES[measure], t = res.treatments.length, noDf = res.df === 0;
   const pairs = res.direct.flatMap((row, a) => row.slice(a + 1)).filter(Boolean).length;
-  const tau2 = noDf ? "— (cannot be estimated)" : fmtVar(res.tau2, res.typical);
-  const size = measure === "IRR" ? "time" : "n";
-  const total = arms.studies.reduce((sum, study) => sum + study.arms.reduce((s, a) => s + a[size], 0), 0);
-  const studies = ["Studies", fmtCount(res.k)], treatments = ["Treatments", fmtCount(t)], tau = [`τ² (${method})`, tau2], named = ["Measure", M.name];
+  // τ² and I² with their intervals, written as in Standard mode; without df there are none
+  const withLevel = (limits, one) => noDf ? "" : `, ${fmtLevel(alpha)} CI ${fmtInterval(...limits, one)}`;
+  const tau2 = noDf ? "— (cannot be estimated)" : fmtVar(res.tau2, res.typical), tau2CI = withLevel(res.tauCI, x => fmtVar(x, res.typical));
+  const size = networkHasN(args) ? "n" : "time", sumOf = of => arms.studies.reduce((sum, study) => sum + of(study), 0);
+  // What was analysed: for study arms the numbers of their arms say it
+  const reported = arms.data === "effects" ? sumOf(study => study.rows.length) : 0;
+  const studies = ["Studies", fmtCount(res.k)], treatments = ["Treatments", fmtCount(t)], tau = [`τ² (${method})`, tau2 + tau2CI], named = ["Measure", M.name];
   const rows = [
     named,
+    ...(reported ? [["Data", `Reported effects (${fmtCount(reported)} ${reported === 1 ? "comparison" : "comparisons"} from ${fmtCount(res.k)} ${res.k === 1 ? "study" : "studies"})`]] : []),
     ["Model", "Random effects, one τ² for all comparisons"],
     studies, treatments,
     ["Designs", fmtCount(res.designs.length)],
     ["Comparisons with direct evidence", `${fmtCount(pairs)} of ${fmtCount(t * (t - 1) / 2)}`],
-    [measure === "IRR" ? "Person-time" : "Participants", networkTotal(total)],
+    ...(reported ? [] : [[size === "time" ? "Person-time" : "Participants", networkTotal(sumOf(study => study.arms.reduce((s, a) => s + a[size], 0)))]]),
     ["Reference treatment", res.treatments[reference]],
     tau,
     ["τ", noDf ? "—" : negligibleVar(res.tau2, res.typical) ? fmt(0) : fmtEst(Math.sqrt(res.tau2))],
-    ["<em>I</em>²", noDf ? "—" : fmtPct(res.I2)],
+    ["<em>I</em>²", noDf ? "—" : fmtPct(res.I2) + withLevel(res.I2CI, fmtPct)],
     ["<em>Q</em> (heterogeneity and inconsistency)", noDf ? "— (no degrees of freedom)" : `${fmt(res.Q)} (df = ${res.df}), p ${fmtP_APA(res.Qp)}`],
     ["Intervals", `${fmtLevel(alpha)} CI, ${ciMethodName(res.noT ? "normal" : ciMethod)}${res.dist === "t" ? ` (df = ${res.df})` : ""}`],
     ["Ranking", ranking ? betterSide(smallIsGood).replace(/^./, c => c.toLowerCase()) : "none"],
@@ -1835,7 +1845,7 @@ export function networkSummaryData(args) {
   ];
   return {
     id: "summary", title: `Network meta-analysis: ${M.name}`, help: "net.summary", headers: ["Quantity", "Value"], rows, notes, note: notes.join(" "),
-    headline: `${fmtCount(res.k)} ${res.k === 1 ? "study" : "studies"} · ${fmtCount(t)} treatments · ${noDf ? "τ² cannot be estimated" : `τ² = ${tau2} (${method})`}`,
+    headline: `${fmtCount(res.k)} ${res.k === 1 ? "study" : "studies"} · ${fmtCount(t)} treatments · ${noDf ? "τ² cannot be estimated" : `τ² = ${tau2} (${method})${tau2CI}`}`,
     lines: rows.filter(row => ![named, studies, treatments, tau].includes(row)), convergence: convergenceBadge(res.convergence),
   };
 }
@@ -1861,8 +1871,8 @@ export const networkTotal = n => Number.isInteger(n) ? fmtCount(n) : fmtEst(n);
 
 // The lines below the two plots, on the screen and in the reports
 export const networkGraphNote = ({ measure, res, arms }) =>
-  `Area of a circle = ${measure === "IRR" ? "number of studies" : "number of participants"} with the treatment; width of a line = number of studies that compare the two. No line: none of the studies used compares them directly.`
-  + (res.designs.some(d => d.treatments.length > 2) ? " A study with three arms or more counts in the line of each pair of its treatments." : "")
+  `Area of a circle = ${networkHasN({ measure, arms }) ? "number of participants" : "number of studies"} with the treatment; width of a line = number of studies that compare the two. No line: none of the studies used compares them directly.`
+  + (res.designs.some(d => d.treatments.length > 2) ? ` A study with three ${arms.data === "effects" ? "treatments" : "arms"} or more counts in the line of each pair of its treatments.` : "")
   + (networkSizes({ measure, res, arms }).raised ? " The smallest circles or lines are drawn larger than their number, so that they can be seen." : "");
 export const networkForestNote = args =>
   `Circle and solid line = network estimate and ${fmtLevel(args.alpha)} CI${args.res.df > 0 ? `; dashed line = ${fmtLevel(args.alpha)} prediction interval` : "; no prediction interval without degrees of freedom"}. `
@@ -1870,17 +1880,17 @@ export const networkForestNote = args =>
 
 /**
  * What the network graph draws: areas in proportion to `size` and widths in proportion to `k`, but nothing so small that it cannot be seen
- * @returns {{ R, nodes: { name, size, k, r }[], lines: { a, b, k, multi, width }[], raised }} R: radius of the circle on which the treatments stand, in px; size: participants, or studies for rate ratios (which have no n);
+ * @returns {{ R, nodes: { name, size, k, r }[], lines: { a, b, k, multi, width }[], raised }} R: radius of the circle on which the treatments stand, in px; size: participants, or studies without their numbers (networkHasN());
  *   multi: how many of the k studies have more than two arms; raised: is something drawn larger than its number?
  */
 export function networkSizes({ measure, res, arms }) {
   const MOST_R = 24, LEAST_R = 3, MOST_W = 10, LEAST_W = 0.8, STEP = 2;                    // px; STEP: the width of one study, as long as the widest line allows it
   const t = res.treatments.length, R = Math.max(t === 2 ? 70 : 120, 26 / Math.sin(Math.PI / t)), rMax = Math.min(MOST_R, 0.76 * R * Math.sin(Math.PI / t));   // neighbours never touch
-  const nodes = res.treatments.map(name => ({ name, k: 0, size: 0 })), lines = [], at = new Map(res.treatments.map((name, i) => [name, i])), multi = new Map();
+  const nodes = res.treatments.map(name => ({ name, k: 0, size: 0 })), lines = [], at = new Map(res.treatments.map((name, i) => [name, i])), multi = new Map(), hasN = networkHasN({ measure, arms });
   for (const { arms: own } of arms.studies) for (const a of own) {
     const i = at.get(a.treatment);
     nodes[i].k++;
-    nodes[i].size += measure === "IRR" ? 1 : a.n;
+    nodes[i].size += hasN ? a.n : 1;
     if (own.length > 2) for (const b of own) if (at.get(b.treatment) > i) { const key = `${i} ${at.get(b.treatment)}`; multi.set(key, (multi.get(key) ?? 0) + 1); }
   }
   res.direct.forEach((row, a) => row.forEach((k, b) => { if (a < b && k) lines.push({ a, b, k, multi: multi.get(`${a} ${b}`) ?? 0 }); }));
@@ -1997,9 +2007,111 @@ export function networkSplitData(args) {
   return { ...table, rows, note };
 }
 
-/** The arms of the studies that are used, and what is left out (args.excluded: { label, reason }) */
+// ---- The comparison-adjusted funnel plot, args.funnel, and its test ----
+// The notes say what the plot can show and what not, as section 4.2 of Chaimani et al. (2013) asks: it means something only if the direction of the comparisons stands for an assumption about small studies
+export const NETWORK_FUNNEL_LOOKS = 16;                       // comparisons with a look of their own in the plot, and a name in its legend
+const netNoun = M => M.effect === "SMD" ? M.effect : M.effect.toLowerCase();
+/** Which comparisons are in the plot, and in which direction: in the plot itself */
+export const networkFunnelChoice = ({ funnel, res }) => funnel.choice === "all" ? "All comparisons: the later treatment against the earlier one, in the order of the data"
+  : `Comparisons with ${res.treatments[funnel.reference]}: the other treatment against ${res.treatments[funnel.reference]}`;
+/** The lines below the plot. forReport: without what to do on the page */
+export function networkFunnelNotes({ funnel, res, measure, alpha, arms }, forReport = false) {
+  if (funnel.error) return [];
+  const M = NETWORK_MEASURES[measure], one = noDifference(M), ref = res.treatments[funnel.reference], { comparisons, alone } = funnel.counts;
+  return [
+    [`Each point is one comparison of two treatments in one study: its ${netNoun(M)} ${M.ratio ? "divided by" : "minus"} the direct estimate of that comparison, which pools all studies that compare the two.`,
+      `The dashed lines are ${fmt(normalCritical(alpha), 2)} SEs from ${one}${M.ratio ? " on the log scale" : ""}: about ${fmtLevel(alpha)} or more of the points would lie between them if the studies of a comparison differed only by chance.`,
+      funnel.test.reason ? "" : "The solid line is that of the test below.",
+      alone ? `A small, pale point is the only study of its comparison: it is always at ${one}, whatever the study found.` : "",
+      comparisons > NETWORK_FUNNEL_LOOKS ? `With more than ${NETWORK_FUNNEL_LOOKS} comparisons, here ${fmtCount(comparisons)}, all of them look the same${forReport ? "" : ": point at a study for its treatments"}.` : ""],
+    funnel.choice === "all"
+      ? ["Shown are all comparisons, each as the effect of the treatment that comes later in the data against the earlier one. The plot means something only if small studies can be expected to favour the later treatments, or the earlier ones: for example if the order is from the oldest treatment to the newest.",
+        forReport ? "" : "The order is that in which the treatments first appear in the table, in the studies that are used. To change it, move rows with Alt+↑ and Alt+↓ and click Run.",
+        // A treatment that is always treatment 2, mostly the placebo, cannot come first by moving rows
+        forReport || arms?.data !== "effects" ? "" : `In a row, treatment 1 comes before treatment 2. To turn a row round, swap the two and ${M.ratio ? `replace the ${netNoun(M)} and both limits of its CI by 1 divided by each` : `change the sign of the ${netNoun(M)} and of both limits of its CI`}; the lower limit then becomes the upper one.`]
+      : [`Shown are the comparisons with ${ref}, each as the effect of the other treatment against ${ref}. The plot means something only if small studies can be expected to favour one side: for example if the reference is a placebo or the old treatment.`,
+        forReport ? "" : "To change it, choose another treatment under Reference and click Run."],
+    ["Asymmetry does not prove publication bias: small studies can differ from large ones for other reasons, and by chance."],
+  ].map(line => line.filter(Boolean).join(" "));
+}
+
+// Why there is no test: the reasons of networkFunnel()
+const NO_FUNNEL_TEST = {
+  few_studies:    ({ studies }) => `it needs at least 3 studies, and ${studies === 1 ? "only 1 has a point" : "only 2 have a point"} in this plot.`,
+  all_zero:       ({ comparisons, alone }, one) => alone === comparisons ? `every comparison has only one study, so all points are at ${one}, whatever the studies found.` : `all points are at ${one}: the studies of each comparison found the same.`,
+  one_difference: () => "only one comparison has more than one study, and it has two. The p-value would depend only on their SEs, and not on what they found.",
+  equal_se:       () => "all SEs are equal, so there are no small and large studies to compare.",
+  undetermined:   () => "without one of the studies all SEs would be equal, so the result would rest on that study alone.",
+  uninformative:  () => "with these SEs the p-value would be the same whatever the studies found.",
+  no_variance:    () => "all points are exactly on one line, so they do not show how uncertain it is.",
+  extreme:        () => "the numbers are too extreme to calculate it.",
+};
+export function networkFunnelData({ funnel, res, measure, alpha }) {
+  const M = NETWORK_MEASURES[measure], { test, counts, choice } = funnel, ref = res.treatments[funnel.reference], all = choice === "all";
+  const table = { id: "funnel", title: "Test of small-study effects", help: "net.funnel", rows: [],
+    headers: ["Comparisons", "Intercept", `${fmtLevel(alpha)} CI`, "SE", "<em>t</em>", "<em>df</em>", "<em>p</em>", "Studies", "Points"] };
+  if (funnel.error) return { ...table, note: funnel.error };
+  const alone = counts.alone && counts.alone < counts.comparisons ? `${fmtCount(counts.alone)} of the ${fmtCount(counts.comparisons)} comparisons ${counts.alone === 1 ? "has only one study, so it says" : "have only one study each, so they say"} nothing about small-study effects${test.reason ? "" : `, but ${counts.alone === 1 ? "its point" : "their points"} at ${noDifference(M)} ${counts.alone === 1 ? "counts" : "count"} in the test`}.` : "";
+  const noted = lines => { const noteLines = lines.filter(Boolean); return { note: noteLines.join(" "), noteLines }; };
+  if (test.reason) return { ...table, ...noted([`${all ? "All comparisons" : `Comparisons with ${ref}`}: there is no test, because ${NO_FUNNEL_TEST[test.reason](counts, noDifference(M))}`, alone]) };
+  const half = tCritical(test.df, alpha) * test.se, by = fmtBy(test.se), effects = `${netNoun(M)}s`;
+  return {
+    ...table,
+    rows: [[all ? "All" : `With ${ref}`, by(test.est), fmtInterval(test.est - half, test.est + half, by), fmtSE(test.se), fmt(test.t), robustDf(test.df, "CR2"), fmtP(test.p), fmtCount(test.k), fmtCount(test.points)]],
+    ...noted([
+      `Egger’s test for the points of the plot. An intercept above 0 means that small studies give higher ${effects} than large ones ${all ? "for the treatment that comes later in the data against the earlier one" : `for the other treatments against ${ref}`}, below 0 lower ones.`,
+      "Points of the same study are not independent, and the SE allows for that (a robust SE, CR2 with Satterthwaite df); the CI and p use the t-distribution.",
+      test.k < 10 ? `With fewer than 10 studies, here ${fmtCount(test.k)}, the test often misses small-study effects, and its p-value is only rough.` : "",
+      fewDf(test.df) ? lowDf(["the intercept"], "CR2", "The test", ["p-value", "confidence interval"], "studies") : "",
+      alone,
+    ]),
+  };
+}
+
+const networkLeftOut = (excluded = []) => excluded.length ? `Left out: ${excluded.map(e => `${e.label} (${e.report ?? e.reason})`).join("; ")}.` : "";
+
+// Of reported effects: one row per comparison. What the study reports stands as it was typed; the calculated CI is that of the SE in the analysis.
+// A CI and an SE share a column, because most studies report only one of them
+function networkEffectData({ measure, alpha, arms, excluded }) {
+  const M = NETWORK_MEASURES[measure], z = normalCritical(alpha), level = fmtLevel(alpha), effect = M.effect === "SMD" ? M.effect : M.effect.toLowerCase(), groups = [];
+  const all = arms.studies.flatMap(study => study.rows), hasCI = r => Number.isFinite(r.seCI), hasSE = r => r.source === "se";
+  const someCI = all.some(hasCI), someSE = all.some(hasSE), misfits = arms.studies.filter(study => arms.misfits.includes(study.study));
+  const reported = r => {
+    const se = hasSE(r) ? fmtReported(r.se) : "", ci = hasCI(r) ? fmtInterval(r.ci_lo, r.ci_hi, fmtReported) : "";
+    return someCI && someSE ? [se && `SE ${se}`, ci && `95% CI ${ci}`].filter(Boolean).join(", ") : se || ci;
+  };
+  const rows = arms.studies.flatMap((study, s) => {
+    groups.push(s ? groups[s - 1] + arms.studies[s - 1].rows.length : 0);
+    return study.rows.map(r => {
+      const se = Math.sqrt(r.vi);
+      return [study.study + (misfits.includes(study) ? "\u00a0*" : ""), `${r.treat1} vs ${r.treat2}`, fmtReported(r.effect), reported(r), netInterval(M, r.yi - z * se, r.yi + z * se, se)];
+    });
+  });
+  const some = test => all.some(test), many = arms.studies.some(study => study.arms.length > 2);
+  // One line for each of: what the columns hold; studies of three treatments or more; the star; what is left out
+  const lines = [
+    [
+      `The ${effect} of the treatment named first against the second, as reported.`,
+      M.ratio && someSE ? `The SE is that of the logarithm of the ${effect}.` : "",
+      some(r => hasCI(r) && hasSE(r)) ? "Where both an SE and a CI are reported, the SE is used." : "",
+      some(r => !hasSE(r)) ? `${someSE ? "Where only a 95% CI is reported, the" : "The"} SE is the difference between ${M.ratio ? "the logarithms of " : ""}${someSE ? "its limits" : "the limits of the reported 95% CI"}, divided by 2 × 1.96.` : "",
+      `The calculated ${level} CI follows from the SE that is used, with the normal distribution.`,
+    ].filter(Boolean).join(" "),
+    many ? "For a study with three treatments or more, the analysis uses the effects that fit together and are closest to the reported ones; the SEs of all its comparisons give their correlation." : "",
+    misfits.length ? `* In this study a reported effect differs by more than 0.15 SE from the one that is used: ${misfits.map(study => `${study.study}, up to ${fmtEst(study.misfit)} SE`).join("; ")}.` : "",
+    [`A study is used only if it reports every comparison of its treatments${someCI || excluded?.length ? ", its effects are inside their CIs, no SE differs from that of its CI by more than 10%," : ""} and its SEs do not contradict each other.`,
+      networkLeftOut(excluded)].filter(Boolean).join(" "),
+  ].filter(Boolean);
+  return {
+    id: "studies", title: "Study data", help: "net.studies", rows, textColumns: [1], groups, note: lines.join(" "), noteLines: lines,
+    headers: ["Study", "Comparison", `Reported ${measure}`, `Reported ${[someSE && "SE", someCI && "95% CI"].filter(Boolean).join(" or ")}`, `Calculated ${level} CI`],
+  };
+}
+
+/** The arms of the studies that are used (or the reported comparisons), and what is left out (args.excluded: { label, reason }) */
 export function networkStudyData(args) {
-  const { measure, alpha, arms, excluded = [] } = args, M = NETWORK_MEASURES[measure], inputs = NETWORK_INPUTS[measure], z = normalQuantile(1 - alpha / 2);
+  if (args.arms.data === "effects") return networkEffectData(args);
+  const { measure, alpha, arms, excluded } = args, M = NETWORK_MEASURES[measure], inputs = NETWORK_INPUTS[measure], z = normalQuantile(1 - alpha / 2);
   const groups = [];                                        // the first row of each study
   const rows = arms.studies.flatMap((study, s) => {
     groups.push(s ? groups[s - 1] + arms.studies[s - 1].arms.length : 0);
@@ -2014,14 +2126,14 @@ export function networkStudyData(args) {
     "Each arm is compared with the first arm of its study, which has —. The CIs of single studies use the normal distribution.",
     measure === "SMD" ? "The SMD uses one SD for each study, pooled over all its arms." : "",
     arms.studies.some(s => s.zero) ? "* A study with a zero cell: 0.5 is added before the effects are calculated. The numbers are shown as typed." : "",
-    excluded.length ? `Left out: ${excluded.map(e => `${e.label} (${e.report ?? e.reason})`).join("; ")}.` : "",
+    networkLeftOut(excluded),
   ].filter(Boolean).join(" ");
   return { id: "studies", title: "Study data", help: "net.studies", headers: ["Study", "Treatment", ...inputs.map(key => NETWORK_LABELS[key]), `${M.effect} vs first arm`, `${fmtLevel(alpha)} CI`], rows, textColumns: [1], groups, note };
 }
 
 // Every result table of Network mode. The screen and both reports take them from here
 export function networkTables(args) {
-  return [networkSummaryData, networkEstimatesData, networkLeagueData, networkRankingData, networkTestsData, networkSplitData, networkStudyData].map(data => data(args));
+  return [networkSummaryData, networkEstimatesData, networkLeagueData, networkRankingData, networkTestsData, networkSplitData, networkFunnelData, networkStudyData].map(data => data(args));
 }
 
 // ---- The reports of Network mode ----
@@ -2073,14 +2185,15 @@ function leagueParts(table) {
 export const isLeagueDiagonal = (table, row, column) => table.id === "league" && column > 0 && table.first + column - 1 === row;
 /** The lines of a cell of networkReportTables(): in the league table an interval goes below its estimate */
 export const networkCellLines = (table, text, row, column) => table.id === "league" && column && !isLeagueDiagonal(table, row, column) ? text.split(/ (?=\[[^[]*\]$)/) : [text];
-/** The lines of a note: in the split table each reason starts a line with its mark */
-export const networkNoteLines = table => !table.note ? [] : table.id === "split" ? table.note.split(/ (?=[ᵃᵇᶜ] )/) : [table.note];
+/** The lines of a note, on the screen and in the reports: in the split table each reason starts a line with its mark, and the test of the funnel plot and the study table of reported effects have noteLines */
+export const networkNoteLines = table => !table.note ? [] : table.id === "split" ? table.note.split(/ (?=[ᵃᵇᶜ] )/) : table.noteLines ?? [table.note];
 
 /** Title and note of each plot in the reports */
 export const networkFigureTexts = args => ({
   graph:  ["Network graph", networkGraphNote(args)],
   forest: [`Network estimates against ${args.res.treatments[args.reference]}`, networkForestNote(args)],
+  funnel: [`Comparison-adjusted funnel plot, ${args.funnel.choice === "all" ? "all comparisons" : `comparisons with ${args.res.treatments[args.funnel.reference]}`}`, networkFunnelNotes(args, true).join(" ")],
 });
 /** The line below the title of a report */
-export const networkReportLine = ({ res, measure, method }) =>
-  `k = ${fmtCount(res.k)} ${res.k === 1 ? "study" : "studies"}, ${fmtCount(res.treatments.length)} treatments · ${NETWORK_MEASURES[measure].name} · ${method}`;
+export const networkReportLine = ({ res, measure, method, arms }) =>
+  `k = ${fmtCount(res.k)} ${res.k === 1 ? "study" : "studies"}, ${fmtCount(res.treatments.length)} treatments · ${NETWORK_MEASURES[measure].name}${arms.data === "effects" ? ", reported effects" : ""} · ${method}`;

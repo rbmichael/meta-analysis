@@ -23,8 +23,11 @@
 //     best-matching effect type.
 //     Returns { type, confidence, matched, missing }.
 //
-//   networkColumns(headers)
-//     Which columns of a file with one row per study arm hold what, or null if it is no such file.
+//   networkColumns(headers, rows)
+//     Which columns of a file for Network mode hold what (one row per study arm, or one per comparison), or null if it is no such file.
+//
+//   networkFileContent(found, current)
+//     What such a file holds for a menu that shows the measure `current`: the kind of data, the measure and the columns that are read.
 //
 //   SUMMARY_COLUMNS, summaryColumn(field, group), readDist(text), writeDist(dist, anyway), givenBySummary(profile, names)
 //     The columns for what a study reports in place of a mean or SD: an SE, a CI, or a median with quartiles (or the
@@ -33,9 +36,9 @@
 // Dependencies
 // ------------
 //   profiles.js  (effectProfiles — passed in as `profiles` argument)
-//   network.js   (NETWORK_INPUTS)
+//   network.js   (NETWORK_INPUTS, NETWORK_EFFECTS, NETWORK_RATIOS)
 
-import { NETWORK_INPUTS } from "../stats/analysis.js";
+import { NETWORK_EFFECTS, NETWORK_INPUTS, NETWORK_RATIOS } from "../stats/analysis.js";
 
 // ---------------------------------------------------------------------------
 // parseNumberWithDecimal
@@ -102,13 +105,13 @@ export const unusedColumns = profile => (profile.groups ?? []).filter(group => g
 const TEXT_COLUMNS = new Set(["study", "group", "cluster", "study_id", "outcome_id", "outcome", "counts1", "counts2"]);
 // Of these column names, the ones with text. With `network` (the file is read in Network mode) also the names of the treatments, if it fits that table: in the
 // other tables such a column is a moderator, which can be a number
-const textColumns = (headers, network) => {
-  const { study, treatment } = (network && networkColumns(headers)?.columns) || {};
-  return headers.map((h, i) => TEXT_COLUMNS.has(h.toLowerCase()) || i === study || i === treatment);
+const textColumns = (headers, network, rows) => {
+  const { study, treatment, treat1, treat2 } = (network && networkColumns(headers, rows)?.columns) || {};
+  return headers.map((h, i) => TEXT_COLUMNS.has(h.toLowerCase()) || [study, treatment, treat1, treat2].includes(i));
 };
 
 // ---------------------------------------------------------------------------
-// Files for Network mode: one row per study arm
+// Files for Network mode: one row per study arm, or one per comparison
 // ---------------------------------------------------------------------------
 
 // The names that a column can have, in any case. If a file has more than one of them, the first of the list counts
@@ -116,16 +119,76 @@ const NETWORK_COLUMNS = {
   study: ["study", "study_id", "studlab"], treatment: ["treatment", "treat", "trt", "arm"],
   events: ["events", "event"], n: ["n"], mean: ["mean"], sd: ["sd"], time: ["time", "person_time", "person-time"],
 };
+// The same for one row per comparison, where the names are compared without spaces, points and underscores too. The column of the effect has the name of
+// a measure (NETWORK_EFFECTS), or is `effect`. te and yi are what R calls the effect on the scale of the analysis: for a ratio its logarithm
+const COMPARISON_COLUMNS = {
+  study: ["study", "studyid", "studlab"], treat1: ["treat1", "treatment1", "t1"], treat2: ["treat2", "treatment2", "t2"],
+  ci_lo: ["cilo", "cilow", "cilower", "lower", "lowerci"], ci_hi: ["cihi", "cihigh", "ciupper", "upper", "upperci"],
+  se: ["sete", "se"],                                          // seTE first: for a ratio it is certainly the SE of the logarithm
+};
+const EFFECT_NAMES = { plain: ["effect"], log: ["te", "yi"] };
+
+// The place of the first of these names that is there, or -1
+const placeOf = (names, list) => names.indexOf(list.find(name => names.includes(name)));
+const placesOf = (names, table) => Object.fromEntries(Object.entries(table).map(([field, list]) => [field, placeOf(names, list)]).filter(([, at]) => at >= 0));
+
+function armColumns(headers) {
+  const columns = placesOf(headers.map(h => h.toLowerCase()), NETWORK_COLUMNS);
+  const measures = Object.keys(NETWORK_INPUTS).filter(measure => ["study", "treatment", ...NETWORK_INPUTS[measure]].every(field => field in columns));
+  return measures.length ? { data: "arms", columns, measures } : null;
+}
+
+// t1 and t2 are also the person-times of the incidence rates (IRR, IRD and IRSD in profiles.js, whose other inputs are x1 and x2): they are no treatments
+// in a file with x1 or x2, or if all that they hold are numbers
+const NUMBER = /^[+\-\u2212]?(\d+([.,]\d*)?|[.,]\d+)([eE][+\-\u2212]?\d+)?$/;
+function arePersonTimes(names, columns, rows) {
+  const places = [columns.treat1, columns.treat2].filter(at => ["t1", "t2"].includes(names[at]));
+  if (!places.length) return false;
+  const values = rows.flatMap(row => places.map(at => (row[at] ?? "").trim())).filter(value => !/^(|na|nan|n\/a)$/i.test(value));
+  return names.includes("x1") || names.includes("x2") || values.length > 0 && values.every(value => NUMBER.test(value));
+}
+
+// It needs the study, both treatments, a column with the effect, and an SE or both limits of a CI
+function comparisonColumns(headers, rows) {
+  const names = headers.map(h => h.toLowerCase().replace(/[\s._]/g, ""));
+  const columns = placesOf(names, COMPARISON_COLUMNS), { plain, log } = placesOf(names, EFFECT_NAMES);
+  const named = names.flatMap((name, at) => {
+    const measure = NETWORK_EFFECTS.find(m => m.toLowerCase() === name);
+    return measure && names.indexOf(name) === at ? [{ measure, at }] : [];
+  });
+  const complete = ["study", "treat1", "treat2"].every(field => field in columns) && (named.length || plain !== undefined || log !== undefined)
+    && ("se" in columns || "ci_lo" in columns && "ci_hi" in columns) && !arePersonTimes(names, columns, rows);
+  return complete ? { data: "effects", columns, named, plain, log } : null;
+}
 
 /**
- * Which column holds what, or null if this is no file for Network mode: it needs the study, the treatment and all inputs of a measure.
- * @returns {{ columns: Object<string, number>, measures: string[] } | null}  columns: field → place of its column; measures: those that the file has the inputs of
+ * Which column holds what, or null if this is no file for Network mode. One row per study arm: the study, the treatment and all inputs of a measure. A file
+ * that also has the columns of comparisons is one of arms. rows: the cells of the file, if they are known: they say if t1 and t2 hold treatments.
+ * @returns {{ data: "arms", columns: Object<string, number>, measures: string[] }
+ *          | { data: "effects", columns: Object<string, number>, named: { measure: string, at: number }[], plain: number|undefined, log: number|undefined } | null}
+ *   columns: field → place of its column. measures: those that the file has the inputs of. named, plain, log: the columns of the effect, see networkFileContent()
  */
-export function networkColumns(headers) {
-  const lower = headers.map(h => h.toLowerCase());
-  const columns = Object.fromEntries(Object.entries(NETWORK_COLUMNS).map(([field, names]) => [field, lower.indexOf(names.find(name => lower.includes(name)))]).filter(([, at]) => at >= 0));
-  const measures = Object.keys(NETWORK_INPUTS).filter(measure => ["study", "treatment", ...NETWORK_INPUTS[measure]].every(field => field in columns));
-  return measures.length ? { columns, measures } : null;
+export function networkColumns(headers, rows = []) {
+  return armColumns(headers) ?? comparisonColumns(headers, rows);
+}
+
+/**
+ * What a file of networkColumns() holds, for a menu that shows the measure `current`. That measure stays if the file allows it; a column with the name
+ * of a measure sets it, and counts before `effect`, which counts before te and yi.
+ * @returns {{ data: "arms"|"effects", measure: string, columns: Object<string, number>, others: number[], logarithms: boolean }}
+ *   columns: those that are read, of reported effects with `effect`. others: further columns of an effect. logarithms: the effects are te or yi and the
+ *   measure is a ratio, so the file cannot be read: it holds the logarithms of the ratios, and the table needs the ratios themselves
+ */
+export function networkFileContent(found, current) {
+  const { data, columns } = found;
+  if (data === "arms") return { data, measure: found.measures.includes(current) ? current : found.measures[0], columns, others: [], logarithms: false };
+  const { named, plain, log } = found;
+  const chosen = named.find(c => c.measure === current) ?? named[0];
+  const measure = chosen?.measure ?? current, effect = chosen?.at ?? plain ?? log;
+  return {
+    data, measure, columns: { ...columns, effect }, others: [...named.map(c => c.at), plain, log].filter(at => at !== undefined && at !== effect),
+    logarithms: effect === log && NETWORK_RATIOS.includes(measure),
+  };
 }
 
 // A number such as 1,000 or 1.000 may be a thousand, or one with three decimals: it does not say which of the two
@@ -281,7 +344,7 @@ export function detectCsvFormat(text, { network = false } = {}) {
   const full = { dot: 0, comma: 0, weak: 0, values: 0 }, sparse = { ...full };
   let thousands = false;                // a column has values like 1,000, and none that shows them to be decimals
 
-  const textColumn = textColumns(allRows[0], network);
+  const textColumn = textColumns(allRows[0], network, dataRows);
   for (let col = 0; col < colCount; col++) {
     if (textColumn[col]) continue;
     const cells = dataRows.map(r => (r[col] ?? "").trim()).filter(Boolean);
@@ -377,7 +440,7 @@ export function parseCSV(text, opts = {}) {
 
   const headers  = allRows[0].cells;
   const colCount = headers.length;
-  const textColumn = textColumns(headers, opts.network);
+  const textColumn = textColumns(headers, opts.network, allRows.slice(1).map(row => row.cells));
 
   // Pad every data row to the header width so callers can safely use index
   // access without bounds checks.

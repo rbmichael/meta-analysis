@@ -86,8 +86,42 @@ function qProfile(tau2, studies) {
   return studies.reduce((acc, d, i) => acc + w[i] * (d.yi - mu) ** 2, 0);
 }
 
-// Q-profile 95% CI for τ², I², H² (Viechtbauer 2007).
-// Inverts the Q-profile statistic against chi-square quantiles.
+// Q-profile (Viechtbauer 2007): the interval of τ² holds the values at which Q(τ²), which falls as τ² grows, lies between the two quantiles of χ² with df.
+// start: the first τ² above 0 that the search tries, doubled until it is far enough. A limit is then right to about start·2⁻⁶⁴, or better if it is above start.
+// Returns { lower, upper, empty }. empty: Q(0) is not above the lower quantile, so no τ² > 0 fits, and `upper` is only what is left of the search towards 0.
+export function qProfileLimits(Q, df, alpha, start) {
+  const chiLo = chiSquareQuantile(alpha / 2,       df);  // lower quantile (small x)
+  const chiHi = chiSquareQuantile(1 - alpha / 2,   df);  // upper quantile (large x)
+
+  const Q0 = Q(0);
+
+  // --- Lower τ² bound: Q(lower) = chiHi ---
+  // Q is decreasing; if Q(0) ≤ chiHi, no positive solution → 0.
+  // Q(τ²) ≤ Σ(yᵢ − ȳ)²/τ², so doubling always finds a τ² where Q is below a positive value.
+  let lower;
+  if (Q0 <= chiHi) {
+    lower = 0;
+  } else {
+    let lo = 0, hi = start;
+    while (Q(hi) > chiHi) hi *= 2;
+    lower = bisect(mid => Q(mid) - chiHi, lo, hi);
+  }
+
+  // --- Upper τ² bound: Q(upper) = chiLo ---
+  // Q → 0 as τ² → ∞, so a solution always exists when chiLo > 0.
+  let upper;
+  if (!isFinite(chiLo) || chiLo <= 0) {
+    upper = Infinity;
+  } else {
+    let hi = start;
+    while (Q(hi) > chiLo) hi *= 2;
+    upper = bisect(mid => Q(mid) - chiLo, lower, hi);
+  }
+
+  return { lower, upper, empty: Q0 <= chiLo };
+}
+
+// Q-profile 95% CI for τ², I², H² (Viechtbauer 2007), see qProfileLimits().
 //
 // Returns: { tauCI: [lo, hi], I2CI: [lo, hi], H2CI: [lo, hi] }
 //   tauCI  — 95% CI for τ² on the variance scale
@@ -97,34 +131,8 @@ export function heterogeneityCIs(studies, tau2, alpha = 0.05) {
   const k = studies.length;
   if (k < 2) return { tauCI: [0, NaN], I2CI: [0, NaN], H2CI: [1, NaN] };
 
-  const df    = k - 1;
-  const chiLo = chiSquareQuantile(alpha / 2,       df);  // lower quantile (small x)
-  const chiHi = chiSquareQuantile(1 - alpha / 2,   df);  // upper quantile (large x)
-
-  const Q_FE = qProfile(0, studies);
-
-  // --- Lower τ² bound: Q_τ(τ²_lo) = chiHi ---
-  // Q is decreasing; if Q_FE ≤ chiHi, no positive solution → τ²_lo = 0.
-  // Q_τ(τ²) ≤ Σ(yᵢ − ȳ)²/τ², so doubling always finds a τ² where Q is below a positive value.
-  let tau2_lo;
-  if (Q_FE <= chiHi) {
-    tau2_lo = 0;
-  } else {
-    let lo = 0, hi = Math.max(tau2, 1);
-    while (qProfile(hi, studies) > chiHi) hi *= 2;
-    tau2_lo = bisect(mid => qProfile(mid, studies) - chiHi, lo, hi);
-  }
-
-  // --- Upper τ² bound: Q_τ(τ²_hi) = chiLo ---
-  // Q → 0 as τ² → ∞, so a solution always exists when chiLo > 0.
-  let tau2_hi;
-  if (!isFinite(chiLo) || chiLo <= 0) {
-    tau2_hi = Infinity;
-  } else {
-    let hi = Math.max(tau2, 1);
-    while (qProfile(hi, studies) > chiLo) hi *= 2;
-    tau2_hi = bisect(mid => qProfile(mid, studies) - chiLo, tau2_lo, hi);
-  }
+  const df = k - 1;
+  const { lower: tau2_lo, upper: tau2_hi } = qProfileLimits(t => qProfile(t, studies), df, alpha, Math.max(tau2, 1));
 
   // --- I² and H² CIs ---
   // Convert τ²CI bounds to I²/H²CI using the τ²-based formula

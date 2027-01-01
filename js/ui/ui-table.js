@@ -15,10 +15,10 @@ import { validateRow, getSoftWarnings, readModValue, isEmptyRow, tableType, type
 import { SUMMARY_FIELDS } from "../core/convert.js";
 import { cellNumber, isMissingText, isNumberLike } from "./ui-settings.js";
 import { escapeHTML } from "../core/utils-html.js";
-import { renderWarningBlocks, EMPTY_HINT, CONVERT_HINT, describeProblems, msgExcluded, msgNonNumericMod, msgLoneGroup, msgMinVarClamp, msgKept, analysisChecks } from "./ui-warnings.js";
+import { renderWarningBlocks, EMPTY_HINT, CONVERT_HINT, describeProblems, msgExcluded, msgNonNumericMod, msgLoneGroup, msgLogColumn, msgMinVarClamp, msgKept, analysisChecks } from "./ui-warnings.js";
 import { MIN_VAR } from "../core/constants.js";
 import { buildTag } from "./ui-render.js";
-import { parseCSV, detectCsvFormat, detectEffectType, SUMMARY_COLUMNS, summaryColumn, readDist, writeDist, givenBySummary, unusedColumns, networkColumns } from "../io/csv.js";
+import { parseCSV, detectCsvFormat, detectEffectType, SUMMARY_COLUMNS, summaryColumn, readDist, writeDist, givenBySummary, unusedColumns, networkColumns, networkFileContent } from "../io/csv.js";
 import { readTextFile } from "../io/io.js";
 import { announce, byKeyboard, focusFirst, focusSpot, renameRows, rescueFocus } from "./ui-a11y.js";
 import { currentMode } from "./ui-mode.js";
@@ -57,6 +57,7 @@ let _cb = {
   removeScaleModerator: (_name) => {},
   clearScaleModerators: () => {},
   onPreviewChanged:     () => {},  // the file in the import preview, or how it is read, has changed
+  networkImportNotes:   () => [],          // what a file for the Network table changes besides the rows that are shown, as texts
   importTarget:         () => "standard",  // the mode whose table the file in the preview goes into
   undoable:             (_text, action) => action(),   // runs an action that removes typed data, and offers to undo it
 };
@@ -936,11 +937,8 @@ export function mapColumns(headers, known) {
   return { headerMap, modCols };
 }
 
-/** The measure that Network mode takes for a file: the one in its menu if the file has the columns for it, otherwise the first that it has them for */
-export function networkFileMeasure({ measures }) {
-  const current = document.getElementById("netMeasure").value;
-  return measures.includes(current) ? current : measures[0];
-}
+/** What Network mode reads from a file of networkColumns(), with the measure that its menu shows now: see networkFileContent() in csv.js */
+export const networkFile = found => networkFileContent(found, document.getElementById("netMeasure").value);
 
 /** Columns of a multivariate file (study_id/study, outcome_id/outcome, yi, vi), or null if it is not one. */
 function findMVHeaders(headers) {
@@ -991,12 +989,19 @@ function previewMessages(type) {
   if (unnamed.length)
     notes.push(`Not imported, because ${unnamed.length === 1 ? "it has" : "they have"} no column name: column ${unnamed.join(", ")}.`);
   if (target === "network") {
-    const used = Object.values(network.columns), others = headers.filter((h, i) => h && !used.includes(i));
-    if (others.length) notes.push(`Not imported, because Network mode does not use ${others.length === 1 ? "it" : "them"}: ${others.map(oneLine).join(", ")}.`);
+    const content = networkFile(network), { columns, others, measure } = content;
+    if (content.logarithms) problems.push(msgLogColumn(oneLine(headers[columns.effect]), measure));
+    else {
+      if (others.length)
+        notes.push(`The file has more than one column with an effect: “${oneLine(headers[columns.effect])}” is used, and not ${others.map(i => `“${oneLine(headers[i])}”`).join(" or ")}.`);
+      notes.push(..._cb.networkImportNotes(content));
+    }
+    const used = [...Object.values(columns), ...others], unread = headers.filter((h, i) => h && !used.includes(i));
+    if (unread.length) notes.push(`Not imported, because Network mode does not use ${unread.length === 1 ? "it" : "them"}: ${unread.map(oneLine).join(", ")}.`);
     return { problems, notes };
   }
   if (currentMode() === "network")
-    notes.push("This file does not fit the Network table, so it goes into the Standard table. Network mode needs one row per arm, with the columns study, treatment, and events and n, or mean, sd and n, or events and time.");
+    notes.push("This file does not fit the Network table, so it goes into the Standard table. Network mode needs one row per arm, with the columns study, treatment, and events and n, or mean, sd and n, or events and time; or one row per comparison, with the columns study, treat1, treat2, the effect (such as hr, md or effect), and se or both ci_lo and ci_hi.");
   const { summary, confidence } = classifyColumns(headers, rows, type);
   if (target === "standard") {
     if (summary.length)
@@ -1031,7 +1036,7 @@ export function refreshPreviewUI(type) {
   const cls = classifyColumns(headers, rows, type);
 
   // For Network mode the effect type says nothing: its table has a measure
-  const network = _cb.importTarget() === "network" ? _pendingImport.network : null;
+  const network = _cb.importTarget() === "network" ? networkFile(_pendingImport.network) : null;
   document.querySelector(".preview-type-label").style.display = network ? "none" : "";
 
   const confEl = document.getElementById("previewConfidence");
@@ -1047,8 +1052,9 @@ export function refreshPreviewUI(type) {
     partial: "⚠ partial match",
     none:    "✗ no columns matched",
   };
-  confEl.textContent = network ? `✓ fits the Network table, measure ${networkFileMeasure(network)}` : confText[displayConf];
-  confEl.className   = `badge-pill conf-${network ? "full" : displayConf}`;
+  const networkText = network?.logarithms ? `✗ not read as ${network.measure}` : network && `✓ fits the Network table, measure ${network.measure}`;
+  confEl.textContent = network ? networkText : confText[displayConf];
+  confEl.className   = `badge-pill conf-${network ? network.logarithms ? "none" : "full" : displayConf}`;
 
   const lowerMatched    = new Set([...cls.matched, ...cls.summary].map(c => c.toLowerCase()));
   const lowerStructural = new Set(cls.structural.map(c => c.toLowerCase()));
@@ -1078,12 +1084,23 @@ export function refreshPreviewUI(type) {
   tbl += "</tbody></table>";
   document.getElementById("previewTable").innerHTML = tbl;
 
-  const { problems, notes } = previewMessages(type);
-  document.getElementById("previewProblems").innerHTML = [...problems, ...notes].map(m => `<div>⚠ ${escapeHTML(m)}</div>`).join("");
-  document.getElementById("previewProblems").style.display = problems.length || notes.length ? "" : "none";
-  document.getElementById("previewImport").disabled = problems.length > 0;
-
+  _showPreviewMessages(type);
   _cb.onPreviewChanged();
+}
+
+// What the preview says about the import, and whether it can be done. The text is written only when it changes: a screen reader says it each time
+let _previewMessages = "";
+function _showPreviewMessages(type) {
+  const { problems, notes } = previewMessages(type), box = document.getElementById("previewProblems");
+  const html = [...problems, ...notes].map(m => `<div>⚠ ${escapeHTML(m)}</div>`).join("");
+  if (html !== _previewMessages) box.innerHTML = _previewMessages = html;
+  box.style.display = html ? "" : "none";
+  document.getElementById("previewImport").disabled = problems.length > 0;
+}
+
+/** Writes those messages again, after rows of the table that they speak of were typed or removed. Nothing without a preview */
+export function refreshPreviewNotes() {
+  if (_pendingImport) _showPreviewMessages(document.getElementById("previewEffectType").value);
 }
 
 /** Phase 1 — parse the file and show the preview panel without touching the table. */
@@ -1125,7 +1142,7 @@ export async function previewCSV(file) {
     tied:         detection.tied,
     tiedTypes:    detection.tiedTypes ?? [],
     mvHeaders:    findMVHeaders(parsed.headers),
-    network:      networkColumns(parsed.headers),
+    network:      networkColumns(parsed.headers, parsed.rows),
   };
 
   // Populate format dropdowns with detected values.
@@ -1172,7 +1189,7 @@ export function reparseWithDelimiter(delimiter) {
   _pendingImport.tied         = detection.tied;
   _pendingImport.tiedTypes    = detection.tiedTypes ?? [];
   _pendingImport.mvHeaders    = findMVHeaders(parsed.headers);
-  _pendingImport.network      = networkColumns(parsed.headers);
+  _pendingImport.network      = networkColumns(parsed.headers, parsed.rows);
 
   document.getElementById("previewEffectType").value = detection.type;
   refreshPreviewUI(detection.type);

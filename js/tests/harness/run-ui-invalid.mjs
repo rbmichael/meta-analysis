@@ -319,18 +319,18 @@ fill("OR", bcg);
 const good = await session();
 const SELECTS = ["tauMethod", "ciMethod", "ciLevel", "cumulativeOrder", "tfEstimator", "selMode", "selPreset", "selSides", "selWeightFn",
   "selDirection", "mccMethod", "threeLevelMethod", "clusterCorrection"];
-const blank = () => [...SELECTS, "effectType", "rveWeighting", "mvStruct", "mvMethod", "mvCiMethod", "mvSlopes", "netMeasure", "netMethod", "netCiMethod", "netReference", "netDirection"].filter(id => $(id).selectedIndex < 0);
+const blank = () => [...SELECTS, "effectType", "rveWeighting", "mvStruct", "mvMethod", "mvCiMethod", "mvSlopes", "netMeasure", "netData", "netMethod", "netCiMethod", "netReference", "netDirection", "netFunnelComparisons"].filter(id => $(id).selectedIndex < 0);
 for (const [label, value] of [["a value that the list lacks", "nothing like this"], ["quotes", 'x"]'], ["the name of a built-in", "constructor"], ["null", null], ["an array", ["95"]]]) {
   const file = structuredClone(good);
   [...SELECTS, "rveMode"].forEach(k => { file.settings[k] = value; });
   file.mv = { ...file.mv, struct: value, method: value, ciMethod: value, slopes: value };
-  file.network = { ...file.network, measure: value, method: value, ciMethod: value, direction: value };
+  file.network = { ...file.network, measure: value, data: value, method: value, ciMethod: value, direction: value, funnelComparisons: value };
   $("csvWarning").style.display = "none";
   await load(file);
   const warning = $("csvWarning").style.display === "block" ? screenText("csvWarning") : "";
   const wrong = SELECTS.filter(id => $(id).value !== ([...$(id).options].find(o => o.defaultSelected)?.value ?? $(id).options[0].value));
   chk(`session with ${label} for every choice: the defaults, and a message`, !blank().length && !wrong.length
-    && ["τ² method", "confidence level", "selection model preset", "RVE weighting", "multivariate Ψ structure", "multivariate slopes", "network measure", "network τ² method", "network CI method", "network direction (which values are better)"].every(n => warning.includes(n)),
+    && ["τ² method", "confidence level", "selection model preset", "RVE weighting", "multivariate Ψ structure", "multivariate slopes", "network measure", "network data", "network τ² method", "network CI method", "network direction (which values are better)", "comparisons of the funnel plot"].every(n => warning.includes(n)),
     `blank ${blank()}, not default ${wrong}, "${warning}"`);
 }
 {
@@ -373,6 +373,7 @@ for (const [label, change] of [["settings that are text", { settings: "abc" }], 
   ["a study that is null", { studies: [null] }], ["an unknown effect type", { settings: { ...good.settings, effectType: "XX" } }], ["no readable effect type", { settings: { ...good.settings, effectType: null } }],
   ["a built-in name as effect type", { settings: { ...good.settings, effectType: "constructor" } }],
   ["network that is text", { network: "abc" }], ["network rows that are text", { network: { rows: "abc" } }], ["a network row that is null", { network: { rows: [null] } }], ["a network cell that is an object", { network: { rows: [{ study: { toString: 1 } }] } }],
+  ["reported effects that are text", { network: { effects: "abc" } }], ["a reported effect that is null", { network: { effects: [null] } }], ["a cell of a reported effect that is an object", { network: { effects: [{ se: { toString: 1 } }] } }],
   // Parts further down: loading stopped halfway, after the old data were gone, or dropped data in silence
   ["mv that is text", { mv: "abc" }], ["mv that is a list", { mv: [1] }], ["MV rows that are text", { mv: { rows: "abc" } }], ["an MV row that is null", { mv: { rows: [null] } }],
   ["MV moderator values that are null", { mv: { moderators: ["x"], rows: [{ study_id: "S1", mods: null }] } }], ["an MV cell that is an object", { mv: { rows: [{ study_id: { toString: 1 } }] } }],

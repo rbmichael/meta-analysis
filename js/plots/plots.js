@@ -110,9 +110,10 @@
 //   drawRadialPlot(studies, m, profile, options)
 //     options: { containerId }  default "#radialPlot"
 //
-//   drawNetworkGraph(args, options), drawNetworkForest(args, profile, options)
-//     Network mode; args: appState.reportArgs of its run. The graph: treatments on a circle, area by participants, lines by studies.
+//   drawNetworkGraph(args, options), drawNetworkForest(args, profile, options), drawNetworkFunnel(args, options)
+//     Network mode; args: appState.reportArgs of its run. The graph: treatments on a circle, area by participants (or studies, if their numbers are not known), lines by studies.
 //     The forest plot: every treatment against the reference, with options: { page, pageSize }. Returns { totalPages }.
+//     The comparison-adjusted funnel plot of args.funnel: every comparison of a study against the direct estimate of that comparison.
 //
 // All plots use CSS custom properties (var(--fg), var(--accent), etc.) so
 // they respond automatically to light/dark theme switches.
@@ -128,12 +129,12 @@
 // Dependencies: utils.js, constants.js, plotThemes.js, plotHelpers.js (widths, axes, labels), D3 (global)
 // =============================================================================
 
-import { chiSquareCDF, normalQuantile, modValue } from "../core/utils.js";
+import { chiSquareCDF, normalCritical, normalQuantile, modValue } from "../core/utils.js";
 import { Z_95 } from "../core/constants.js";
 import { PLOT_THEMES, ROB_COLORS, ROB_BORDERS, BW_DASHES } from "./plotThemes.js";
 import { networkComparison, rcsBasis, studyWeights, validStudies } from "../stats/analysis.js";
-import { fmt, fmtCount, fmtEst, fmtInterval, fmtLevel, fmtP_APA, fmtPct, fmtWeight } from "../core/format.js";
-import { GLMM_MARKER_NOTE, ESTIMATE_MARK, forestEstimateNote, estimatedPointName, hasEstimates, sdScaleNote, ciMethodName, seName, NETWORK_MEASURES, networkEstimatesData, networkOrder, networkSizes, networkTotal } from "../io/sections.js";
+import { fmt, fmtCount, fmtEst, fmtInterval, fmtLevel, fmtP_APA, fmtPct, fmtSE, fmtWeight } from "../core/format.js";
+import { GLMM_MARKER_NOTE, ESTIMATE_MARK, forestEstimateNote, estimatedPointName, hasEstimates, sdScaleNote, ciMethodName, seName, NETWORK_MEASURES, networkHasN, networkEstimatesData, networkFunnelChoice, networkOrder, networkSizes, networkTotal, networkValue, NETWORK_FUNNEL_LOOKS } from "../io/sections.js";
 import { escapeHTML } from "../core/utils-html.js";
 import { textWidth, fitText, wrapText, nameColumn, effectDomain, cutDomain, effectTicks, tickLabel, placeLabels } from "./plotHelpers.js";
 
@@ -428,7 +429,7 @@ function getContrastFg(fillHex) {
 }
 
 // Legend in centred rows between the title and the plot, where it cannot cover a study or a curve.
-// items: { text, line?: {stroke, width, dash}, symbol?: {index, fill, stroke, opacity}, swatch?: {fill, stroke} }, with a symbol in the
+// items: { text, line?: {stroke, width, dash}, symbol?: {index, fill, stroke, opacity, size}, swatch?: {fill, stroke} }, with a symbol in the
 // middle of its line if it has both; those that do not fit go to a next row. A "p " in the text is written in italics.
 const LEGEND_ROW_H = 15, LEGEND_KEY_W = 24, LEGEND_GAP = 14;
 const legendKeyW  = d => d.line ? LEGEND_KEY_W : d.symbol || d.swatch ? 13 : 0;
@@ -457,7 +458,7 @@ function drawLegendRows(svg, rows, cx, T, top = 33) {
           .attr("stroke", d.line.stroke).attr("stroke-width", d.line.width).attr("stroke-dasharray", d.line.dash);
       if (d.symbol)
         svg.append("path").attr("class", "legend-key")
-          .attr("transform", `translate(${x + (d.line ? (LEGEND_KEY_W - 5) / 2 : 5)},${y - 3.5})`).attr("d", bwSymbolPath(d.symbol.index, d.line ? 40 : 64))
+          .attr("transform", `translate(${x + (d.line ? (LEGEND_KEY_W - 5) / 2 : 5)},${y - 3.5})`).attr("d", bwSymbolPath(d.symbol.index, d.symbol.size ?? (d.line ? 40 : 64)))
           .attr("fill", d.symbol.fill).attr("fill-opacity", d.symbol.opacity ?? 0.75).attr("stroke", d.symbol.stroke ?? null);
       if (d.swatch)
         svg.append("rect").attr("class", "legend-key")
@@ -4690,9 +4691,9 @@ const boxAt = (x, y, w, h) => ({ x0: x - w / 2, x1: x + w / 2, y0: y - h / 2, y1
 const countOf = (n, one, many) => `${networkTotal(n)} ${n === 1 ? one : many}`;
 
 export function drawNetworkGraph(args, options = {}) {
-  const T = PLOT_THEMES[options.theme] ?? PLOT_THEMES["default"], { res, measure } = args, t = res.treatments.length, family = T.fontFamily;
+  const T = PLOT_THEMES[options.theme] ?? PLOT_THEMES["default"], { res } = args, t = res.treatments.length, family = T.fontFamily;
   const svg = initSvg("#networkGraph", "Network graph", T);
-  const NAME_PX = parseFloat(FONT_SIZE.axisLabel), LINE_H = NAME_PX + 2, NAME_W = 170, NUMBERS_UP_TO = 10, byStudies = measure === "IRR";
+  const NAME_PX = parseFloat(FONT_SIZE.axisLabel), LINE_H = NAME_PX + 2, NAME_W = 170, NUMBERS_UP_TO = 10, byStudies = !networkHasN(args);
 
   // ----------- LAYOUT ----------- the middle of the circle is (0, 0) until the size of the drawing is known
   const step = 2 * Math.PI / t, { R, nodes, lines } = networkSizes(args);
@@ -4779,7 +4780,7 @@ export function drawNetworkGraph(args, options = {}) {
   for (const e of lines) {
     const [p, q] = [nodes[e.a], nodes[e.b]], d = Math.hypot(q.x - p.x, q.y - p.y), at = far => ({ x: p.x + (q.x - p.x) * far / d, y: p.y + (q.y - p.y) * far / d });
     attachTooltip(along(g.append("line").datum(e), at(Math.max(p.r, 8)), at(d - Math.max(q.r, 8))).attr("stroke", "transparent").attr("stroke-width", Math.max(e.width, 12)),
-      l => `<b>${escapeHTML(nodes[l.a].name)} vs ${escapeHTML(nodes[l.b].name)}</b>: ${studies(l.k)}${l.multi ? ` (${fmtCount(l.multi)} with more than two arms)` : ""}`);
+      l => `<b>${escapeHTML(nodes[l.a].name)} vs ${escapeHTML(nodes[l.b].name)}</b>: ${studies(l.k)}${l.multi ? ` (${fmtCount(l.multi)} with more than two ${args.arms.data === "effects" ? "treatments" : "arms"})` : ""}`);
   }
 }
 
@@ -4862,4 +4863,85 @@ export function drawNetworkForest(args, profile, options = {}) {
   const about = `${M.ratio ? " (log scale)" : ""}${svg.select(".open-end.cut").empty() ? "" : "; arrow = limit beyond the possible values"}`;
   centred(end + 44, `${M.effect}, treatment vs `, ref, about, FONT_SIZE.axisLabel, false).attr("class", "axis-title");
   return { totalPages };
+}
+
+// drawNetworkFunnel(args, options) — #networkFunnelPlot
+//
+// args.funnel (networkFunnel() in network.js): one point per comparison of each study, x = its effect minus the direct estimate of the comparison, y = its SE, 0 at the top. Around 0, where every
+// comparison has its centre, the funnel ± z·SE of the chosen level. The line of the test only if there is one. Up to NETWORK_FUNNEL_LOOKS comparisons each have a colour and a marker, named in
+// a legend below the plot; with more, all look the same. The only study of a comparison is always at 0: a smaller, paler marker.
+const funnelLook = (T, i, alone) => {
+  const { index, fill, stroke } = i < 0 ? { index: 0, fill: T.bgSurfaceHover, stroke: T.fgSubtle } : groupSymbol(T, i);
+  return {
+    // Also without colours the first 8 differ, and no two have both the same colour and the same marker
+    index: i < 0 || T.useBwShapes ? index : (i + Math.floor(i / 8)) % 8,
+    fill, stroke: alone && i >= 0 && fill !== T.bg ? fill : stroke, opacity: alone ? 0.3 : 0.85, size: alone ? 32 : 64,
+  };
+};
+export function drawNetworkFunnel(args, options = {}) {
+  const T = PLOT_THEMES[options.theme] ?? PLOT_THEMES["default"], { res, funnel, alpha } = args, { points, comparisons, test } = funnel, M = NETWORK_MEASURES[args.measure], family = T.fontFamily;
+  const svg = initSvg("#networkFunnelPlot", "Comparison-adjusted funnel plot", T);
+  svg.style("font-family", family);
+  if (!points.length) { drawNoDataPlaceholder(svg, 500, 400, funnel.error ?? "No data", T); return; }
+
+  // ----------- LAYOUT -----------
+  const W = 500, PX = 10, LINE_H = 13, z = normalCritical(alpha), hasTest = !test.reason, name = c => `${res.treatments[c.a]} vs ${res.treatments[c.b]}`;
+  const named = comparisons.length <= NETWORK_FUNNEL_LOOKS, looks = new Map(comparisons.map((c, i) => [`${c.a} ${c.b}`, { c, look: funnelLook(T, named ? i : -1, c.alone) }])), of = p => looks.get(`${p.a} ${p.b}`);
+  const about = wrapText(networkFunnelChoice(args), W - 40, PX, { family });
+  const armLine = { stroke: T.border, width: 1, dash: "4,2" }, testLine = { stroke: T.colorWarning, width: 2, dash: "none" };
+  const keys = legendRows([
+    { text: `±${fmt(z, 2)} SE (${fmtLevel(alpha)})`, line: armLine },
+    ...(hasTest ? [{ text: "Line of the test", line: testLine }] : []),
+    ...(comparisons.some(c => c.alone) ? [{ text: "Only study of its comparison", symbol: funnelLook(T, -1, true) }] : []),
+  ], W - 40);
+  const aboutEnd = 18 + about.length * LINE_H, margin = { top: aboutEnd + keys.length * LEGEND_ROW_H + 14, right: 20, left: 60 }, bottom = margin.top + 310, left = margin.left, right = W - margin.right;
+  // The names of the comparisons, whole, in as many columns as fit
+  const KEY = 16, GAP = 14, items = !named ? [] : [...looks.values()].map(({ c, look }) => ({ look, lines: wrapText(name(c), W - 40 - KEY, PX, { family }) }));
+  const itemW = KEY + Math.max(0, ...items.flatMap(d => d.lines.map(l => textWidth(l.trimEnd(), PX, { family })))), columns = Math.max(1, Math.min(items.length, Math.floor((W - 40 + GAP) / (itemW + GAP))));
+  const rows = d3.range(Math.ceil(items.length / columns)).map(r => items.slice(r * columns, (r + 1) * columns)), x0 = (W - columns * itemW - (columns - 1) * GAP) / 2;
+  const rowH = row => Math.max(...row.map(d => d.lines.length)) * LINE_H + 2, H = Math.ceil(bottom + 50 + d3.sum(rows, rowH) + (rows.length ? 8 : 0));
+
+  setSvgSize(svg, W, H);
+  if (T.bg && T.bg !== "transparent") svg.insert("rect", ":first-child").attr("width", W).attr("height", H).attr("fill", T.bg);
+  svg.append("desc").text(`${countOf(points.length, "point", "points")} from ${countOf(funnel.counts.studies, "study", "studies")}, ${countOf(comparisons.length, "comparison", "comparisons")}`);
+
+  // ----------- SCALES ----------- the funnel and the line of the test are whole. A difference of two effects can be beyond the values that the effect can have
+  const [seMin, seMax] = d3.extent(points, p => p.se), onLine = se => test.slope + test.est * se;
+  const x = d3.scaleLinear().domain(effectDomain([...points.map(p => p.x), -z * seMax, z * seMax, ...(hasTest ? [onLine(seMin), onLine(seMax)] : [])], { pad: 0.08 })).range([left, right]);
+  const y = d3.scaleLinear().domain([seMax, 0]).range([bottom, margin.top]);
+
+  // ----------- DRAWING -----------
+  const line = (x1, y1, x2, y2, style) => svg.append("line").attr("x1", x(x1)).attr("y1", y(y1)).attr("x2", x(x2)).attr("y2", y(y2)).attr("stroke", style.stroke).attr("stroke-width", style.width).attr("stroke-dasharray", style.dash);
+  for (const side of [-1, 1]) line(0, 0, side * z * seMax, seMax, armLine).attr("class", "funnel-arm");
+  line(0, 0, 0, seMax, { stroke: T.accent, width: 1, dash: "4" }).attr("class", "funnel-pooled");
+
+  // Below the points, which it would hide if it is steep
+  if (hasTest) svg.append("path").attr("class", "funnel-test").attr("d", `M${x(onLine(seMin))},${y(seMin)} L${x(onLine(seMax))},${y(seMax)}`).attr("fill", "none").attr("stroke", testLine.stroke).attr("stroke-width", testLine.width)
+    .attr("stroke-dasharray", testLine.dash);
+
+  const axisX = svg.append("g").attr("transform", `translate(0,${bottom})`).call(effectAxis(d3.axisBottom, x, { isLog: M.ratio, isTransformedScale: M.ratio, transform: Math.exp }, { count: 7 }));
+  const axisY = svg.append("g").attr("transform", `translate(${left},0)`).call(d3.axisLeft(y).ticks(6).tickFormat(tickLabel));
+  for (const axis of [axisX, axisY]) styleAxis(axis, T.border, T.fgMuted, FONT_SIZE.axisLabel, family);
+  const write = (at, yy, text, size) => svg.append("text").attr("x", at).attr("y", yy).attr("text-anchor", "middle").attr("fill", T.fgMuted).style("font-size", size).text(text);
+  write((left + right) / 2, bottom + 38, `${M.effect} ${M.ratio ? "divided by" : "minus"} the direct estimate${M.ratio ? " (log scale)" : ""}`, FONT_SIZE.axisLabel);
+  write(-(margin.top + bottom) / 2, 12, `Standard error${M.ratio ? ` of the log ${M.effect.toLowerCase()}` : ""}`, FONT_SIZE.axisLabel).attr("transform", "rotate(-90)");
+  write(W / 2, 18, `Comparison-adjusted funnel plot — ${countOf(funnel.counts.studies, "study", "studies")}`, FONT_SIZE.title).attr("fill", T.fg).style("font-weight", "600");
+  writeLines(svg.append("text").attr("class", "funnel-choice").attr("text-anchor", "middle").attr("fill", T.fgMuted).style("font-size", FONT_SIZE.legendLabel), about, W / 2, 20 + about.length * LINE_H / 2, LINE_H, PX, family);
+  drawLegendRows(svg, keys, W / 2, T, aboutEnd + 16);
+
+  const value = (v, size) => networkValue(M, v, size);
+  const symbol = (sel, look) => sel.attr("d", d => bwSymbolPath(look(d).index, look(d).size)).attr("fill", d => look(d).fill).attr("fill-opacity", d => look(d).opacity).attr("stroke", d => look(d).stroke);
+  attachTooltip(symbol(svg.selectAll(".funnel-point").data(points).enter().append("path").attr("class", "funnel-point").attr("transform", p => `translate(${x(p.x)},${y(p.se)})`), p => of(p).look),
+    p => `<b>${escapeHTML(p.name)}</b><br>${escapeHTML(name(p))}<br>${M.effect}: ${value(p.effect, p.se)}<br>Direct estimate: ${value(p.centre, p.se)}<br>${M.ratio ? "Ratio of the two" : "Difference"}: ${value(p.x, p.se)}`
+      + `<br>SE${M.ratio ? " (log scale)" : ""}: ${fmtSE(p.se)}${of(p).c.alone ? "<br>Only study of this comparison" : ""}`);
+
+  let top = bottom + 56;
+  for (const row of rows) {
+    row.forEach((d, i) => {
+      const at = x0 + i * (itemW + GAP);
+      symbol(svg.append("path").datum(d.look).attr("class", "legend-key").attr("transform", `translate(${at + 5},${top})`), look => look);
+      writeLines(svg.append("text").attr("class", "legend-text").attr("text-anchor", "start").attr("fill", T.fgMuted).style("font-size", FONT_SIZE.legendLabel), d.lines, at + KEY, top + (d.lines.length - 1) * LINE_H / 2, LINE_H, PX, family);
+    });
+    top += rowH(row);
+  }
 }

@@ -6,6 +6,23 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.15.0] — 2027-01-02
+
+### Added
+- **Network meta-analysis from reported effects:** beside study arms, Network mode now takes one row per comparison: the effect of one treatment against another with its 95% CI or its SE, for the hazard ratio, odds ratio, risk ratio, risk difference, rate ratio, mean difference and standardized mean difference. **Hazard ratios** are new in this mode and can only be entered this way. A study with three treatments or more needs a row for every pair of them; the SEs give the correlation of its comparisons. A study that cannot be used is named, with the reason, and a study whose effects do not fit together well is used with a message to check it.
+- **CSV files and sessions** for reported effects: import and export of files with one row per comparison; a column named after the measure (`hr`, `or`, …) sets it. A session keeps the study arms and the reported effects.
+- **Confidence intervals of τ² and I²** in Network mode (Q-profile), on screen and in the reports.
+- **Comparison-adjusted funnel plot** in Network mode, for the comparisons with the reference or for all of them, with Egger’s test and a robust SE that allows for studies with several points, or the reason why there is no test. Also in the HTML, Word and PDF reports.
+- **Help and checks:** new guide topics and help texts, a part of the [tutorial](docs/tutorial.md) on hazard ratios and the funnel plot, and the network meta-analysis of Senn et al. (2013), as analyzed by Rücker & Schwarzer (2015), now also checked from its reported effects.
+
+### Changed
+- **Import preview in Network mode:** it says what an import changes, for example that the rows of the other kind of data are kept but not shown.
+
+### Fixed
+- **Import button:** for a file that cannot be imported, the button now looks disabled.
+
+---
+
 ## [1.14.0] — 2026-12-30
 
 ### Added

@@ -1,0 +1,156 @@
+// =============================================================================
+// network-screen.mjs — the result tables of Network mode on the screen against the numbers of R, for run-ui-network.mjs and run-ui-network-effects.mjs
+//
+// Expected values are entries of js/tests/crosscheck_network.json: `analyses` (study arms) or `contrasts` (reported effects), which have the same fields.
+// =============================================================================
+import { $, screenText, chk } from "./ui-test-env.mjs";
+import { networkState } from "../../ui/ui-network.js";
+
+export const AREAS = ["networkSummary", "networkEstimates", "netLeague", "netRanking", "netInconsistency", "networkFunnelNote", "netFunnel", "netStudies"];
+export const allText = () => AREAS.map(screenText).join(" ");
+// The n-th table of an area as texts
+export const shownTable = (id, n = 0) => {
+  const t = $(id).querySelectorAll("table")[n];
+  return t ? { head: [...t.tHead.rows[0].cells].map(c => c.textContent), rows: [...t.tBodies[0].rows].map(r => [...r.cells].map(c => c.textContent)) } : { head: [], rows: [] };
+};
+// Is this what R's x looks like? As many decimals as the app promises, and within half a unit of the last one (and R's own accuracy)
+export const agrees = (shown, x, digits = 3) => {
+  if (x === null || Number.isNaN(x)) return shown === "—";
+  const power = /^(-?\d\.\d\d)\u00a0×\u00a010(⁻?)([⁰¹²³⁴⁵⁶⁷⁸⁹]+)$/.exec(shown);      // 2.58 × 10⁻⁷: three significant digits
+  if (power) {
+    const exponent = (power[2] ? -1 : 1) * Number([...power[3]].map(c => "⁰¹²³⁴⁵⁶⁷⁸⁹".indexOf(c)).join(""));
+    return Math.abs(Number(power[1]) - x / 10 ** exponent) <= 0.005 + 1e-6 * Math.abs(x / 10 ** exponent);
+  }
+  if (shown === "< .001") return x < 0.001 + 1e-9;
+  if (shown === "> .999") return x > 0.999;
+  const m = /^-?\d*\.?(\d*)%?$/.exec(shown);
+  return !!m && m[1].length >= (shown.endsWith("%") ? 1 : digits) && Math.abs(parseFloat(shown) - x) <= 0.5 * 10 ** -m[1].length + 1e-6 * Math.max(1, Math.abs(x));
+};
+// The numbers of "0.831 [0.496, 1.390]", of a cell or of several
+export const parts = (...cells) => cells.join(" ").replace(/[[\]]/g, "").split(/,? /).filter(Boolean);
+export const all = (cells, values) => { const shown = parts(...cells); return shown.length === values.length && shown.every((s, i) => agrees(s, values[i])); };
+const wrongList = list => list.slice(0, 4).join("; ");
+
+// "0.100, 95% CI [0.042, 0.255]" after `before` (and `after`, between the number and its interval): are the number and the limits R's?
+export const withInterval = (text, before, after, level, values, digits) => {
+  const m = text.match(new RegExp(`${before}([^,|(]+?)${after}, ${level}% CI \\[([^,\\]]+), ([^\\]]+)\\]`));
+  return !!m && m.slice(1).every((shown, i) => agrees(shown, values[i], digits));
+};
+
+// What R has for one comparison, a − b, by names. ci: the limits of each interval, "normal" or "t" with the quantile of the file
+export function inR(ref, { method = "REML", level = 95, t = false } = {}) {
+  const fit = ref.fits[method], at = name => ref.treatments.indexOf(name), n = ref.treatments.length;
+  const pair = (a, b) => { const [i, j] = [at(a), at(b)].sort((x, y) => x - y); return { p: ref.pairs.a.findIndex((x, p) => x === i && ref.pairs.b[p] === j), sign: at(a) < at(b) ? 1 : -1 }; };
+  const limits = fit[level === 95 ? "ci" : `ci${level}`];
+  const crit = (limits[t ? "t" : "normal"][1][0] + fit.est[0]) / fit.se[0];            // of the first treatment against the first other one
+  return {
+    fit, crit, at, n,
+    est: (a, b) => { const { p, sign } = pair(a, b); return sign * fit.est[p]; },
+    se: (a, b) => fit.se[pair(a, b).p],
+    k: (a, b) => ref.pairs.k[pair(a, b).p],
+    pair, limits,
+  };
+}
+export const backOf = measure => ["OR", "RR", "IRR", "HR"].includes(measure) ? Math.exp : x => x;
+
+// Every table of the screen against R, except that of the studies: that is for checkStudies(note, settings). ref: the entry of crosscheck_network.json; settings: of the run; reference: a name. The file has the splits for REML and DL only: for the others, the
+// direct estimates are not compared
+export function checkScreen(name, ref, measure, { method = "REML", level = 95, t = false, better = "small", reference }, checkStudies) {
+  const r = inR(ref, { method, level, t }), back = backOf(measure), names = ref.treatments;
+  const what = `${name}, ${measure}, ${method}, ${level}% ${t ? "t" : "z"}, ${better}`;
+  const scores = (t ? r.fit.pscoreT : r.fit.pscore).map(s => better === "small" ? s : 1 - s);
+  const order = better ? names.map((_, i) => i).sort((a, b) => scores[b] - scores[a]).map(i => names[i]) : networkState.last.res.treatments;
+  const wrong = [];
+  const note = (where, got) => wrong.push(`${where}: ${got}`);
+
+  // Summary
+  const summary = screenText("networkSummary"), line = label => (summary.match(new RegExp(`${label}: (.*?)(?= (?:[A-Z]|I²|Q|τ)[^:]*:|$)`)) ?? [])[1] ?? "";
+  const tau2 = r.fit.tau2, head = summary.match(/(\d+) stud(?:y|ies) · (\d+) treatments · (?:τ² = (\S+) \((\w+)\)|(τ² cannot be estimated))/);
+  if (!head || +head[1] !== ref.k || +head[2] !== r.n || (ref.df > 0 ? !agrees(head[3] ?? "", tau2) || head[4] !== method : !head[5])) note("headline", summary.slice(0, 120));
+  if (ref.df > 0) {
+    // With their intervals, which are the same for every estimator: τ² stands above the rows
+    if (!withInterval(summary, "τ² = ", ` \\(${method}\\)`, level, [tau2, ...ref.interval.tau2[level]])) note("interval of τ²", summary.slice(0, 160));
+    if (!withInterval(summary, "I²: ", "", level, [r.fit.I2, ...ref.interval.I2[level]], 1)) note("I² and its interval", line("I²"));
+    if (!agrees(line("τ").split(" ")[0], Math.sqrt(tau2))) note("τ", line("τ"));
+    const q = summary.match(/Q \(heterogeneity and inconsistency\): (\S+) \(df = (\d+)\), p ([=<>]) (\S+)/);
+    if (!q || !agrees(q[1], ref.Q.total.Q) || +q[2] !== ref.Q.total.df || !agrees(q[3] === "=" ? q[4] : `${q[3]} ${q[4]}`, ref.Q.total.p)) note("Q", q?.[0]);
+  }
+  if (!summary.includes(`Designs: ${ref.designs.length}`)) note("designs", summary);
+  if (!summary.includes(`Comparisons with direct evidence: ${ref.pairs.k.filter(Boolean).length} of ${r.n * (r.n - 1) / 2}`)) note("direct comparisons", summary);
+
+  // Estimates against the reference
+  const estimates = shownTable("networkEstimates");
+  const others = order.filter(x => x !== reference);
+  if (estimates.rows.map(x => x[0]).join() !== others.map(x => `${x} vs ${reference}`).join()) note("estimates, order", estimates.rows.map(x => x[0]));
+  if (estimates.head[3] !== `${level}% CI`) note("estimates, header", estimates.head);
+  estimates.rows.forEach(([, k, est, ci, p, pi], i) => {
+    const a = others[i], e = r.est(a, reference), se = r.se(a, reference), lo = e - r.crit * se, hi = e + r.crit * se;
+    const pValue = reference === names[0] ? r.limits === r.fit.ci ? r.fit.ci[t ? "pT" : "p"][r.at(a) - 1] : null : null;
+    if (+k !== r.k(a, reference) || !all([est, ci], [back(e), back(lo), back(hi)])) note(`estimate ${a}`, `${k} ${est} ${ci}, R ${back(e)} ${back(lo)} ${back(hi)}`);
+    if (pValue !== null && !agrees(p, pValue)) note(`p ${a}`, `${p}, R ${pValue}`);
+    if (reference === names[0]) {                             // the file has the limits against the first treatment
+      const j = r.at(a) - 1, L = r.limits[t ? "t" : "normal"], P = r.limits.prediction;
+      if (!all([ci], [back(L[0][j]), back(L[1][j])])) note(`CI in R ${a}`, `${ci}, R ${back(L[0][j])} ${back(L[1][j])}`);
+      if (ref.df > 0 ? !all([pi], [back(P[0][j]), back(P[1][j])]) : pi !== "—") note(`PI ${a}`, `${pi}, R ${back(P?.[0][j])} ${back(P?.[1][j])}`);
+    }
+  });
+
+  // League table: names, then both triangles
+  const league = shownTable("netLeague"), split = ref.splits[method];
+  if (league.head.slice(1).join() !== order.join() || league.rows.map(x => x[0]).join() !== order.join()) note("league, order", league.head);
+  const directOf = (a, b) => {                              // a − b from the studies of both, or null
+    const { p, sign } = r.pair(a, b), i = ref.splits.direct.indexOf(p);
+    return i < 0 ? null : { est: split && sign * split.dir[i], se: split?.seDir[i], i, sign };
+  };
+  league.rows.forEach((row, i) => order.forEach((column, j) => {
+    const shown = row[j + 1], own = order[i];
+    if (i === j) { if (shown !== own) note("league, diagonal", shown); return; }
+    if (i > j) {                                              // the column treatment against the row treatment
+      const e = r.est(column, own), se = r.se(column, own);
+      if (!all([shown], [back(e), back(e - r.crit * se), back(e + r.crit * se)])) note(`league ${own} / ${column}`, `${shown}, R ${back(e)}`);
+    } else {                                                  // the row treatment against the column treatment, direct
+      const d = directOf(own, column);
+      if (d && !split) return;
+      if (d ? !all([shown], [back(d.est), back(d.est - r.crit * d.se), back(d.est + r.crit * d.se)]) : shown !== "—") note(`league ${own} / ${column}, direct`, `${shown}, R ${d && back(d.est)}`);
+    }
+  }));
+
+  // Ranking
+  const ranking = shownTable("netRanking");
+  if (!better) { if (ranking.rows.length) note("ranking", "there is one"); }
+  else if (ranking.rows.map(x => x[1]).join() !== order.join() || !ranking.rows.every(([rank, name, score], i) => +rank === i + 1 && agrees(score, scores[r.at(name)]))) note("P-scores", JSON.stringify(ranking.rows));
+
+  // Heterogeneity and inconsistency
+  const tests = shownTable("netInconsistency").rows, Q = [ref.Q.total, ref.Q.within, ref.Q.between, ref.Q.random];
+  tests.forEach(([source, q, df, p], i) => {
+    const none = !Q[i].df;
+    if (+df !== Q[i].df || (none ? q !== "—" || p !== "—" : !agrees(q, Q[i].Q) || !agrees(p, Q[i].p))) note(source, `${q} ${df} ${p}, R ${Q[i].Q} ${Q[i].df} ${Q[i].p}`);
+  });
+  if (tests.length !== 4) note("tests", tests.length);
+  if (ref.Q.within.df > 0 && ref.Q.between.df > 0) {
+    const said = screenText("netInconsistency").match(/τ² = (\S+) within designs/)?.[1];
+    if (!said || !agrees(said, ref.Q.random.tau2)) note("τ² within designs", said);
+  }
+
+  // Direct against indirect evidence
+  const rows = shownTable("netInconsistency", 1).rows;
+  if (rows.length !== ref.splits.direct.length) note("split, rows", `${rows.length}, R ${ref.splits.direct.length}`);
+  for (const [label, k, direct, indirect, network_, share, diff, ci, p] of split ? rows : []) {
+    const [a, b] = label.replace(/\s[ᵃᵇᶜ]$/, "").split(" vs "), d = directOf(a, b), mark = /\s[ᵃᵇᶜ]$/.test(label);
+    if (!d) { note("split", `${label} not in R`); continue; }
+    const { p: at } = r.pair(a, b), tested = ref.splits.tested[d.i] && !ref.splits.noIndirect.includes(at), se = r.se(a, b);
+    const diffR = tested ? d.sign * split.diff[d.i] : NaN, seDiff = split.seDiff[d.i];
+    const shareR = !ref.splits.tested[d.i] ? NaN : 100 * (se / split.seDir[d.i]) ** 2;
+    const bad = [+k !== r.k(a, b), !agrees(direct, back(d.est)), !agrees(network_, back(r.est(a, b))), !agrees(indirect, tested ? back(d.sign * split.ind[d.i]) : NaN),
+      ref.splits.tested[d.i] ? !agrees(share, shareR, 1) : share !== "—", !agrees(diff, tested ? back(diffR) : NaN), tested ? !all([ci], [back(diffR - r.crit * seDiff), back(diffR + r.crit * seDiff)]) : ci !== "—",
+      !agrees(p, tested ? split[t ? "pT" : "p"][d.i] : NaN), mark === tested].findIndex(x => x);
+    if (bad >= 0) note(`split ${label}, field ${bad}`, [k, direct, indirect, network_, share, diff, ci, p].join(" | "));
+  }
+
+  checkStudies(note, { method, level });
+
+  const words = AREAS.map(id => $(id).innerHTML.replace(/<[^>]*>/g, " ") + [...$(id).querySelectorAll("*")].map(e => [...e.attributes].map(x => x.value).join(" ")).join(" ")).join(" ");
+  const bad = words.match(/undefined|\bNaN\b|\[object/)?.[0];
+  if (bad) note("text", bad);
+  chk(`${what}: every table as in R`, !wrong.length, wrongList(wrong));
+}

@@ -3490,10 +3490,11 @@ in the reports.</p>`,
         body: `<p>There are two kinds of file:</p>
 <ul>
   <li><strong>CSV</strong> — only the data in the table, to exchange with a spreadsheet or another program.</li>
-  <li><strong>Session</strong> (JSON) — everything: data, settings, moderators and risk-of-bias ratings, in both
+  <li><strong>Session</strong> (JSON) — everything: data, settings, moderators and risk-of-bias ratings, in all
   modes. Load it to go on where you stopped, or to give an analysis to someone else.</li>
 </ul>
-<p><strong>Import CSV:</strong> the first row must hold the column names. The app chooses the effect type that
+<p><strong>Import CSV:</strong> the first row must hold the column names. In Network mode, a file has one row per study arm or one per comparison
+(see <a href="#guide-network">Network Meta-Analysis</a>). In Standard mode the app chooses the effect type that
 fits these names (e.g. m1, sd1, n1, m2, sd2, n2 for MD). Columns named Study, Group and Cluster
 are recognised, and every other column with a name becomes a moderator. Before anything changes, a preview shows how the columns were
 matched. There you can choose another effect type. Columns for a median, SE or CI are the exception: see
@@ -3892,8 +3893,7 @@ indirect comparison is less precise than a direct one from studies of the same s
 
 <p><strong>Input layout:</strong> Switch to <em>Network</em> mode with the buttons at the top of the input panel. The
 table has one row for each arm of a study: the study, the treatment, and the numbers of that arm. The columns follow the
-measure: events and n (OR, RR, RD), mean, SD and n (MD, SMD), or events and person-time (rate ratio). There is no column
-for a ready effect or contrast.</p>
+measure: events and n (OR, RR, RD), mean, SD and n (MD, SMD), or events and person-time (rate ratio).</p>
 
 <ul>
   <li>Write the name of a study the same way in all its rows, and the name of a treatment the same way in all studies.
@@ -3908,23 +3908,53 @@ for a ready effect or contrast.</p>
   everybody has the event; with the RR and the rate ratio, a study without any event.</li>
 </ul>
 
-<p>A CSV file can be imported in this mode: one row per arm, with the columns study and treatment, and those of the
-measure. The studies must connect all treatments. If the network has separate parts, there are no results, and a
+<p><strong>Reported effects:</strong> if the studies report only effects, choose <em>Reported effects</em> under
+<em>Data</em>. This is the only way for hazard ratios. The table then has one row for each comparison: the study,
+treatment 1, treatment 2, the effect of treatment 1 against treatment 2, and its 95% CI or its SE. Ratios (HR, OR, RR,
+IRR) and their CIs are typed as ratios, and their SE is that of the logarithm. The SE is used if both are given.</p>
+
+<ul>
+  <li>A study with three treatments or more needs a row for every pair of them: three for three treatments, six for four.
+  The reported numbers then give the correlation of the comparisons, so nothing has to be assumed.</li>
+  <li>Left out, with the reason: a study in which a comparison is missing or cannot be read, an effect is outside its CI,
+  the SE and the CI differ by more than 10%, or the SEs contradict each other.</li>
+  <li>If the effects of a study with three treatments or more do not fit together by more than 0.15 SE, the study is used,
+  with a message that asks to check it.</li>
+</ul>
+
+<h4>CSV files</h4>
+<p>A CSV file can be imported in this mode. The first row holds the column names; other columns are not used, and the preview names them.
+The file replaces the rows of its own kind of data, and the rows of the other kind are kept. The preview names the measure, and says if <em>Data</em>
+changes, if rows that are not shown are replaced, and which measure to choose again for the rows of the other kind. The import can be undone.</p>
+<ul>
+  <li><strong>One row per arm:</strong> study, treatment, and the columns of the measure: events and n; mean, sd and n; or events and time.</li>
+  <li><strong>One row per comparison:</strong> study, treat1 and treat2 (or treatment1 and treatment2, or t1 and t2), a column with the effect of
+  treatment 1 against treatment 2, and se or seTE (with both, seTE is read), or both ci_lo and ci_hi (or lower and upper, or lower CI and upper CI).
+  Capitals, spaces, points and underscores in these names do not count. t1 and t2 are also the person-times of rates: they are not read as treatments
+  in a file with x1 or x2, or if they hold only numbers.</li>
+  <li><strong>The column of the effect:</strong> a name such as hr, or, rr, rd, md, smd or irr sets the measure. With a column named effect the measure
+  of the menu stays. Columns named te or yi are read only for differences (RD, MD, SMD): for ratios such columns hold logarithms, and the table needs
+  the ratio itself. If a file has several of these columns, the preview says which one is used.</li>
+</ul>
+<p><em>Export CSV</em> writes the table in the same form; for reported effects the column of the effect has the name of the measure.</p>
+
+<p>The studies must connect all treatments. If the network has separate parts, there are no results, and a
 message below the table names the parts.</p>
 
-<p><strong>Settings:</strong> the measure, the τ² estimator (<a href="#guide-network-assumptions">one τ² for all
+<p><strong>Settings:</strong> the measure, the kind of data, the τ² estimator (<a href="#guide-network-assumptions">one τ² for all
 comparisons</a>), the CI method and CI width, the reference treatment, and whether small or large values are better, which
 is needed only to <a href="#guide-network-ranking">rank the treatments</a>. See also
-<a href="#guide-network-results">reading the results</a> and <a href="#guide-network-inconsistency">direct and indirect
-evidence</a>.</p>
+<a href="#guide-network-results">reading the results</a>, <a href="#guide-network-inconsistency">direct and indirect
+evidence</a> and the <a href="#guide-network-funnel">funnel plot</a>.</p>
 
 <p><strong>The network graph</strong> shows which treatments have been compared: a circle for each treatment, with an
-area according to its participants (for rate ratios, its studies), and a line for each pair that at least one study
+area according to its participants (for rate ratios and reported effects, its studies), and a line for each pair that at least one study
 compares, with a width according to the number of studies.</p>
 
-<p><strong>Limits of this version:</strong> arm data only (no contrasts, hazard ratios or medians); random effects only,
-without a common-effect, Mantel-Haenszel or GLMM model; no network meta-regression or components; no funnel plot, net
-heat plot, contribution of studies, rank probabilities (SUCRA) or intervals for τ².</p>`,
+<p><strong>Limits of this version:</strong> study arms and reported effects cannot be combined in one network, and medians
+cannot be used; random effects only,
+without a common-effect, Mantel-Haenszel or GLMM model; no network meta-regression or components; no net
+heat plot, contribution of studies or rank probabilities (SUCRA).</p>`,
         citations: [
           "Dias, S., Welton, N. J., Caldwell, D. M., &amp; Ades, A. E. (2010). Checking consistency in mixed treatment comparison meta-analysis. <em>Statistics in Medicine, 29</em>(7–8), 932–944.",
           "Rücker, G. (2012). Network meta-analysis, electrical networks and graph theory. <em>Research Synthesis Methods, 3</em>(4), 312–324.",
@@ -3971,9 +4001,19 @@ compares), τ², I² and Q. The degrees of freedom of Q are df = Σ(arms − 1) 
 studies, less the number needed to describe the treatments. For example, three studies with two arms each and three
 treatments give df = 1. I² = τ²/(τ² + typical variance within studies), in %, as elsewhere in the app.</p>
 
+<p><strong>Intervals of τ² and I².</strong> They have the level chosen under CI width, and come from the Q-profile method, as in
+Standard mode (Viechtbauer, 2007). The interval of τ² holds the values for which Q, calculated with that τ² in the weights,
+lies between the two quantiles of the χ² distribution with df degrees of freedom (for 95%, the 2.5% and the 97.5% quantile).
+The limits of I² are those of τ² put into the formula above. The interval does not depend on the estimator of τ², so the
+estimate of REML, ML or DL can lie outside it. If Q is already below the lower quantile with τ² = 0, no value fits: the
+studies differ less than chance would make expected, and both limits are 0. If df = 0, or if
+the estimate of τ² did not converge, there is no interval.</p>
+
 <p><strong>Estimates against the reference.</strong> Each row is one treatment against the reference, from all the evidence.
-Odds, risk and rate ratios are shown as ratios (1 = no difference), differences as differences (0 = no difference). The
-reference changes only which comparisons are shown first, not their results. The forest plot shows the same numbers, and the
+Odds, risk, rate and hazard ratios are shown as ratios (1 = no difference), differences as differences (0 = no difference). The
+results of each comparison are the same with any reference. But the <a href="#guide-network-funnel">funnel plot and its
+test</a> use, unless you choose <em>All comparisons</em> there, only the comparisons with the reference, so choose it before
+you look at them. The forest plot shows the same numbers, and the
 <strong>league table</strong> every treatment against every other: below the diagonal the network estimates, above it the
 direct ones, from the studies that compare the two. A comparison without direct evidence has only the network estimate,
 which is then entirely indirect.</p>
@@ -3987,10 +4027,24 @@ k − 1 df otherwise.</p>
 
 <p><strong>No degrees of freedom.</strong> If df = 0, there is only as much evidence as it takes to estimate the effects.
 Then τ² cannot be estimated and is taken as 0, which is not a finding: there is no I², no Q test and no prediction
-interval, and t intervals are then normal ones.</p>`,
+interval, and t intervals are then normal ones.</p>
+
+<p><strong>Study data.</strong> The last table has the numbers of the studies as they were typed, and names what was left out, with
+the reason. With study arms it also has the effect of each arm against the first arm of its study. With
+<strong>reported effects</strong> it has one row for each comparison: the effect, the CI or SE that the study reports, and the
+CI at the chosen width, calculated from the SE that the analysis uses. That is the reported SE or, without one, the SE
+of the reported 95% CI: (CI high − CI low) / (2 × 1.96), for ratios with the logarithms of the limits. For example, a hazard
+ratio with a 95% CI from 0.60 to 0.90 has SE = (ln 0.90 − ln 0.60) / 3.92 = 0.103.</p>
+
+<p>The reported effects of a study with three treatments or more need not fit together exactly, for example because they were
+rounded. The analysis uses the effects that fit together and are closest to the reported ones: the effects are the differences
+between one value for each treatment, found by least squares. The SEs of all comparisons of the study give the correlation
+between them (Rücker &amp; Schwarzer, 2014). A star in the table marks a study in which an effect differs from the one that is
+used by more than 0.15 SE: check its values.</p>`,
         citations: [
           "Balduzzi, S., Rücker, G., Nikolakopoulou, A., Papakonstantinou, T., Salanti, G., Efthimiou, O., &amp; Schwarzer, G. (2023). netmeta: An R package for network meta-analysis using frequentist methods. <em>Journal of Statistical Software, 106</em>(2), 1–40.",
           "Rücker, G., &amp; Schwarzer, G. (2014). Reduce dimension or reduce weights? Comparing two approaches to multi-arm studies in network meta-analysis. <em>Statistics in Medicine, 33</em>(25), 4353–4369.",
+          "Viechtbauer, W. (2007). Confidence intervals for the amount of heterogeneity in meta-analysis. <em>Statistics in Medicine, 26</em>(1), 37–52.",
         ],
       },
       {
@@ -4064,6 +4118,63 @@ small (Krahn et al., 2013).</p>`,
           "König, J., Krahn, U., &amp; Binder, H. (2013). Visualizing the flow of evidence in network meta-analysis and characterizing mixed treatment comparisons. <em>Statistics in Medicine, 32</em>(30), 5414–5429.",
         ],
       },
+      {
+        id: "guide-network-funnel",
+        title: "Network meta-analysis: funnel plot and small-study effects",
+        body: `<p>Small studies can give other results than large ones, for example because small studies without an effect were not
+published. In a network each comparison has an effect of its own, so an ordinary funnel plot would mix them. The
+<strong>comparison-adjusted funnel plot</strong> (Chaimani et al., 2013) shows every comparison of a study relative to the
+direct estimate of that comparison:</p>
+<pre>x = effect in the study − direct estimate of the comparison
+y = SE of the effect in the study</pre>
+<p>The direct estimate pools all studies that compare the two, with the τ² of the network, as in the table of
+<a href="#guide-network-inconsistency">direct and indirect evidence</a>. For ratios, x is a difference of logarithms, and the axis
+shows the ratio of the two. For example, two studies of A against P give mean differences of −1.0 (SE 0.2) and −1.4 (SE 0.4). With
+τ² = 0 the direct estimate is −1.08, and the two points are at 0.08 and −0.32.</p>
+
+<p>Without small-study effects the points lie evenly on both sides of the middle line. A study with three treatments or more has a
+point for each pair of them. The only study of a comparison is always exactly on the middle line, whatever it found, and is drawn
+smaller and paler. With more than 16 comparisons all look the same.</p>
+
+<p><strong>Choose the comparisons first.</strong> Every point needs a direction, and the plot means something only if that direction
+stands for an assumption about which treatments small studies favour (Chaimani et al., 2013).</p>
+<ul>
+  <li><strong>With the reference</strong> (default): only the comparisons with the reference treatment, as the effect of the other
+  treatment against it. This fits if the reference is a placebo, no treatment or the old treatment. Another one can be chosen
+  under <em>Reference</em>.</li>
+  <li><strong>All comparisons:</strong> each as the effect of the treatment that comes later in the table against the earlier
+  one. This fits if the treatments are in a meaningful order, such as from the oldest to the newest. The order is that in which
+  they first appear in the table, from the top, in the studies that are used: move rows to change it. With reported effects,
+  treatment 1 of a row comes before treatment 2. So a placebo that is always treatment 2 cannot come first by moving rows: turn
+  one row round and move it to the top. Swap its two treatments, change the sign of the effect and of both limits of its CI (for a
+  ratio: 1 divided by each), and swap the limits. The SE stays the same.</li>
+</ul>
+
+<p><strong>The test</strong> is Egger's regression (Egger et al., 1997) of these points, on the scale of the analysis (logarithms for
+ratios):</p>
+<pre>x / SE = intercept + slope · (1 / SE) + error</pre>
+<p>In the plot this is the line x = slope + intercept · SE. An intercept above 0 means that x is higher in small studies, one below 0 that
+it is lower. Whether higher is better depends on the outcome. The points of one study are not independent, so the SE of the intercept
+is a robust one, with a study as a cluster (CR2, with Satterthwaite df; Tipton, 2015). The R package netmeta counts
+every point as a study of its own, so its p-value differs.</p>
+
+<p><strong>No test</strong> is made, and the page says why, if there are fewer than 3 studies, if all points are on the middle line, if all
+SEs are equal or would be without one of the studies, or if all points are exactly on one line. There is none either if the p-value would be
+the same whatever the studies found, as when only one comparison has more than one study, and it has two.</p>
+
+<p><strong>How to read it.</strong></p>
+<ul>
+  <li>Asymmetry, or a small p-value, does not prove publication bias (Chaimani et al., 2013). Small studies can differ from large ones in
+  their patients, dose or quality, and chance can do it too.</li>
+  <li>With fewer than 10 studies the test often misses small-study effects, and with fewer than 4 df its p-value cannot be trusted.</li>
+  <li>A test that finds nothing does not show that there is no bias.</li>
+</ul>`,
+        citations: [
+          "Chaimani, A., Higgins, J. P. T., Mavridis, D., Spyridonos, P., &amp; Salanti, G. (2013). Graphical tools for network meta-analysis in STATA. <em>PLoS ONE, 8</em>(10), e76654.",
+          "Egger, M., Davey Smith, G., Schneider, M., & Minder, C. (1997). Bias in meta-analysis detected by a simple, graphical test. <em>BMJ, 315</em>(7109), 629–634.",
+          "Tipton, E. (2015). Small sample adjustments for robust variance estimation with meta-regression. <em>Psychological Methods, 20</em>(3), 375–393.",
+        ],
+      },
     ],
   },
 
@@ -4081,6 +4192,7 @@ export const HELP_TO_GUIDE = {
   "mv.rho":           "guide-multivariate",
   "mv.slopes":        "guide-multivariate",
   "net.measure":      "guide-network",
+  "net.data":         "guide-network",
   "net.method":       "guide-network-assumptions",
   "net.ci":           "guide-network-results",
   "net.reference":    "guide-network-results",
@@ -4093,7 +4205,8 @@ export const HELP_TO_GUIDE = {
   "net.ranking":      "guide-network-ranking",
   "net.tests":        "guide-network-inconsistency",
   "net.split":        "guide-network-inconsistency",
-  "net.studies":      "guide-network",
+  "net.funnel":       "guide-network-funnel",
+  "net.studies":      "guide-network-results",
   "effect.SMD":       "guide-smd",
   "effect.SMDH":      "guide-smdh",
   "effect.SMD1":      "guide-smd1",

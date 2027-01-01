@@ -8,7 +8,7 @@
 // The list of references must have exactly the works that are given by hand for the analysis. At the end: can the colours of the text be read?
 // =============================================================================
 import { readFileSync } from "node:fs";
-import { $, window, until, choose, fill, fillMV, fillNetwork, addModerator, removeTag, upload, run, report, screenText, htmlText, wordText, chk, finish } from "./ui-test-env.mjs";
+import { $, window, until, choose, fill, fillMV, fillNetwork, fillEffects, addModerator, removeTag, upload, run, report, screenText, htmlText, wordText, chk, finish } from "./ui-test-env.mjs";
 
 const REF = JSON.parse(readFileSync(new URL("../ui_reference.json", import.meta.url)));
 const bcg = (group = () => "", cluster = () => "") => REF.bcg.counts.map((c, i) => [`T${i + 1}`, ...c, group(i), cluster(i)]);
@@ -115,6 +115,7 @@ const WORKS = {
   NET_Q: "Krahn, U., Binder, H., & König, J. (2013)",
   NET_DESIGN: "Higgins, J. P. T., Jackson, D., Barrett, J. K., Lu, G., Ades, A. E., & White, I. R. (2012)",
   NET_SPLIT: "Dias, S., Welton, N. J., Caldwell, D. M., & Ades, A. E. (2010)",
+  NET_FUNNEL: "Chaimani, A., Higgins, J. P. T., Mavridis, D., Spyridonos, P., & Salanti, G. (2013)",
   NET_SHARE: "König, J., Krahn, U., & Binder, H. (2013)",
 };
 // What an analysis of independent studies with inverse variance cites, in groups; k ≥ 3 and results that are not all the same
@@ -407,32 +408,58 @@ const EVENTS = ["events", "n"], MEANS = ["mean", "sd", "n"];
 for (const [name, measure, rows, settings, works, ...said] of [
   // Loops and studies of three arms: every test is made. The study without events is left out
   ["with loops and studies of three arms", "OR", arms("Dogliotti 2014", EVENTS), { netDirection: "small" },
-    "NET NET_MULTIARM REML Q I2 PI NET_Q NET_DESIGN DL NET_DL NET_SPLIT NET_SHARE NET_RANK", "⚠ s20: no arm has events", "Ranking by P-score | Rank | Treatment | P-score"],
+    "NET NET_MULTIARM REML Q I2 QPROFILE PI NET_Q NET_DESIGN DL NET_DL NET_SPLIT NET_SHARE NET_RANK NET_FUNNEL EGGER CR2", "⚠ s20: no arm has events", "Ranking by P-score | Rank | Treatment | P-score"],
   ["the same, not ranked, DL and t intervals", "OR", arms("Dogliotti 2014", EVENTS), { netMethod: "DL", netCiMethod: "t", netDirection: "" },
-    "NET NET_MULTIARM DL NET_DL Q I2 PI T NET_Q NET_DESIGN NET_SPLIT NET_SHARE", "The treatments are not ranked, because it was not said whether small or large values are better.", "95% CI, t-distribution (df = 16)"],
+    "NET NET_MULTIARM DL NET_DL Q I2 QPROFILE PI T NET_Q NET_DESIGN NET_SPLIT NET_SHARE NET_FUNNEL EGGER CR2", "The treatments are not ranked, because it was not said whether small or large values are better.", "95% CI, t-distribution (df = 16)"],
   // Two treatments: a test within the one design, nothing else to compare
   ["two treatments", "OR", arms("two treatments", EVENTS), { netMethod: "PM", netCiMethod: "normal", netDirection: "large" },
-    "NET PM Q I2 PI NET_Q NET_RANK", "The network has only two treatments, so this is an ordinary meta-analysis."],
+    "NET PM Q I2 QPROFILE PI NET_Q NET_RANK NET_FUNNEL EGGER CR2", "The network has only two treatments, so this is an ordinary meta-analysis."],
   // As many studies as treatments less one: no degrees of freedom, so no estimator, no test and no interval of prediction
-  ["no degrees of freedom", "MD", arms("tree, one study each", MEANS), { netMethod: "REML", netDirection: "" }, "NET", "The network has no degrees of freedom left"],
+  ["no degrees of freedom", "MD", arms("tree, one study each", MEANS), { netMethod: "REML", netDirection: "" }, "NET NET_FUNNEL", "The network has no degrees of freedom left"],
 ]) {
   fillNetwork(measure, rows);
   for (const [id, value] of Object.entries(settings)) choose(id, value);
   await run();
   const both = await compare(`network, ${name}`, works);
   for (const text of said) chk(`network, ${name}: "${text}" in both reports`, both.every(t => t.includes(text)), both[0].slice(0, 1500));
-  chk(`network, ${name}: nothing that says what to do on the page`, both.every(t => !/click Run|This row is left out|Standard mode has more|until you choose/.test(t)));
+  chk(`network, ${name}: nothing that says what to do on the page`, both.every(t => !/click Run|This row is left out|Standard mode has more|until you choose|Alt\+|point at a study/.test(t)));
 }
 // The messages that say on the page what to do say only what is so in a report: a name written two ways, a number that is none, a reference treatment that is gone
 fillNetwork("OR", [["s1", "A", 4, 50], ["s1", "B", 9, 50], ["s2", "a ", 3, 40], ["s2", "B", 8, 40], ["s3", "A", 5, 60], ["s3", "B", 9, 60], ["s3", "C", "five", 60], ["s4", "C", 4, 30], ["s4", "B", 7, 30]]);
 choose("netDirection", "small");
 await run();
 {
-  const both = await compare("network, messages", "NET REML Q I2 PI NET_Q NET_RANK");
+  const both = await compare("network, messages", "NET REML Q I2 QPROFILE PI NET_Q NET_RANK NET_FUNNEL");
   const page = screenText("netValidationWarnings");
   chk("network, messages: the page says what to do", /This row is left out\./.test(page) && page.includes("If they are the same, write them the same way."), page);
   chk("network, messages: the reports say what happened", both.every(t => t.includes("⚠ s3 / C: Events: “five” is not a number. This arm is left out.")
     && t.includes("names differ only in capitals or spaces. |") && !/This row is left out|write them the same way/.test(t)), both[0].slice(0, 1500));
+}
+
+// Reported effects. Two studies of three treatments, one with effects that do not fit together; CIs, SEs and both; two studies left out
+const HR = [["s1", "A", "P", 0.72, 0.55, 0.94, null], ["s2", "B", "P", 0.58, 0.46, 0.73, null], ["s3", "A", "B", 0.9, null, null, 0.14], ["s4", "A", "P", 0.68, 0.5, 0.92, null], ["s4", "B", "P", 0.79, 0.59, 1.06, null],
+  ["s4", "A", "B", 0.86, 0.62, 1.19, null], ["s5", "B", "P", 0.85, 0.65, 1.11, null], ["s5", "C", "P", 0.6, 0.45, 0.8, null], ["s5", "B", "C", 1.3, 0.96, 1.76, null], ["s6", "C", "P", 0.66, 0.48, 0.91, 0.16],
+  ["s7", "B", "P", 0.8, 0.6, 1.07, 0.3], ["s8", "A", "P", 1.12, 0.87, 1.44, null], ["s9", "A", "C", 1.2, 0.8, 1.8, null], ["s9", "A", "P", 0.8, 0.6, 1.07, null]];
+const WHY = "the SE and the 95% CI of B vs P differ by more than 10%: the SE is 0.3, but the CI (0.6 to 1.07) gives an SE of 0.148 for the logarithm of the HR";
+for (const [name, measure, rows, settings, works, said, not] of [
+  // What the SEs of all pairs say about the covariance: Rücker & Schwarzer (2014), section 3.3.2. So a study of three treatments cites it, as with study arms
+  ["hazard ratios, with two studies left out", "HR", HR, { netMethod: "REML", netDirection: "small", netReference: "P" },
+    "NET NET_MULTIARM REML Q I2 QPROFILE PI NET_Q NET_DESIGN DL NET_DL NET_SPLIT NET_SHARE NET_RANK NET_FUNNEL EGGER CR2",
+    ["Data | Reported effects (11 comparisons from 7 studies)", "A study with three treatments or more counts in the line of each pair",
+      `⚠ s7: ${WHY}. This study is left out. |`, `Left out: s7 (${WHY}); s9 (there is no row for C vs P, and a study needs a row for every pair of its treatments).`, "* In this study a reported effect differs by more than 0.15 SE from the one that is used: s5, up to 0.210 SE.",
+      "s5 * | B vs C | 1.3 | 95% CI [0.96, 1.76] | [0.960, 1.760]", "s6 | C vs P | 0.66 | SE 0.16, 95% CI [0.48, 0.91] | [0.482, 0.903]", "a lower hazard of the event with the treatment than with P, above 1 a higher hazard"], ["clear one of the two"]],
+  // Only studies of two treatments with an SE: nothing about CIs, or about studies of three treatments
+  ["a loop of reported mean differences", "MD", [["s1", "A", "B", 1, null, null, 0.3], ["s2", "B", "C", 0.5, null, null, 0.3], ["s3", "A", "C", 2.5, null, null, 0.4]], { netMethod: "REML", netDirection: "" },
+    "NET REML Q I2 QPROFILE PI NET_Q NET_DESIGN NET_SPLIT NET_SHARE NET_FUNNEL", ["Data | Reported effects (3 comparisons from 3 studies)", "Study | Comparison | Reported MD | Reported SE | Calculated 95% CI", "s2 | B vs C | 0.5 | 0.3 | [-0.088, 1.088]"],
+    ["2 × 1.96", "logarithm", "three treatments or more", "In this study", "Left out"]],
+]) {
+  fillEffects(measure, rows);
+  for (const [id, value] of Object.entries(settings)) choose(id, value);
+  await run();
+  const both = await compare(`network, ${name}`, works), page = screenText("netStudies").match(/The (hazard ratio|mean difference) of the treatment named first against the second.*?with the normal distribution\./)?.[0];
+  for (const text of said) chk(`network, ${name}: "${text.slice(0, 90)}" in both reports`, both.every(t => t.includes(text)), both[0].slice(0, 2500));
+  chk(`network, ${name}: nothing that does not belong in these reports`, both.every(t => ![...not, "click Run", "until you choose", "Alt+", "Participants", " arms"].some(text => t.slice(0, t.lastIndexOf("References")).includes(text))), not.join());
+  chk(`network, ${name}: the note of the study table is that of the screen`, page && both.every(t => t.includes(page)), page);
 }
 }
 

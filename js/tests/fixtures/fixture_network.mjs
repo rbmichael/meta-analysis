@@ -1,6 +1,9 @@
 // Export-parity fixtures of Network mode: each row of a table of the HTML report and of the Word report, cell by cell.
 // Data and expected values: js/tests/crosscheck_network.json (netmeta, rma.mv() and rma.uni() in R), networks "Dogliotti 2014" (odds ratios,
 // t intervals, ranked, a study without events left out) and "one study, four arms" (mean differences, no degrees of freedom, not ranked).
+// The hazard ratios: made-up reported effects. R: the effects of a three-arm study that fit together are fitted(lm()) on its pairs, and the covariance matrix has the
+// SEs of all three pairs; then rma.mv(y, V, mods = ~ X - 1, random = ~ factor(arm) | study, struct = "CS", rho = 0.5), and netmeta() with the τ² of rma.mv() (0.0314019) for
+// the P-scores, the direct estimates and, with decomp.design(), the tests. The CIs of the study table: exp(log(HR) ± 1.959964 SE).
 // The cells are R's numbers, shown as the app shows them: ratios are exp() of R's effects, and "A vs B" turns R's sign where R has B minus A.
 
 const DOGLIOTTI = [
@@ -57,6 +60,21 @@ const ONE_STUDY = [
   { study: 'Study 1', treatment: 'D', mean: 0.479283, sd: 0.659, n: 26 },
 ];
 
+const HAZARDS = [
+  { study: 'Ang', treat1: 'Drug A', treat2: 'Placebo', effect: 0.72, ci_lo: 0.55, ci_hi: 0.94 },
+  { study: 'Berg', treat1: 'Drug B', treat2: 'Placebo', effect: 0.58, ci_lo: 0.46, ci_hi: 0.73 },
+  { study: 'Cho', treat1: 'Drug A', treat2: 'Drug B', effect: 0.9, se: 0.14 },
+  { study: 'Diaz', treat1: 'Drug A', treat2: 'Placebo', effect: 0.68, ci_lo: 0.5, ci_hi: 0.92 },
+  { study: 'Diaz', treat1: 'Drug B', treat2: 'Placebo', effect: 0.79, ci_lo: 0.59, ci_hi: 1.06 },
+  { study: 'Diaz', treat1: 'Drug A', treat2: 'Drug B', effect: 0.86, ci_lo: 0.62, ci_hi: 1.19 },
+  { study: 'Egan', treat1: 'Drug B', treat2: 'Placebo', effect: 0.85, ci_lo: 0.65, ci_hi: 1.11 },          // these three do not fit together: 0.85/0.6 = 1.42
+  { study: 'Egan', treat1: 'Drug C', treat2: 'Placebo', effect: 0.6, ci_lo: 0.45, ci_hi: 0.8 },
+  { study: 'Egan', treat1: 'Drug B', treat2: 'Drug C', effect: 1.3, ci_lo: 0.96, ci_hi: 1.76 },
+  { study: 'Fox', treat1: 'Drug C', treat2: 'Placebo', effect: 0.66, ci_lo: 0.48, ci_hi: 0.91, se: 0.16 },   // both: the SE is used
+  { study: 'Gold', treat1: 'Drug B', treat2: 'Placebo', effect: 0.8, ci_lo: 0.6, ci_hi: 1.07, se: 0.3 },     // left out: the CI gives 0.148
+  { study: 'Ito', treat1: 'Drug A', treat2: 'Placebo', effect: 1.12, ci_lo: 0.87, ci_hi: 1.44 },
+];
+
 export default [
   {
     name: 'network — Dogliotti 2014 (OR, t intervals, ranked, a study left out)',
@@ -64,14 +82,15 @@ export default [
     rawData: DOGLIOTTI,
     type: 'OR',
     opts: {
-      method: 'REML', ciMethod: 't', smallIsGood: true, reference: 'Apixaban',
+      method: 'REML', ciMethod: 't', smallIsGood: true, reference: 'Apixaban', comparisons: 'all',
       excluded: [{ label: 'WASPO, 2007', reason: 'no arm has events' }],
     },
     expected: [
       { section: 'summary', cells: ['Studies', '19'] },
       { section: 'summary', cells: ['Comparisons with direct evidence', '11 of 28'] },
-      { section: 'summary', cells: ['τ² (REML)', '0.023'] },
-      { section: 'summary', cells: ['I²', '22.5%'] },
+      // With the Q-profile intervals: `interval` of the file
+      { section: 'summary', cells: ['τ² (REML)', '0.023, 95% CI [0.000, 0.162]'] },
+      { section: 'summary', cells: ['I²', '22.5%, 95% CI [0.0%, 67.5%]'] },
       { section: 'summary', cells: ['Q (heterogeneity and inconsistency)', '18.757 (df = 16), p = .281'] },
       { section: 'summary', cells: ['Intervals', '95% CI, t-distribution (df = 16)'] },
       { section: 'estimates', cells: ['Dabigatran 150mg vs Apixaban', '0', '0.803', '[0.482, 1.339]', '.377', '[0.439, 1.467]'] },
@@ -89,9 +108,48 @@ export default [
       { section: 'tests', cells: ['Between designs (inconsistency)', '5.592', '5', '.348'] },
       { section: 'tests', cells: ['Between designs, allowing for heterogeneity within them', '3.118', '5', '.682'] },
       { section: 'split', cells: ['VKAs vs Aspirin', '8', '0.588', '0.467', '0.543', '65.2%', '1.257', '[0.777, 2.033]', '.328'] },
+      // clubSandwich in R (CR2, Satterthwaite) for lm(x/SE ~ 1/SE); the interval is est ± qt(0.975, df) SE
+      { section: 'funnel', cells: ['All', '-0.008', '[-0.597, 0.580]', '0.270', '-0.030', '12.0', '.976', '19', '27'] },
       { section: 'studies', cells: ['AFASAK-I 1989', 'Aspirin', '16', '336', '1.811', '[0.789, 4.158]'] },
     ],
-    says: [{ section: 'studies', text: 'Left out: WASPO, 2007 (no arm has events).' }, { section: 'tests', text: 'τ² = 0.025 within designs' }],
+    says: [{ section: 'studies', text: 'Left out: WASPO, 2007 (no arm has events).' }, { section: 'tests', text: 'τ² = 0.025 within designs' },
+      { section: 'funnel', text: 'the treatment that comes later in the data against the earlier one, below 0 lower ones.' }],
+  },
+  {
+    name: 'network — reported hazard ratios (two three-arm studies, one of them with a misfit, CIs and SEs, a study left out)',
+    mode: 'network',
+    rawData: HAZARDS,
+    type: 'HR',
+    opts: {
+      data: 'effects', method: 'REML', smallIsGood: true, reference: 'Placebo',
+      excluded: [{ label: 'Gold', reason: 'the SE and the 95% CI differ by more than 10%' }],
+    },
+    expected: [
+      { section: 'summary', cells: ['Measure', 'Hazard ratio (HR)'] },
+      { section: 'summary', cells: ['Data', 'Reported effects (11 comparisons from 7 studies)'] },
+      { section: 'summary', cells: ['Comparisons with direct evidence', '5 of 6'] },
+      { section: 'summary', cells: ['τ² (REML)', '0.031, 95% CI [0.002, 0.203]'] },
+      { section: 'summary', cells: ['I²', '61.5%, 95% CI [9.3%, 91.2%]'] },
+      { section: 'summary', cells: ['Q (heterogeneity and inconsistency)', '16.206 (df = 6), p = .013'] },
+      { section: 'estimates', cells: ['Drug A vs Placebo', '3', '0.782', '[0.622, 0.985]', '.036', '[0.465, 1.316]'] },
+      { section: 'estimates', cells: ['Drug C vs Placebo', '2', '0.623', '[0.457, 0.850]', '.003', '[0.348, 1.114]'] },
+      { section: 'league', cells: ['Placebo', '0.623 [0.457, 0.850]', '0.771 [0.616, 0.965]', '0.782 [0.622, 0.985]', 'Placebo'] },
+      { section: 'ranking', cells: ['1', 'Drug C', '0.923'] },
+      { section: 'tests', cells: ['Between designs, allowing for heterogeneity within them', '1.807', '5', '.875'] },
+      { section: 'split', cells: ['Drug A vs Placebo', '3', '0.828', '0.618', '0.782', '80.8%', '1.339', '[0.747, 2.400]', '.327'] },
+      { section: 'studies', cells: ['Study', 'Comparison', 'Reported HR', 'Reported SE or 95% CI', 'Calculated 95% CI'] },
+      { section: 'studies', cells: ['Ang', 'Drug A vs Placebo', '0.72', '95% CI [0.55, 0.94]', '[0.551, 0.941]'] },
+      { section: 'studies', cells: ['Cho', 'Drug A vs Drug B', '0.9', 'SE 0.14', '[0.684, 1.184]'] },
+      { section: 'studies', cells: ['Diaz', 'Drug A vs Drug B', '0.86', '95% CI [0.62, 1.19]', '[0.621, 1.191]'] },
+      { section: 'studies', cells: ['Egan *', 'Drug B vs Drug C', '1.3', '95% CI [0.96, 1.76]', '[0.960, 1.760]'] },
+      { section: 'studies', cells: ['Fox', 'Drug C vs Placebo', '0.66', 'SE 0.16, 95% CI [0.48, 0.91]', '[0.482, 0.903]'] },
+    ],
+    says: [
+      { section: 'studies', text: 'Where both an SE and a CI are reported, the SE is used.' },
+      { section: 'studies', text: 'the analysis uses the effects that fit together and are closest to the reported ones' },
+      { section: 'studies', text: '* In this study a reported effect differs by more than 0.15 SE from the one that is used: Egan, up to 0.210 SE.' },
+      { section: 'studies', text: 'Left out: Gold (the SE and the 95% CI differ by more than 10%).' },
+    ],
   },
   {
     name: 'network — one study with four arms (MD, no degrees of freedom, not ranked)',
@@ -101,6 +159,7 @@ export default [
     opts: { method: 'REML', reference: 'A' },
     expected: [
       { section: 'summary', cells: ['τ² (REML)', '— (cannot be estimated)'] },
+      { section: 'summary', cells: ['I²', '—'] },
       { section: 'summary', cells: ['Ranking', 'none'] },
       { section: 'estimates', cells: ['B vs A', '1', '0.071', '[-0.487, 0.629]', '.802', '—'] },
       { section: 'estimates', cells: ['C vs A', '1', '0.532', '[-0.474, 1.539]', '.300', '—'] },
@@ -109,6 +168,7 @@ export default [
       { section: 'tests', cells: ['Total', '—', '0', '—'] },
     ],
     says: [
+      { section: 'funnel', text: 'Comparisons with A: there is no test, because it needs at least 3 studies, and only 1 has a point in this plot.' },
       { section: 'summary', text: 'The network has no degrees of freedom left' },
       { section: 'ranking', text: 'The treatments are not ranked, because it was not said whether small or large values are better.' },
     ],

@@ -60,6 +60,15 @@
   margin-bottom: 10px;
 }
 
+/* A file that cannot be imported. Not for every .btn--primary: Run is disabled for a moment at each run */
+.btn--primary.preview-import-btn:disabled {
+  background: transparent;
+  color: var(--fg-disabled);
+  border-color: var(--border-disabled);
+  box-shadow: none;
+  cursor: default;
+}
+
 /* Base pill — shared by confidence indicator and column mapping chips */
 .badge-pill {
   font-size: var(--font-size-sm);

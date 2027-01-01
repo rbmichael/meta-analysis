@@ -29,13 +29,17 @@
 #inputTable td input.group,
 #inputTable td input.cluster,
 #mvTable td:nth-child(-n+2) input,
-#netTable td:nth-child(-n+2) input { min-width: 8em; }
+#netTable td:nth-child(-n+2) input,
+#netTable[data-data="effects"] td:nth-child(3) input { min-width: 8em; }
 
 /* Long names wrap: nothing else shows them in full */
 .preview-type-label,
 .preview-fmt-label { max-width: 100%; flex-wrap: wrap; }
 .preview-type-label select,
 .preview-fmt-label select { min-width: 0; max-width: 100%; }
+/* The menu beside the buttons of a plot, with large text on a small screen */
+.forest-pagesize-label { flex-wrap: wrap; max-width: calc(100% - 10px); }
+.forest-pagesize-label select { max-width: 100%; }
 #importPreview .badge-pill { white-space: normal; overflow-wrap: anywhere; }
 .preview-table td { white-space: normal; overflow-wrap: break-word; }
 #robDataGrid .rob-study-label { white-space: normal; overflow: visible; max-width: none; }

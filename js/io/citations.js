@@ -113,6 +113,7 @@ export const CITATIONS = {
   NET_DL: `Jackson, D., White, I. R., &amp; Riley, R. D. (2013). A matrix-based method of moments for fitting the multivariate random effects model for meta-analysis and meta-regression. <em>Biometrical Journal, 55</em>(2), 231–245. <a href="https://doi.org/10.1002/bimj.201200152">https://doi.org/10.1002/bimj.201200152</a>`,
   NET_Q: `Krahn, U., Binder, H., &amp; König, J. (2013). A graphical tool for locating inconsistency in network meta-analyses. <em>BMC Medical Research Methodology, 13</em>, 35. <a href="https://doi.org/10.1186/1471-2288-13-35">https://doi.org/10.1186/1471-2288-13-35</a>`,
   NET_DESIGN: `Higgins, J. P. T., Jackson, D., Barrett, J. K., Lu, G., Ades, A. E., &amp; White, I. R. (2012). Consistency and inconsistency in network meta-analysis: Concepts and models for multi-arm studies. <em>Research Synthesis Methods, 3</em>(2), 98–110. <a href="https://doi.org/10.1002/jrsm.1044">https://doi.org/10.1002/jrsm.1044</a>`,
+  NET_FUNNEL: `Chaimani, A., Higgins, J. P. T., Mavridis, D., Spyridonos, P., &amp; Salanti, G. (2013). Graphical tools for network meta-analysis in STATA. <em>PLoS ONE, 8</em>(10), e76654. <a href="https://doi.org/10.1371/journal.pone.0076654">https://doi.org/10.1371/journal.pone.0076654</a>`,
   NET_SPLIT: `Dias, S., Welton, N. J., Caldwell, D. M., &amp; Ades, A. E. (2010). Checking consistency in mixed treatment comparison meta-analysis. <em>Statistics in Medicine, 29</em>(7–8), 932–944. <a href="https://doi.org/10.1002/sim.3767">https://doi.org/10.1002/sim.3767</a>`,
   NET_SHARE: `König, J., Krahn, U., &amp; Binder, H. (2013). Visualizing the flow of evidence in network meta-analysis and characterizing mixed treatment comparisons. <em>Statistics in Medicine, 32</em>(30), 5414–5429. <a href="https://doi.org/10.1002/sim.6001">https://doi.org/10.1002/sim.6001</a>`,
 
@@ -217,10 +218,11 @@ export function collectCitations(args, plotShown = () => false) {
 export const mvCitations = () => ["MV", "MV2", "MV3", "Q", "I2", "REML", "AIC", "BIC"];
 
 // The model, then only what the run did: without degrees of freedom there is no τ², Q, I² or prediction interval, and a test or a ranking that was not made has no paper
-export function networkCitations({ method, res, ranking, inconsistency: inc }) {
+export function networkCitations({ method, res, ranking, funnel, inconsistency: inc }) {
   const keys = new Set(["NET"]), add = (...names) => names.forEach(name => keys.add(name));
   if (res.designs.some(d => d.treatments.length > 2)) add("NET_MULTIARM");
   if (res.df > 0) add(ESTIMATOR[method], ...method === "DL" ? ["NET_DL"] : [], "Q", "I2", "PI");
+  if (Number.isFinite(res.tauCI[1])) add("QPROFILE");                // the intervals of τ² and I²
   if (res.dist === "t") add("T");
   if (!inc.error) {
     if (!inc.within.reason || !inc.between.reason) add("NET_Q");       // Q within and between designs
@@ -230,6 +232,7 @@ export function networkCitations({ method, res, ranking, inconsistency: inc }) {
     if (inc.comparisons.some(c => c.k && c.reason !== "one_design")) add("NET_SHARE");     // a share of direct evidence is shown
   }
   if (ranking) add("NET_RANK");
+  if (!funnel.error) add("NET_FUNNEL", ...funnel.test.reason ? [] : ["EGGER", "CR2"]);
   return [...keys];
 }
 

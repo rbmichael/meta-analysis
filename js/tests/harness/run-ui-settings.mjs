@@ -11,7 +11,7 @@
 // That the numbers are right is tested elsewhere (run-crosscheck.mjs, run-ui-datasets.mjs).
 // =============================================================================
 import { readFileSync } from "node:fs";
-import { $, window, until, choose, fill, fillMV, fillNetwork, addModerator, run, report, screenText, htmlText, wordText, reportPlots, chk, finish } from "./ui-test-env.mjs";
+import { $, window, until, choose, fill, fillMV, fillNetwork, fillEffects, addModerator, run, report, screenText, htmlText, wordText, reportPlots, chk, finish } from "./ui-test-env.mjs";
 
 const REF = JSON.parse(readFileSync(new URL("../ui_reference.json", import.meta.url)));
 const PART = process.argv[2];
@@ -323,21 +323,26 @@ if (!PART || PART === "3") {
   // Network mode, against the same settings in R: τ² and the limits of every comparison. Each row: the setting, what the summary on screen says, and
   // what both reports say
   console.log("--- Network ---");
-  const { networks, analyses } = JSON.parse(readFileSync(new URL("../crosscheck_network.json", import.meta.url)));
+  const { networks, analyses, contrasts } = JSON.parse(readFileSync(new URL("../crosscheck_network.json", import.meta.url)));
   const { networkState } = await import("../../ui/ui-network.js"), near = (a, b) => Math.abs(a - b) <= 1e-4 * Math.max(1, Math.abs(b));
   const { rows: data } = networks.find(n => n.name === "Dogliotti 2014"), refOf = measure => analyses.find(a => a.network === "Dogliotti 2014" && a.measure === measure);
+  // The table of reported effects has hazard ratios. Typed as odds ratios they give the same numbers
+  const ratios = contrasts.find(c => c.name === "hazard ratios, two decimals");
+  fillEffects("OR", ratios.rows.study.map((_, i) => ["study", "treat1", "treat2", "effect", "ci_lo", "ci_hi", "se"].map(key => ratios.rows[key][i])));
   fillNetwork("OR", data.study.map((s, i) => [s, data.treatment[i], data.events[i], data.n[i]]));
-  const START = { netMeasure: "OR", netMethod: "REML", netCiMethod: "normal", netReference: "", netDirection: "", netCiLevel: "95" }, texts = new Set();
+  const START = { netMeasure: "OR", netData: "arms", netMethod: "REML", netCiMethod: "normal", netReference: "", netDirection: "", netCiLevel: "95" }, texts = new Set();
   const asInR = (measure, method, level, t) => {
-    const ref = refOf(measure), fit = ref.fits[method], { res } = networkState.last, at = ref.treatments.map(name => res.treatments.indexOf(name)), z = { 90: 1.644853627, 95: 1.959963985, 99: 2.575829304 }[level];
+    const ref = $("netData").value === "effects" ? ratios : refOf(measure), fit = ref.fits[method], { res } = networkState.last, at = ref.treatments.map(name => res.treatments.indexOf(name)), z = { 90: 1.644853627, 95: 1.959963985, 99: 2.575829304 }[level];
     // With t only the width is compared: larger than with z. The quantile itself is compared with R in run-network.mjs
     return near(res.tau2, fit.tau2) && fit.se.every((se, p) => near(res.se[at[ref.pairs.a[p]]][at[ref.pairs.b[p]]], se)) && (t ? res.dist === "t" && res.crit > z : near(res.crit, z));
   };
   const written = new Set();
   for (const [id, value, says, ...inReport] of [["netMeasure", "RR", "Risk ratio (RR)", "Measure | Risk ratio (RR)", "· Risk ratio (RR) · REML"], ["netMeasure", "RD", "Risk difference (RD)", "Measure | Risk difference (RD)", "| Risk difference | 95% CI |"],
+    ["netMeasure", "HR", "Hazard ratio (HR)", "Measure | Hazard ratio (HR)", "| Hazard ratio | 95% CI |", "Study | Comparison | Reported HR |"],
+    ["netData", "effects", "11 studies · 5 treatments", "Measure | Odds ratio (OR)", "Study | Comparison | Reported OR |"],
     ["netMethod", "ML", "(ML)", "τ² (ML) |", "Viechtbauer, W. (2005)"], ["netMethod", "DL", "(DL)", "τ² (DL) |", "Jackson, D., White, I. R., & Riley, R. D. (2013)"], ["netMethod", "PM", "(PM)", "τ² (PM) |", "Paule, R. C., & Mandel, J. (1982)"],
     ["netCiMethod", "t", "t-distribution", "95% CI, t-distribution (df = 16)", "Follmann, D. A., & Proschan, M. A. (1999)"], ["netCiLevel", "90", "90% CI", "| 90% CI |", "| 90% prediction interval |"],
-    ["netCiLevel", "99", "99% CI", "| 99% CI |", "| 99% prediction interval |"], ["netReference", "Placebo/Control", "Reference treatment: Placebo/Control", "Reference treatment | Placebo/Control", "Estimates against Placebo/Control", "Network estimates against Placebo/Control"],
+    ["netCiLevel", "99", "99% CI", "| 99% CI |", "| 99% prediction interval |"], ["netReference", "Placebo/Control", "Reference treatment: Placebo/Control", "Reference treatment | Placebo/Control", "Estimates against Placebo/Control", "Network estimates against Placebo/Control", "Comparison-adjusted funnel plot, comparisons with Placebo/Control"],
     ["netDirection", "small", "small values are better", "Ranking | small values are better", "Ranking by P-score | Rank | Treatment | P-score | 1 | Dabigatran 150mg"],
     ["netDirection", "large", "large values are better", "Ranking | large values are better", "Ranking by P-score | Rank | Treatment | P-score | 1 | Placebo/Control"]]) {
     for (const [other, start] of Object.entries(START)) choose(other, start);
@@ -362,14 +367,21 @@ if (!PART || PART === "3") {
     const rest = [...new Set(large.treatment)].filter(name => name !== networkState.last.res.treatments[networkState.last.reference]);
     const before = await plots();
     choose("netForestPageSize", "20");
-    const paged = await plots(), shown = $("networkForestPlot").textContent, forest = paged.slice(1).map(svg => svg.textContent).join();
-    chk("netForestPageSize: every page is in the report, and the page on screen stays", rest.length === 21 && before.length === 2 && paged.length === 3
+    const paged = await plots(), shown = $("networkForestPlot").textContent, forest = paged.filter(svg => svg.textContent.includes("Network estimates vs")).map(svg => svg.textContent).join();
+    chk("netForestPageSize: every page is in the report, and the page on screen stays", rest.length === 21 && before.length === 3 && paged.length === 4
       && rest.every(name => forest.includes(name)) && shown.includes("(page 1 of 2)") && $("networkForestPlot").textContent === shown, `${before.length} and ${paged.length} plots`);
     choose("plotTheme", "bw");
     const themed = await plots();
     chk("plotTheme: every plot of the report is drawn with it", paged.length === themed.length && paged.every((svg, i) => svg.outerHTML !== themed[i].outerHTML));
     choose("plotTheme", "default");
     choose("netForestPageSize", "30");
+    // The comparisons of the funnel plot: at once on the screen, and in both reports
+    const funnel = () => `${$("networkFunnelPlot").textContent} ${screenText("networkFunnelNote")} ${screenText("netFunnel")}`, old = [funnel(), ...(await reports()).map(r => r[1])];
+    choose("netFunnelComparisons", "all");
+    const now = [funnel(), ...(await reports()).map(r => r[1])], { all } = analyses.find(a => a.network === "Linde 2016" && a.measure === "OR").funnel.tests;
+    chk("netFunnelComparisons: the plot, its note and the test follow the menu", old[0].includes("Shown are the comparisons with ") && now[0].includes("Shown are all comparisons") && now[0].includes(`All${all.est.toFixed(3)}[`), now[0].slice(-900));
+    chk("netFunnelComparisons: both reports say so", [1, 2].every(i => !old[i].includes("funnel plot, all comparisons") && now[i].includes("Comparison-adjusted funnel plot, all comparisons") && now[i].includes(`All | ${all.est.toFixed(3)} | [`)), now[1].slice(-3000));
+    choose("netFunnelComparisons", "reference");
   }
 }
 

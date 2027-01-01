@@ -153,6 +153,14 @@
   color: var(--fg-muted);
 }
 
+/* Above the table of Network mode: how to type reported effects */
+.data-note {
+  margin: 6px 0 8px;
+  max-width: 900px;
+  font-size: var(--font-size-sm);
+  color: var(--fg-muted);
+}
+
 .nothing-to-run .input-hint {
   display: none;
 }
@@ -530,7 +538,10 @@ tr.row-pending-delete input {
 #mvTable td:first-child input,
 #netTable td:first-child input { text-align: left; }
 #mvTable td:nth-child(2) input,
-#netTable td:nth-child(2) input { text-align: left; }
+#netTable td:nth-child(2) input,
+#netTable[data-data="effects"] td:nth-child(3) input { text-align: left; }
+/* Seven columns leave little room for the two buttons: side by side all the same, or every row is twice as high */
+#netTable[data-data="effects"] .col-actions { white-space: nowrap; }
 
 
 #mvTableWrap,

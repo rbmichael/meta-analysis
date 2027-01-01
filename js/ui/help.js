@@ -17,10 +17,16 @@ export const HELP = {
            "Study column with the study names is optional but recommended; a Group column assigns studies to subgroups, a " +
            "Cluster column to clusters. Every other named column becomes a moderator. The preview shows how the columns " +
            "were matched before you import. For Network mode, switch to it first: the file needs one row per study arm, with the columns study and treatment, and " +
-           "events and n, or mean, sd and n, or events and time. Importing replaces the studies and moderators and removes the old results; the " +
+           "events and n, or mean, sd and n, or events and time; or one row per comparison, with the columns study, treat1 and treat2, a column with the effect of " +
+           "treatment 1 against treatment 2, and se or both ci_lo and ci_hi (also read: treatment1 and treatment2; t1 and t2, unless they hold numbers or the file " +
+           "has x1 or x2, as for rates; lower and upper, or lower CI and upper CI; seTE, which counts before se). " +
+           "A column of the effect named after the measure (hr, or, rr, rd, md, smd or irr) sets the measure; with a column named effect the measure of the menu stays. " +
+           "Give ratios and their CI as ratios, and se as that of the logarithm. Columns named te or yi are read only for differences (RD, MD, SMD), " +
+           "because for ratios they hold logarithms. Importing replaces the studies and moderators and removes the old results; the " +
            "settings stay as they are. It can be undone. UTF-8, UTF-16 and Windows-1252 files can be read. The preview says " +
            "what is not imported and why a file cannot be imported. Export CSV: download the current data table as a CSV " +
-           "file. It holds only the data, in the columns of the present effect type or measure: to keep the settings, the type of each " +
+           "file. It holds only the data, in the columns of the present effect type or measure (for reported effects the column of the effect has the name of the measure, " +
+           "such as hr): to keep the settings, the type of each " +
            "moderator and the values that a change of effect type has set aside, save a session.",
   },
 
@@ -1655,11 +1661,21 @@ export const HELP = {
 
   "net.measure": {
     title: "Measure (network)",
-    body:  "What the treatments are compared with. The columns of the table follow it, with one row for each arm of a study.\n\n" +
-           "Odds ratio, risk ratio and risk difference: events and n. Mean difference and standardized mean difference: mean, SD and n. " +
-           "Rate ratio: events and person-time.\n\n" +
+    body:  "What the treatments are compared with. The columns of the table follow it.\n\n" +
+           "With one row for each arm of a study: events and n for the odds ratio, risk ratio and risk difference; mean, SD and n for the mean difference and " +
+           "the standardized mean difference; events and person-time for the rate ratio. The hazard ratio needs reported effects, one row per comparison: see Data.\n\n" +
            "Write the name of a study the same way in all its rows, and the name of a treatment the same way in all studies. " +
            "What you typed in a column that the new measure lacks is kept, and comes back with a measure that has it.",
+  },
+
+  "net.data": {
+    title: "Data (network)",
+    body:  "What the studies report. Study arms: one row for each arm, with its numbers. Reported effects: one row for each comparison, with the effect of " +
+           "treatment 1 against treatment 2 and its 95% CI or its SE. If a study reports the numbers of its arms, study arms are the better choice.\n\n" +
+           "Type ratios (HR, OR, RR, IRR) and their CI as ratios. Their SE is that of the logarithm. If both a CI and an SE are typed, the SE is used, and the study is left " +
+           "out if the two differ by more than 10%. The CI must be a 95% CI, whatever CI width is set for the results.\n\n" +
+           "A study with three treatments needs all three comparisons, one with four needs six. Hazard ratios are always reported effects. " +
+           "Each kind of data keeps its own rows when you change this menu.",
   },
 
   "net.method": {
@@ -1678,7 +1694,8 @@ export const HELP = {
   "net.reference": {
     title: "Reference treatment",
     body:  "The treatment that the others are compared with, often placebo or usual care. Until you choose one, it is the first " +
-           "treatment of the table. The choice changes only which comparisons are shown first: the results of each comparison stay the same.",
+           "treatment of the table. The results of each comparison stay the same, whichever you choose. But the funnel plot and its test use, unless you choose All comparisons there, " +
+           "only the comparisons with this treatment: choose it before you look at them.",
   },
 
   "net.direction": {
@@ -1693,12 +1710,14 @@ export const HELP = {
     body:  "One model for all studies: each study compares some of the treatments, and one variance between studies, τ², is shared by all comparisons. " +
            "A design is the set of treatments that one study compares.\n\n" +
            "Q tests heterogeneity and inconsistency together: whether the studies differ by more than chance. I² is the share of the variation " +
-           "of a typical study that comes from differences between studies.",
+           "of a typical study that comes from differences between studies.\n\n" +
+           "The confidence intervals of τ² and I² come from the Q statistic (the Q-profile method). They are the same for every estimator of τ², " +
+           "so an estimate can lie outside its interval.",
   },
 
   "net.estimates": {
     title: "Estimates against the reference",
-    body:  "Each treatment compared with the reference treatment, from all the evidence, direct and indirect. Odds, risk and rate ratios are shown " +
+    body:  "Each treatment compared with the reference treatment, from all the evidence, direct and indirect. Odds, risk, rate and hazard ratios are shown " +
            "as ratios, so 1 means no difference; for differences 0 means no difference.\n\n" +
            "The prediction interval is where the effect in a new study is expected to lie. It is wider than the confidence interval if the " +
            "studies differ from one another.",
@@ -1707,7 +1726,7 @@ export const HELP = {
   "net.graph": {
     title: "Network graph",
     body:  "Which treatments have been compared, and by how much evidence. Each circle is a treatment, and its area shows how many participants received it " +
-           "(for rate ratios: how many studies have it). A line joins two treatments that at least one study compares, and its width shows how many studies do.\n\n" +
+           "(for rate ratios and reported effects: how many studies have it). A line joins two treatments that at least one study compares, and its width shows how many studies do.\n\n" +
            "Two treatments without a line are only compared indirectly, through the others. The circles stand in the order of the table, clockwise from the top. " +
            "Point at a circle or a line for its numbers.",
   },
@@ -1752,10 +1771,23 @@ export const HELP = {
            "some small p-values are expected by chance. Without independent indirect evidence there is no test.",
   },
 
+  "net.funnel": {
+    title: "Comparison-adjusted funnel plot",
+    body:  "Do small studies give other results than large ones? Each point is one comparison of two treatments in one study. Its effect is taken relative to the direct estimate " +
+           "of that comparison, so that all comparisons can share one plot. Without small-study effects the points lie evenly on both sides of the middle line.\n\n" +
+           "With the reference: only comparisons with the reference treatment, as the effect of the other one against it. All comparisons: also the others, as the effect of the treatment that " +
+           "comes later in the table against the earlier one. The plot means something only if this direction does: a placebo or the old treatment as reference, or the treatments in order from the " +
+           "oldest to the newest.\n\n" +
+           "The test below the plot is Egger's regression. Asymmetry or a small p-value does not prove publication bias: small studies can differ for other reasons, and by chance.",
+  },
+
   "net.studies": {
     title: "Study data (network)",
-    body:  "The arms of the studies that are used, as typed, and the effect of each arm against the first arm of its study, with its confidence " +
-           "interval. Studies and rows that are left out are listed below the table, with the reason.",
+    body:  "The data of the studies that are used, as typed. Studies and rows that are left out are listed below the table, with the reason.\n\n" +
+           "Study arms: one row for each arm, also with its effect against the first arm of its study and the confidence interval of that effect.\n\n" +
+           "Reported effects: one row for each comparison, with the effect of the treatment named first against the second, and the CI or SE that was typed. The last column is the " +
+           "confidence interval at the chosen CI width, calculated from the SE that the analysis uses: the typed one or, without one, that of the typed CI. " +
+           "A star marks a study of three treatments or more in which an effect differs from the one that is used by more than 0.15 SE: check its values.",
   },
 
 };

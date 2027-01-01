@@ -105,6 +105,7 @@ export const HELP_LABELS = {
   "mv.forest":             "Forest plots",
   // Network
   "net.measure":           "Measure",
+  "net.data":              "Data",
   "net.method":            "τ² estimator",
   "net.ci":                "CI method",
   "net.reference":         "Reference treatment",
@@ -117,5 +118,6 @@ export const HELP_LABELS = {
   "net.ranking":           "P-scores",
   "net.tests":             "Heterogeneity and inconsistency",
   "net.split":             "Direct and indirect evidence",
+  "net.funnel":            "Comparison-adjusted funnel plot",
   "net.studies":           "Study data",
 };

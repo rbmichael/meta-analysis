@@ -17,10 +17,12 @@ import { effectProfiles } from "../../core/profiles.js";
 import { fmt } from "../../core/format.js";
 import { bivariateNormalCDF, chiSquareQuantile, hedgesJ, logGamma, normalCDF, normalQuantile, tCritical } from "../../core/utils.js";
 import * as A from "../../stats/analysis.js";
+import { wls } from "../../core/linalg.js";
 import { trimFill } from "../../stats/trimfill.js";
 import { GOSH_DEFAULT_MAX_SUBSETS, GOSH_MAX_ENUM_K, GOSH_MAX_K, goshCompute } from "../../stats/gosh.js";
 import { mvMeta, vcalc } from "../../stats/multivariate.js";
 import { CITATIONS } from "../../io/citations.js";
+import { NETWORK_FUNNEL_LOOKS } from "../../io/sections.js";
 import { convertGroup } from "../../core/convert.js";
 import { PUBLISHED } from "../published.js";
 import { SUMMARY_COLUMNS, readDist, summaryColumn } from "../../io/csv.js";
@@ -210,7 +212,7 @@ console.log("--- About and README ---");
     const PLOTS = { drawForest: "Forest plot", drawFunnel: "Funnel plot", drawInfluencePlot: "Influence plot", drawBlupPlot: "BLUPs", drawBaujatPlot: "Baujat plot", drawQQPlot: "Normal Q-Q plot", drawRadialPlot: "Radial (Galbraith) plot", drawLabbe: "L'Abbé plot",
       drawCumulativeForest: "Cumulative forest plot", drawCumulativeFunnel: "Cumulative funnel plot", drawOrchardPlot: "Orchard plot", drawCaterpillarPlot: "Caterpillar plot", drawPCurve: "P-curve", drawPUniform: "P-uniform", drawRoBTrafficLight: "RoB traffic light",
       drawRoBSummary: "RoB summary", drawGoshPlot: "GOSH plot", drawProfileLikTau2: "Profile likelihood (τ²)", drawBayesMuPosterior: "Bayesian posterior (μ)", drawBayesTauPosterior: "Bayesian posterior (τ)", drawBubble: "Bubble plots", drawPartialResidualBubble: "Bubble plots",
-      drawNetworkGraph: "Network graph", drawNetworkForest: "Network forest plot" };
+      drawNetworkGraph: "Network graph", drawNetworkForest: "Network forest plot", drawNetworkFunnel: "Comparison-adjusted funnel plot" };
     const drawn = [...read("../../plots/plots.js").matchAll(/^export function (draw\w+)/gm)].map(m => m[1]);
     const plots = table.slice(table.findIndex(r => r[0] === "Plot") + 1).map(r => r[0]);
     none(`${where}: plots of the app that are not in the table`, drawn.filter(f => !plots.includes(PLOTS[f])));
@@ -998,6 +1000,21 @@ console.log("--- Network meta-analysis ---");
     chk("I² as printed", text("guide-network-results").includes("I² = τ²/(τ² + typical variance within studies)") && all.tau2 > 0 && all.I2 > 0, `${all.tau2} ${all.I2}`);
   }
 
+  // Reported effects: the SE of a CI, when an SE and a CI differ too much, and when effects do not fit together
+  const typed = (treat1, treat2, effect, rest) => ({ study: "1", treat1, treat2, effect, ...rest }), readHR = rows => A.networkContrasts(rows, "HR");
+  const ciText = found("guide-network-results", /\(CI high − CI low\) \/ \(2 × 1\.96\), for ratios with the logarithms of the limits\. For example, a hazard ratio with a 95% CI from ([\d.]+) to ([\d.]+) has SE = \(ln ([\d.]+) − ln ([\d.]+)\) \/ 3\.92 = ([\d.]+)\./);
+  if (ciText) {
+    const [lo, hi, hi2, lo2, se] = ciText, one = readHR([typed("A", "B", 0.75, { ci_lo: +lo, ci_hi: +hi })]).rows[0];
+    chk("the example: the SE of a CI", lo === lo2 && hi === hi2 && near(se, one.sei), one.sei);
+  }
+  const apart = [["guide-network", /the SE and the CI differ by more than (\d+)%/], ["net.data", /left out if the two differ by more than (\d+)%/]].map(([id, pattern]) => found(id, pattern)?.[0]);
+  const withSE = se => readHR([typed("A", "B", 0.75, { ci_lo: 0.6, ci_hi: 0.9, se })]).leftOut.length, seCI = Math.log(0.9 / 0.6) / (2 * normalQuantile(0.975));
+  for (const p of apart) chk("an SE that differs from its CI by more than the texts say", withSE(seCI / (1 + (p - 0.1) / 100)) === 0 && withSE(seCI / (1 + (+p + 0.1) / 100)) === 1, p);
+  const fits = [["guide-network", /do not fit together by more than ([\d.]+) SE/], ["guide-network-results", /differs from the one that is used by more than ([\d.]+) SE/], ["net.studies", /differs from the one that is used by more than ([\d.]+) SE/]].map(([id, pattern]) => found(id, pattern)?.[0]);
+  // A loop of three differences with SE 1 that is `gap` from fitting together: each of them differs by a third of that from the one that is used
+  const loop = gap => A.networkContrasts([typed("A", "B", 1, { se: 1 }), typed("B", "C", 1, { se: 1 }), typed("A", "C", 2 + gap, { se: 1 })], "MD").misfits.length;
+  for (const x of fits) chk("the misfit that is marked", loop(3 * x - 0.01) === 0 && loop(3 * x + 0.01) === 1, x);
+
   // Prediction interval, also with normal confidence intervals
   chk("the formula of the prediction interval", text("guide-network-results").includes("estimate ± t × √(SE² + τ²), with t from the t-distribution with the df of Q"));
   for (const ciMethod of ["normal", "t"]) {
@@ -1010,6 +1027,22 @@ console.log("--- Network meta-analysis ---");
   chk("df = 0: τ² is 0, no I², no prediction interval, normal intervals", none_.df === 0 && none_.tau2 === 0 && !isFinite(none_.I2) && !isFinite(c0.predLow) && Math.abs(c0.ciHigh - (c0.est + normalQuantile(0.975) * c0.se)) < 1e-9, `${none_.tau2} ${none_.I2} ${c0.predLow}`);
 
   // Back-calculation and the test, as printed
+  // The funnel plot: the example, the formula of the test and its line, and the limits
+  const funnelText = found("guide-network-funnel", /give mean differences of (−[\d.]+) \(SE ([\d.]+)\) and (−[\d.]+) \(SE ([\d.]+)\)\. With τ² = (\d) the direct estimate is (−[\d.]+), and the two points are at ([\d.]+) and (−[\d.]+)\./);
+  if (funnelText) {
+    const n = funnelText.map(num), two = [[n[0], n[1]], [n[2], n[3]]].map(([effect, se], i) => ({ study: String(i), treat1: "A", treat2: "P", effect, se }));
+    const res = A.networkMeta(A.networkContrasts(two, "MD").studies), { points, comparisons } = A.networkFunnel(res, { reference: 1 });
+    chk("the example of the funnel plot", res.tau2 === n[4] && Math.abs(comparisons[0].direct - n[5]) < 1e-9 && points.every((p, i) => Math.abs(p.x - n[6 + i]) < 1e-9), `${comparisons[0].direct} ${points.map(p => p.x)}`);
+  }
+  {
+    const rows5 = [[1, 0.1], [1.3, 0.2], [0.6, 0.3], [1.9, 0.4], [1.2, 0.5]].map(([effect, se], i) => ({ study: String(i), treat1: "A", treat2: "P", effect, se }));
+    const { points, test } = A.networkFunnel(A.networkMeta(A.networkContrasts(rows5, "MD").studies), { reference: 1 }), line = wls(points.map(p => [1, 1 / p.se]), points.map(p => p.x / p.se), points.map(() => 1));
+    chk("the formula of the test of the funnel plot, and of its line", text("guide-network-funnel").includes("x / SE = intercept + slope · (1 / SE) + error") && text("guide-network-funnel").includes("x = slope + intercept · SE")
+      && Math.abs(line.beta[0] - test.est) < 1e-9 && Math.abs(line.beta[1] - test.slope) < 1e-9, `${line.beta} ${test.est} ${test.slope}`);
+    const few = k => A.networkFunnel(A.networkMeta(A.networkContrasts(rows5.slice(0, k), "MD").studies), { reference: 1 }).test.reason;
+    chk("  none with fewer than 3 studies", text("guide-network-funnel").includes("if there are fewer than 3 studies") && few(2) === "few_studies" && few(3) === null, `${few(2)} ${few(3)}`);
+  }
+  chk("looks for 16 comparisons", text("guide-network-funnel").includes(`With more than ${NETWORK_FUNNEL_LOOKS} comparisons all look the same`));
   const back = topic("guide-network-inconsistency").body.match(/<pre>([\s\S]*?)<\/pre>/)?.[1];
   chk("the formulas of the indirect estimate", plain(back ?? "") === "Vi = 1 / (1/Vn − 1/Vd) di = Vi · (dn/Vn − dd/Vd)", plain(back ?? ""));
   chk("the formulas of the test and the share", text("guide-network-inconsistency").includes("z = (dd − di) / √(Vd + Vi)") && text("guide-network-inconsistency").includes("share direct is Vn/Vd"));

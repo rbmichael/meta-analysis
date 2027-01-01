@@ -24,7 +24,7 @@ import { effectProfiles } from "../../core/profiles.js";
 import { buildMVReportHTML, mvForestSVGs, mvForestState, initMV } from "../../ui/ui-mv.js";
 import { vcalc, mvMeta } from "../../stats/multivariate.js";
 import { goshCompute } from "../../stats/gosh.js";
-import { drawBayesMuPosterior, drawFunnel, drawInfluencePlot, drawBaujatPlot, drawQQPlot, drawOrchardPlot, drawGoshPlot, drawLabbe, drawNetworkGraph, drawNetworkForest } from "../../plots/plots.js";
+import { drawBayesMuPosterior, drawFunnel, drawInfluencePlot, drawBaujatPlot, drawQQPlot, drawOrchardPlot, drawGoshPlot, drawLabbe, drawNetworkGraph, drawNetworkForest, drawNetworkFunnel } from "../../plots/plots.js";
 import { fmt, fmtP, fmtP_APA, fmtPct, fmtEst, fmtInterval } from "../../core/format.js";
 import { textTwips } from "../../io/sections.js";
 import { readFileSync } from "fs";
@@ -41,7 +41,7 @@ function extractWt(xml) {
 // Networks and R's numbers from crosscheck_network.json.
 const CROSSCHECK = () => JSON.parse(readFileSync(new URL('../crosscheck_network.json', import.meta.url), 'utf8'));
 const NETWORK_TITLES = ['Network meta-analysis: ', 'Estimates against ', 'League table', 'Ranking by P-score', 'Heterogeneity and inconsistency',
-  'Direct and indirect evidence', 'Study data'];
+  'Direct and indirect evidence', 'Test of small-study effects', 'Study data'];
 
 async function networkReportTests(chk) {
   const json = CROSSCHECK();
@@ -53,6 +53,7 @@ async function networkReportTests(chk) {
   const network = (rows, measure, opts = {}, pageSize = 30) => {
     const args = { ...runNetworkHeadless(rows, measure, opts), plotTheme: 'default', forestPage: { pageSize, currentPage: 0 } };
     drawNetworkGraph(args, {});
+    drawNetworkFunnel(args, {});
     drawNetworkForest(args, effectProfiles[measure], { page: 0, pageSize });
     return args;
   };
@@ -78,7 +79,7 @@ async function networkReportTests(chk) {
     // Which cells are bold, table by table
     const boldHTML = [...page.querySelectorAll('table.apa-table')].map(table => [...table.querySelectorAll('thead tr, tbody tr')].map(tr => [...tr.cells].map(cell => !!cell.querySelector('strong'))));
     const boldWord = [...xml.getElementsByTagName('w:tbl')].map(table => [...table.getElementsByTagName('w:tr')].map(tr => [...tr.getElementsByTagName('w:tc')].map(cell => cell.getElementsByTagName('w:b').length > 0)));
-    return { html, body, page, xml, tables, word, boldHTML, boldWord, wellFormed: !xml.getElementsByTagName('parsererror').length };
+    return { args, html, body, page, xml, tables, word, boldHTML, boldWord, wellFormed: !xml.getElementsByTagName('parsererror').length };
   };
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   // HTML and Word have the same tables with the same cells, and no table of Word is wider than the page. markup: names of the data could look like it
@@ -135,12 +136,16 @@ async function networkReportTests(chk) {
     }
     return parts.length;
   };
+  const funnelTitle = ({ funnel, res }) => `Comparison-adjusted funnel plot, ${funnel.choice === 'all' ? 'all comparisons' : `comparisons with ${res.treatments[funnel.reference]}`}`;
   const headings = (name, r, ranked) => {
     const titles = [...r.page.querySelectorAll('.apa-table-subtitle')].map(p => p.textContent);
-    chk(`network ${name} — every table and both plots, numbered in order`, NETWORK_TITLES.every(title => titles.some(t => t.startsWith(title)) && extractWt(r.body).includes(title))
+    chk(`network ${name} — every table and the three plots, numbered in order`, NETWORK_TITLES.every(title => titles.some(t => t.startsWith(title)) && extractWt(r.body).includes(title))
       && same([...r.page.querySelectorAll('.apa-table-title')].map(p => p.textContent), r.tables.map((_, i) => `Table ${i + 1}`))
-      && same([...r.page.querySelectorAll('.apa-figure-num')].map(p => p.textContent), ['Figure 1', 'Figure 2'])
-      && same([...r.page.querySelectorAll('.apa-figure-title')].map(p => p.textContent), ['Network graph', r.page.querySelectorAll('.apa-figure-title')[1].textContent])
+      && same([...r.page.querySelectorAll('.apa-figure-num')].map(p => p.textContent), ['Figure 1', 'Figure 2', 'Figure 3'])
+      && same([...r.page.querySelectorAll('.apa-figure-title')].map(p => p.textContent), ['Network graph', r.page.querySelectorAll('.apa-figure-title')[1].textContent, funnelTitle(r.args)])
+      // The funnel plot stands right above its test
+      && r.page.querySelectorAll('.apa-figure-title')[2].compareDocumentPosition([...r.page.querySelectorAll('.apa-table-subtitle')].find(p => p.textContent === 'Test of small-study effects')) === 4
+      && r.page.querySelectorAll('.apa-figure-title')[2].compareDocumentPosition([...r.page.querySelectorAll('.apa-table-subtitle')].find(p => p.textContent.startsWith('Direct and indirect'))) === 2
       && r.page.querySelectorAll('.apa-figure-title')[1].textContent.startsWith('Network estimates against ')
       && r.page.querySelector('h1').textContent === 'Network Meta-Analysis Report' && [...r.page.querySelectorAll('h2')].some(h => h.textContent === 'References')
       && r.tables.some(t => t.title === 'Ranking by P-score') === ranked);
@@ -176,8 +181,8 @@ async function networkReportTests(chk) {
       [r.page.body.textContent, extractWt(r.body)].every(text => text.includes('⚠ WASPO, 2007: for the report.') && text.includes('Left out: WASPO, 2007 (no arm has events).') && !text.includes('for the page')));
     chk('network Dogliotti — the line below the title, and the plots in the HTML report',
       [r.page.querySelector('.report-meta').textContent, extractWt(r.body)].every(t => t.includes('k = 19 studies, 8 treatments · Odds ratio (OR) · REML'))
-      && r.page.querySelectorAll('figure svg, .apa-figure svg, .svg-wrap svg').length === 2);
-    chk('network Dogliotti — the references under a heading in both', ['Rücker, G. (2012)', 'Ranking treatments in frequentist', 'Reduce dimension or reduce weights']
+      && r.page.querySelectorAll('figure svg, .apa-figure svg, .svg-wrap svg').length === 3);
+    chk('network Dogliotti — the references under a heading in both', ['Rücker, G. (2012)', 'Ranking treatments in frequentist', 'Reduce dimension or reduce weights', 'Confidence intervals for the amount of heterogeneity']
       .every(text => r.page.body.textContent.includes(text) && extractWt(r.body).includes(text)));
     chk('network Dogliotti — the rows of a study are together, the header row of a table is repeated',
       r.page.querySelectorAll('tbody.apa-group').length === 19 && [...r.page.querySelectorAll('tbody.apa-group')].every(body => new Set([...body.rows].map(tr => tr.cells[0].textContent)).size === 1)
@@ -186,9 +191,9 @@ async function networkReportTests(chk) {
 
     // The body tested above has no images, and so no figures
     const file = await wordFile(args), inFile = new window.DOMParser().parseFromString(file.doc, 'application/xml');
-    chk('network Dogliotti — the Word file has the tables of the body tested above, two figures, and an image for each plot',
-      reports(args).word.length === inFile.getElementsByTagName('w:tbl').length && ['Figure 1', 'Network graph', 'Figure 2', 'Network estimates against VKAs']
-        .every(text => extractWt(file.doc).includes(text)) && file.images === 2 && file.media === 2 && file.files['[Content_Types].xml'].includes('png'));
+    chk('network Dogliotti — the Word file has the tables of the body tested above, three figures, and an image for each plot',
+      reports(args).word.length === inFile.getElementsByTagName('w:tbl').length && ['Figure 1', 'Network graph', 'Figure 2', 'Network estimates against VKAs', 'Figure 3', 'Comparison-adjusted funnel plot, comparisons with VKAs']
+        .every(text => extractWt(file.doc).includes(text)) && file.images === 3 && file.media === 3 && file.files['[Content_Types].xml'].includes('png'));
   }
 
   // 22 treatments, large values better, and a forest plot with pages
@@ -200,18 +205,19 @@ async function networkReportTests(chk) {
     bothAlike('Linde 2016', r);
     chk('network Linde 2016 — 22 treatments are in 3 or more parts', leagueChecks('Linde 2016', r, analysis, args, analysis.fits.REML) >= 3);
     const plots = [...r.page.querySelectorAll('svg')].map(svg => svg.textContent).join(' ');
-    chk('network Linde 2016 — every page of the forest plot', r.page.querySelectorAll('svg').length === 4 && analysis.treatments.every(name => plots.includes(name)));
+    chk('network Linde 2016 — every page of the forest plot', r.page.querySelectorAll('svg').length === 5 && analysis.treatments.every(name => plots.includes(name)));
 
     // Another plot style, with its font, and page 2 of the forest plot on screen
     const styled = { ...args, plotTheme: 'cochrane', forestPage: { pageSize: 10, currentPage: 1 } };
     drawNetworkGraph(styled, { theme: 'cochrane' });
+    drawNetworkFunnel(styled, { theme: 'cochrane' });
     drawNetworkForest(styled, effectProfiles.OR, { theme: 'cochrane', page: 1, pageSize: 10 });
-    const file = await wordFile(styled), pages = file.drawn.slice(1);
-    chk(`network Linde 2016 — the Word file has an image of the graph and of each of the 3 pages of the forest plot (${file.images} images)`,
-      file.images === 4 && file.media === 4 && file.drawn.length === 4 && new Set(pages).size === 3 && analysis.treatments.every(name => pages.join().includes(name)));
+    const file = await wordFile(styled), pages = file.drawn.filter(svg => svg.includes('(page '));
+    chk(`network Linde 2016 — the Word file has an image of the graph, the funnel plot, and each of the 3 pages of the forest plot (${file.images} images)`,
+      file.images === 5 && file.media === 5 && file.drawn.length === 5 && pages.length === 3 && new Set(pages).size === 3 && analysis.treatments.every(name => pages.join().includes(name)));
     const inHTML = [...parse(buildNetworkReport(styled)).querySelectorAll('svg')].map(svg => svg.outerHTML);
     chk('network Linde 2016 — the plots of both reports are drawn in the chosen style',
-      file.drawn.length > 1 && inHTML.length === 4 && [...file.drawn, ...inHTML].every(svg => svg.includes('Times New Roman')));
+      file.drawn.length > 1 && inHTML.length === 5 && [...file.drawn, ...inHTML].every(svg => svg.includes('Times New Roman')));
   }
 
   // Not ranked
@@ -238,7 +244,7 @@ async function networkReportTests(chk) {
     bothAlike('df = 0', r);
     chk('network df = 0 — both say why there is no τ² and no prediction interval, and cite no estimator and no test',
       [r.page.body.textContent, extractWt(r.body)].every(text => text.includes('The network has no degrees of freedom left') && text.includes('— (cannot be estimated)')
-        && !/Viechtbauer|DerSimonian|Cochran|Higgins|Krahn|Dias, S\./.test(text)));
+        && !/Viechtbauer|DerSimonian|Cochran|Higgins, J\. P\. T\., (?!Mavridis)|Krahn|Dias, S\.|Egger, M\.|Tipton/.test(text) && text.includes('Chaimani, A.')));
   }
 
   // τ² that does not converge with REML, and does with ML: the data of run-network.mjs
@@ -254,6 +260,22 @@ async function networkReportTests(chk) {
         args.res.convergence.converged === (method === 'ML') && (method === 'REML' ? said(inHTML) && said(inWord) && inHTML[0] === inWord[0]
           && r.html.indexOf('did not converge') < r.html.indexOf('<table') && r.body.indexOf('did not converge') < r.body.indexOf('<w:tbl>') : !inHTML.length && !inWord.length));
     }
+  }
+
+  // Reported effects: one row per comparison in the study table, whose heading says whether the studies report an SE, a CI or both, and nothing about participants or arms
+  for (const [name, method] of [['hazard ratios, two decimals', 'REML'], ['Senn 2013', 'DL']]) {
+    const ref = json.contrasts.find(c => c.name === name), rows = ref.rows.study.map((_, i) => Object.fromEntries(Object.keys(ref.rows).map(key => [key, ref.rows[key][i]])));
+    const args = network(rows, ref.measure, { data: 'effects', method, smallIsGood: true }), r = reports(args), file = await wordFile(args);
+    const what = `reported effects, ${name}`, texts = [r.page.body.textContent, extractWt(file.doc)], study = r.tables.at(-1);
+    headings(what, r, true);
+    bothAlike(what, r);
+    if (ref.measure === 'HR') leagueChecks(what, r, ref, args, ref.fits[method]);          // it reads ratios
+    chk(`network ${what} — the line below the title says what was analysed`, [r.page.querySelector('.report-meta').textContent, extractWt(r.body)]
+      .every(t => t.includes(`k = ${ref.k} studies, ${ref.treatments.length} treatments · ${ref.measure === 'HR' ? 'Hazard ratio (HR)' : 'Mean difference (MD)'}, reported effects · ${method}`)));
+    chk(`network ${what} — the study table has every comparison, and no cell is empty`, study.title === 'Study data' && study.rows.length === rows.length + 1 && study.rows.every(row => row.length === 5 && row.every(cell => cell && cell !== '—'))
+      && same(study.rows[0], ['Study', 'Comparison', `Reported ${ref.measure}`, ref.measure === 'HR' ? 'Reported SE or 95% CI' : 'Reported SE', 'Calculated 95% CI']));
+    chk(`network ${what} — the plots and their notes speak of studies and treatments, not of participants or arms`, file.images === 3
+      && texts.every(t => t.includes('number of studies with the treatment') && t.includes('A study with three treatments or more counts in the line') && !/participants|\barms?\b/i.test(t.slice(0, t.lastIndexOf('References')))));
   }
 
   // Two treatments
@@ -930,6 +952,7 @@ export async function runExportTests() {
   console.log('--- Network mode ---');
   makeSvg('networkGraph');
   makeSvg('networkForestPlot');
+  makeSvg('networkFunnelPlot');
   await networkReportTests(chk);
 
   const total = pass + fail;

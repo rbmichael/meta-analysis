@@ -14,6 +14,16 @@
 // RULE: never add a number computed by the app or by R here.
 // =============================================================================
 
+// A typed table with a treatment per row and column, "-" on the diagonal: { "P acar > benf": "0.62", ... }
+function matrixOf(names, table) {
+  const columns = names.split(" "), out = {};
+  for (const line of table.trim().split("\n")) {
+    const [row, ...values] = line.trim().split(/\s+/);
+    values.forEach((v, i) => { if (v !== "-") out[`P ${row} > ${columns[i]}`] = v; });
+  }
+  return out;
+}
+
 export const PUBLISHED = [
   {
     id: "nissen", covers: "OR, Peto, rare events",
@@ -516,11 +526,30 @@ export const PUBLISHED = [
     printed: { "d 1": "0.6622", "d 2": "0.1588", "d 3": "0.9852", "d 4": "0.9637", "d 5": "0.3353", "d 7": "0.9084" },
   },
   {
-    id: "senn", covers: "network meta-analysis: mean differences, DL, P-scores",
-    source: "Rücker & Schwarzer 2015, BMC Med Res Methodol 15:58 (treatments for type 2 diabetes, data of Senn et al. 2013)", where: "Table 3, p. 7 (netmeta columns); τ²: Fig. 4, p. 5",
+    id: "senn", covers: "network meta-analysis: mean differences, from arm data and from the reported effects, DL, confidence intervals, P-scores",
+    source: "Rücker & Schwarzer 2015, BMC Med Res Methodol 15:58 (treatments for type 2 diabetes, data of Senn et al. 2013)",
+    where: "Table 3, p. 7 (netmeta columns); Table 2, p. 6; CIs and τ²: Fig. 4, p. 5; numbers of studies and treatments: p. 2",
     url: "https://doi.org/10.1186/s12874-015-0060-8",
-    // Each estimate is the treatment against placebo; P-scores: lower HbA1c is better
+    // Each estimate is the treatment against placebo; P-scores: lower HbA1c is better. "P a > b": how certain it is that a is better than b
     printed: {
+      "studies": "26", "treatments": "10",
+      "rosiglitazone lower": "-1.48", "rosiglitazone upper": "-0.98", "pioglitazone lower": "-1.56", "pioglitazone upper": "-0.70",
+      "metformin lower": "-1.43", "metformin upper": "-0.82", "miglitol lower": "-1.40", "miglitol upper": "-0.50",
+      "acarbose lower": "-1.32", "acarbose upper": "-0.36", "benfluorex lower": "-1.29", "benfluorex upper": "-0.17",
+      "vildagliptin lower": "-1.39", "vildagliptin upper": "-0.01", "sitagliptin lower": "-1.26", "sitagliptin upper": "0.12",
+      "sulfonylurea lower": "-0.89", "sulfonylurea upper": "0.06",
+      ...matrixOf("acar benf metf migl piog plac rosi sita sulf vild", `
+        acar  -     0.62  0.13  0.37  0.18  1.00  0.07  0.74  0.95  0.63
+        benf  0.38  -     0.11  0.28  0.13  0.99  0.05  0.64  0.80  0.53
+        metf  0.87  0.89  -     0.74  0.50  1.00  0.26  0.93  1.00  0.87
+        migl  0.63  0.72  0.26  -     0.29  1.00  0.14  0.82  0.94  0.72
+        piog  0.82  0.87  0.50  0.71  -     1.00  0.32  0.91  0.99  0.85
+        plac  0.00  0.01  0.00  0.00  0.00  -     0.00  0.05  0.04  0.02
+        rosi  0.93  0.95  0.74  0.86  0.68  1.00  -     0.96  1.00  0.92
+        sita  0.26  0.36  0.07  0.18  0.09  0.95  0.04  -     0.64  0.40
+        sulf  0.05  0.20  0.00  0.06  0.01  0.96  0.00  0.36  -     0.25
+        vild  0.37  0.47  0.13  0.28  0.15  0.98  0.08  0.60  0.75  -
+      `),
       "tau2": "0.1087",
       "rosiglitazone": "-1.23", "metformin": "-1.13", "pioglitazone": "-1.13", "miglitol": "-0.95", "acarbose": "-0.84",
       "benfluorex": "-0.73", "vildagliptin": "-0.70", "sitagliptin": "-0.57", "sulfonylurea": "-0.42",

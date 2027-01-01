@@ -561,6 +561,9 @@ function quantileOfTails(lower, upper) {
   return z - e / (1 + z * e / 2);
 }
 
+// The z of a two-sided interval, 1.96 for alpha = 0.05, to full precision: with normalQuantile() a reported CI that ends at 0 would come back as -2.58 × 10⁻¹⁰
+export const normalCritical = alpha => -quantileOfTails(alpha / 2, 1 - alpha / 2);
+
 // Estimates the latent Pearson correlation from a 2×2 table (a,b,c,d): the ρ for which Φ₂(h, k; ρ) = a/N, with
 // h = Φ⁻¹((a+b)/N) and k = Φ⁻¹((a+c)/N). Rows and columns are first exchanged so that ρ ≥ 0 and b ≤ c. Then b/N is
 // cornerProbability(h, k, arccos ρ), which rises from 0 (ρ = 1) to the value for independence (ρ = 0): there is always one solution.

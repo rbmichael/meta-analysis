@@ -1,17 +1,20 @@
 // =============================================================================
-// network.js — Network meta-analysis from arm data
+// network.js — Network meta-analysis from arm data or from reported effects
 // =============================================================================
-// Compares three or more treatments at once. Every study has two arms or more, each with its treatment and its own data.
+// Compares three or more treatments at once. Every study has two arms or more: either each with its treatment and its own data, or with an effect reported for every pair of them.
 //
 // Exports
 // -------
 //   NETWORK_INPUTS                   the inputs of an arm for each measure
 //   networkArms(rows, type)          arm values, zero cells, and which arms and studies cannot be used, with the reason
+//   NETWORK_EFFECTS, NETWORK_RATIOS  the measures for reported effects, and which of them are ratios
+//   networkContrasts(rows, type)     the counterpart of networkArms() for reported effects, one row per comparison
 //   studyContrasts(study)            the effects of a study against its first arm, and their covariance matrix
-//   networkMeta(studies, opts)       estimates of every treatment against every other, τ², I², Q; or the separate parts of the network
+//   networkMeta(studies, opts)       estimates of every treatment against every other, τ², I² and their intervals, Q; or the separate parts of the network
 //   networkComparison(res, a, b)     one comparison: estimate, SE, test, confidence and prediction interval
 //   networkInconsistency(res)        Q within and between designs, the random-effects test, and direct against indirect evidence for every comparison
 //   networkRanking(res, smallIsGood) P-scores, from best to worst
+//   networkFunnel(res, opts)         points of the comparison-adjusted funnel plot, and the test of small-study effects
 //
 // The arm values
 // --------------
@@ -20,6 +23,14 @@
 // SMD: gᵢ = J(N − m)·(xᵢ − x₁)/s, with one SD s per study, pooled over its m arms, and N = all their participants (Gleser & Olkin 2009). Then
 // Var(gᵢ) = 1/nᵢ + 1/n₁ + gᵢ²/(2N) and Cov(gᵢ, gⱼ) = 1/n₁ + gᵢgⱼ/(2N). So the value of an arm is its standardized distance from the first arm, its variance is 1/n,
 // and `shared` = 1/(2N) is for the part that comes from the SD.
+//
+// Reported effects
+// ----------------
+// A study with m arms reports yᵢⱼ and SEᵢⱼ of every pair; no correlation is assumed. Two things need not fit together, because of rounding or an error:
+// - the effects. The value of arm i is the mean of its m differences (0 for itself), the least-squares solution of aᵢ − aⱼ = yᵢⱼ; the study then has the effects aᵢ − aⱼ. How well they
+//   fit is its misfit, the largest |yᵢⱼ − (aᵢ − aⱼ)|/SEᵢⱼ.
+// - the SEs. With S = SE², Cov(p − q, r − s) = (S_ps + S_qr − S_pr − S_qs)/2 is the only covariance matrix that gives every pair its own SE (`variances` of a study), but it need not be
+//   positive definite, and near that limit a study would get an absurd weight: see consistency(). An arm has no variance of its own here: what is left of rounding can make it negative.
 //
 // The model
 // ---------
@@ -34,14 +45,22 @@
 // indirect one comes from the studies without both and from the contrasts of multi-arm studies with both that are independent of the difference between the two. It is the same as
 // "back-calculation" from the network estimate, 1/V_ind = 1/V_net − 1/V_dir, but keeps its digits if nearly all evidence is direct.
 //
-// Dependencies: utils.js, constants.js, linalg.js, regression.js (tau2_metaReg, typicalVariance). That import is circular (regression → analysis → network →
-// regression) but safe: the two are only called inside function bodies.
+// Funnel plot
+// -----------
+// Comparison-adjusted (Chaimani et al. 2013): x is the effect of a pair of arms minus the direct estimate of that comparison, so that all comparisons have their centre at 0, and y its
+// SE. The test is Egger's regression of the points, x/SE on 1/SE, with a robust SE (CR2, Satterthwaite df) in which a study is a cluster, because the points of a multi-arm study depend
+// on each other.
+//
+// Dependencies: utils.js, constants.js, linalg.js, regression.js (tau2_metaReg, typicalVariance, qProfileLimits), robust.js (robustWlsResult), pubbias.js (eggerTest). The last three
+// imports are circular (regression → analysis → network → regression) but safe: they are only called inside function bodies.
 // =============================================================================
 
-import { hedgesJ, normalSF, normalQuantile, tCDF, tCritical, chiSquareCDF } from "../core/utils.js";
+import { hedgesJ, normalCritical, normalSF, tCDF, tCritical, chiSquareCDF } from "../core/utils.js";
 import { MIN_VAR } from "../core/constants.js";
-import { wls, separateHeavy, cholFactor, jacobiEigen } from "../core/linalg.js";
-import { tau2_metaReg, typicalVariance } from "./regression.js";
+import { wls, separateHeavy, cholFactor, jacobiEigen, symmetricEigen } from "../core/linalg.js";
+import { tau2_metaReg, typicalVariance, qProfileLimits } from "./regression.js";
+import { robustWlsResult } from "./robust.js";
+import { eggerTest } from "./pubbias.js";
 
 const dot = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) s += a[i] * b[i]; return s; };
 const matrix = (rows, cols, value) => Array.from({ length: rows }, (_, i) => Array.from({ length: cols }, (_, j) => value(i, j)));
@@ -95,7 +114,8 @@ function studyValues(rows, type) {
 }
 
 // The treatments of these studies, in the order of the table. A name can be anything, such as "constructor": so never the key of an object
-const treatmentsOf = studies => [...new Set(studies.flatMap(s => s.arms).sort((a, b) => (a.row ?? 0) - (b.row ?? 0)).map(a => a.treatment))];
+const placeOf = arm => arm.place ?? arm.row ?? 0;
+const treatmentsOf = studies => [...new Set(studies.flatMap(s => s.arms).sort((a, b) => placeOf(a) - placeOf(b)).map(a => a.treatment))];
 
 /**
  * From the table, one row per arm, to the studies for networkMeta().
@@ -155,12 +175,161 @@ export function networkArms(rows, type) {
 }
 const NO_STUDY = "No study can be used: each needs at least two arms with complete data.";
 
+// ================= REPORTED EFFECTS =================
+export const NETWORK_EFFECTS = ["HR", "OR", "RR", "RD", "IRR", "MD", "SMD"];
+export const NETWORK_RATIOS = ["HR", "OR", "RR", "IRR"];
+const NO_STUDY_EFFECTS = "No study can be used: each needs the effect of every pair of its treatments, with a CI or an SE, and values that fit together.";
+
+// se: a CI and an SE of the same effect that differ by more than this do not fit together; misfit: above it, the effects of a study are to be checked; the others: see consistency()
+const LIMITS = { se: 0.1, misfit: 0.15, variance: 1e-10, lambda: 0.25, eigen: 0.05 };
+// A value that is exactly at its limit is within it, whatever the rounding errors say: these depend on the order of the rows
+const above = (x, limit) => x > limit * (1 + 1e-9), atLeast = (x, limit) => x >= limit * (1 - 1e-9);
+
+// What is wrong with a row: { field: message }. null, undefined, NaN and "" are empty; anything else that is not a finite number is an error, never the same as empty
+const EFFECT_NAMES = { effect: "effect", ci_lo: "CI low", ci_hi: "CI high", se: "SE" }, isEmpty = x => x === null || x === undefined || x === "" || Number.isNaN(x);
+function effectErrors(row, type) {
+  const errors = {}, { ci_lo, ci_hi, se } = row, isRatio = NETWORK_RATIOS.includes(type);
+  if (isBlank(row.study)) errors.study = "the study has no name";
+  for (const f of ["treat1", "treat2"]) if (isBlank(row[f])) errors[f] = "the treatment has no name";
+  if (!errors.treat1 && String(row.treat1) === String(row.treat2)) errors.treat2 = "a treatment cannot be compared with itself";
+  for (const [f, name] of Object.entries(EFFECT_NAMES)) {
+    if (isEmpty(row[f])) continue;
+    if (!Number.isFinite(row[f])) errors[f] = `${name} must be numeric`;
+    else if ((f === "se" || isRatio) && !(row[f] > 0)) errors[f] = `${name} must be > 0`;
+  }
+  if (isEmpty(row.effect)) errors.effect = "effect is missing";
+  if (isEmpty(ci_lo) !== isEmpty(ci_hi)) { const f = isEmpty(ci_lo) ? "ci_lo" : "ci_hi"; errors[f] = `${EFFECT_NAMES[f]} is missing`; }
+  else if (isEmpty(ci_lo)) { if (isEmpty(se)) errors.se = "a CI or an SE is needed"; }
+  else if (!errors.ci_lo && !errors.ci_hi && !(ci_lo < ci_hi)) errors.ci_lo = "CI low must be below CI high";
+  return errors;
+}
+
+const Z95 = 1.959963984540054;                              // for a 95% CI. normalQuantile(0.975) is only right to 9 digits
+
+// Can the SEs of a study with three arms or more be true together? se: matrix of the SEs of the pairs, with 0 on the diagonal. Returns { route, armVar, lambda, eigen }; route is null if not.
+//   A  the arm variances v, the least-squares solution of vᵢ + vⱼ = Sᵢⱼ, are all positive (above 1e-10 of the largest S), and the smallest eigenvalue `lambda` of V₀⁻¹V is at least 0.25,
+//      V being the covariance matrix that follows from S, and V₀ the one that follows from v. For consistent SEs V = V₀, so lambda = 1, also if they are very unequal (up to about 100,000 times)
+//   B  or else the smallest eigenvalue of −½JSJ, J = I − 11′/m, other than that of the vector 1 is at least 0.05 of their mean (`eigen`: the ratio). For SEs that are only rounded
+//      this is so even if an arm variance is 0 or slightly negative
+// The SEs are taken relative to the largest: the answer cannot depend on the unit.
+function consistency(se) {
+  const m = se.length, most = Math.max(...se.flat()), S = se.map(row => row.map(x => (x / most) ** 2)), sum = list => list.reduce((s, x) => s + x, 0);
+  const sums = S.map(sum), v = sums.map(x => (x - sum(sums) / (2 * (m - 1))) / (m - 2)), smallest = A => Math.min(...symmetricEigen(A).values);
+  let lambda = NaN;
+  if (Math.min(...v) > LIMITS.variance) {
+    const order = upTo(m).sort((i, j) => v[i] - v[j]), { V } = studyContrasts({ arms: order.map(index => ({ yi: 0, index })), variances: S }), [first, ...others] = order.map(i => v[i]);
+    const L = cholFactor(matrix(m - 1, m - 1, (i, j) => (i === j ? others[i] : 0) + first));
+    lambda = smallest(forward(L, transpose(forward(L, V))));
+  }
+  const H = matrix(m - 1, m, (i, j) => (j <= i ? 1 : j === i + 1 ? -j : 0) / Math.sqrt((i + 1) * (i + 2))), HS = H.map(h => S.map(row => dot(h, row)));      // rows of length 1, at right angles to 1 and to each other
+  const centred = HS.map(row => H.map(h => -dot(row, h) / 2)), eigen = smallest(centred) / (sum(centred.map((row, i) => row[i])) / (m - 1));
+  return { route: atLeast(lambda, LIMITS.lambda) ? "A" : atLeast(eigen, LIMITS.eigen) ? "B" : null, armVar: v.map(x => x * most * most), lambda, eigen };
+}
+
+/**
+ * From the table, one row per comparison, to the studies for networkMeta(): the counterpart of networkArms().
+ * @param {Object[]} rows - { study, treat1, treat2, effect, ci_lo, ci_hi, se }, the values as numbers, NaN or undefined if empty. effect: of treat1 against treat2, with its 95% CI (normal
+ *   distribution), its SE, or both. Ratios: effect and CI are ratios, the SE is that of the logarithm. Rows of a study need not be together, and each pair can be in either direction.
+ * @param {string} type   - one of NETWORK_EFFECTS
+ * @returns {Object} As from networkArms(), with `rows` instead of `arms`:
+ *   error              null, or why there can be no network: another type, a pair twice in one study (`duplicates`: { study, treat1, treat2, rows } for all of them), or no study that
+ *                      can be used
+ *   data               "effects"
+ *   rows               one per row: { ...the row, row (its number, from 0), yi, sei, source, seCI, vi, fitted, misfit, used, errors }. errors: { field: message }, empty if the row itself is
+ *                      fine. If it is: yi and sei, effect and SE for the analysis (ratios: logarithms), source of the SE: "se" or "ci", and seCI, that from the CI, NaN without one.
+ *                      If the study is used: vi, the variance of the pair in the analysis, fitted, the effect in the analysis, and misfit, |yi − fitted|/√vi. Otherwise these are NaN
+ *   studies            the studies that are used: { study, arms, variances, rows, misfit, route, rule, clamped, shared: 0, zero: false }
+ *                        arms       { treatment, yi, index, place }, in the order in which the rows name them; yi: the effects, with mean 0. There is no vi
+ *                        variances  [p][q]: the variance of arm p against arm q, p and q being the `index` of an arm
+ *                        rows       those of `rows` that belong to it
+ *                        misfit     the largest of its rows, 0 with two arms
+ *                        route, rule   three arms or more: "A" or "B", and { armVar, lambda, eigen }, see consistency(); otherwise null
+ *   leftOut            the others: { study, reason }. The first of these that applies:
+ *                        "bad_row"        a row with an error (rows: the numbers of all such rows, here and in the next two)
+ *                        "outside_ci"     an effect outside its CI
+ *                        "se_differs"     a row with a CI and an SE that differ by more than 10% of the SE
+ *                        "missing_pair"   no effect for a pair of its treatments (missing: the pairs, as [name, name])
+ *                        "contradictory"  the SEs contradict each other (arms: names; rule: as above, armVar in the order of arms)
+ *                        "extreme"        numbers too large or too small to calculate with (rows)
+ *   misfits            names of the studies with a misfit above 0.15: they are used, but should be checked
+ *   clamped            names of the studies with a variance raised to 1e-8; zero: always empty
+ *   treatments         those of the studies that are used, in the order of the table (treat1, then treat2 of each row); treatmentsLeftOut: those only in other rows
+ */
+export function networkContrasts(rows, type) {
+  const result = { error: null, type, data: "effects", rows: [], studies: [], leftOut: [], misfits: [], zero: [], clamped: [], duplicates: [], treatments: [], treatmentsLeftOut: [] };
+  if (!NETWORK_EFFECTS.includes(type)) return { ...result, error: `Network meta-analysis of reported effects is only available for ${NETWORK_EFFECTS.join(", ")} (got "${type}").` };
+
+  const scale = NETWORK_RATIOS.includes(type) ? Math.log : x => x, byStudy = new Map();
+  result.rows = rows.map((r, row) => {
+    const errors = effectErrors(r, type), read = { ...r, row, yi: NaN, sei: NaN, source: null, seCI: NaN, vi: NaN, fitted: NaN, misfit: NaN, used: false, errors };
+    for (const f of ["study", "treat1", "treat2"]) if (!isBlank(r[f])) read[f] = String(r[f]);
+    if (!Object.keys(errors).length) {
+      const hasSE = !isEmpty(r.se);
+      if (!isEmpty(r.ci_lo)) read.seCI = (scale(r.ci_hi) - scale(r.ci_lo)) / (2 * Z95);
+      Object.assign(read, { yi: scale(r.effect), sei: hasSE ? r.se : read.seCI, source: hasSE ? "se" : "ci" });
+    }
+    if (!isBlank(r.study)) { if (!byStudy.has(read.study)) byStudy.set(read.study, []); byStudy.get(read.study).push(read); }
+    return read;
+  });
+
+  // Also if one of the two rows has an error: which of them is meant is not for the app to decide
+  for (const [study, own] of byStudy) {
+    const seen = new Map();
+    for (const { treat1, treat2, row } of own) if (!isBlank(treat1) && !isBlank(treat2) && treat1 !== treat2) {
+      const key = JSON.stringify([treat1, treat2].sort());
+      if (seen.has(key)) seen.get(key).rows.push(row); else seen.set(key, { study, treat1, treat2, rows: [row] });
+    }
+    result.duplicates.push(...[...seen.values()].filter(d => d.rows.length > 1));
+  }
+  if (result.duplicates.length) {
+    const [{ study, treat1, treat2 }] = result.duplicates;
+    return { ...result, error: `Study "${study}" has more than one row that compares "${treat1}" and "${treat2}". A study can have only one row for a pair of treatments, in either direction.` };
+  }
+
+  for (const [study, own] of byStudy) {
+    const leave = (reason, more) => result.leftOut.push({ study, reason, ...more }), numbers = list => ({ rows: list.map(r => r.row) });
+    const bad = own.filter(r => Object.keys(r.errors).length), outside = own.filter(r => !isEmpty(r.ci_lo) && (r.effect < r.ci_lo || r.effect > r.ci_hi)), differ = own.filter(r => r.source === "se" && above(Math.abs(r.seCI / r.sei - 1), LIMITS.se));
+    if (bad.length) { leave("bad_row", numbers(bad)); continue; }
+    if (outside.length) { leave("outside_ci", numbers(outside)); continue; }
+    if (differ.length) { leave("se_differs", numbers(differ)); continue; }
+
+    const places = new Map();
+    for (const { treat1, treat2, row } of own) { if (!places.has(treat1)) places.set(treat1, 2 * row); if (!places.has(treat2)) places.set(treat2, 2 * row + 1); }
+    const names = [...places.keys()], m = names.length, y = matrix(m, m, () => 0), se = matrix(m, m, (i, j) => i === j ? 0 : NaN), at = new Map(names.map((t, i) => [t, i])), pairs = own.map(r => [r, at.get(r.treat1), at.get(r.treat2)]);
+    for (const [r, i, j] of pairs) { y[i][j] = r.yi; y[j][i] = -r.yi; se[i][j] = se[j][i] = r.sei; }
+    const missing = names.flatMap((a, i) => names.slice(i + 1).filter((_, j) => Number.isNaN(se[i][i + 1 + j])).map(b => [a, b]));
+    if (missing.length) { leave("missing_pair", { missing }); continue; }
+
+    const extreme = own.filter(r => !Number.isFinite(r.yi * r.yi) || !Number.isFinite(r.sei * r.sei) || !(r.sei > 0)), { route, ...rule } = m > 2 && own.every(r => r.sei > 0 && r.sei < Infinity) ? consistency(se) : { route: undefined };
+    if (route === null) { leave("contradictory", { arms: names, rule }); continue; }
+    if (extreme.length) { leave("extreme", numbers(extreme)); continue; }
+
+    // No effect has a variance below MIN_VAR: as in networkArms(), all arms get the half of what is lacking, so every pair the whole
+    const lacking = Math.max(0, MIN_VAR - Math.min(...own.map(r => r.sei ** 2)));
+    const effects = y.map(row => row.reduce((s, x) => s + x, 0) / m);
+    for (const [r, i, j] of pairs) { const vi = r.sei ** 2 + lacking, fitted = effects[i] - effects[j]; Object.assign(r, { vi, fitted, misfit: Math.abs(r.yi - fitted) / Math.sqrt(vi), used: true }); }
+    const misfit = Math.max(...own.map(r => r.misfit)), clamped = lacking > 0;
+    result.studies.push({
+      study, arms: names.map((treatment, index) => ({ treatment, yi: effects[index], index, place: places.get(treatment) })), variances: se.map((row, i) => row.map((x, j) => i === j ? 0 : x * x + lacking)),
+      rows: own, misfit, route: route ?? null, rule: m > 2 ? rule : null, clamped, shared: 0, zero: false,
+    });
+    if (above(misfit, LIMITS.misfit)) result.misfits.push(study);
+    if (clamped) result.clamped.push(study);
+  }
+
+  result.treatments = treatmentsOf(result.studies);
+  result.treatmentsLeftOut = [...new Set(result.rows.flatMap(r => [r.treat1, r.treat2]))].filter(t => !isBlank(t) && !result.treatments.includes(t));
+  if (!result.studies.length) result.error = result.treatmentsLeftOut.length < 2 ? "A network needs at least two treatments." : NO_STUDY_EFFECTS;
+  return result;
+}
+
 /**
  * The effects of the arms of a study against the first of them, and their covariance matrix: { yi, V }, of all arms but the first.
- * @param {{ arms: { yi: number, vi: number }[], shared: number }} study - from networkArms()
+ * @param {{ arms: { yi: number, vi: number }[], shared: number }} study - from networkArms(), or from networkContrasts(): { arms: { yi, index }[], variances }
  */
-export const studyContrasts = ({ arms, shared = 0 }) => {
+export const studyContrasts = ({ arms, shared = 0, variances }) => {
   const [first, ...others] = arms, yi = others.map(a => a.yi - first.yi);
+  if (variances) { const S = (p, q) => variances[p.index][q.index]; return { yi, V: others.map((a, i) => others.map((b, j) => i === j ? S(a, first) : (S(a, first) + S(b, first) - S(a, b)) / 2)) }; }
   return { yi, V: others.map((a, i) => others.map((_, j) => (i === j ? a.vi : 0) + first.vi + shared * yi[i] * yi[j])) };
 };
 
@@ -173,20 +342,33 @@ function forward(L, M) {
 }
 const transpose = A => A[0].map((_, j) => A.map(row => row[j]));
 
-// A study as independent effects y with variances v (+ τ²): { set, C, y, v }. set: the treatments of its arms, as numbers; row i of C: how y[i] is made from the values of
+// A study as independent effects y with variances v (+ τ²): { set, C, y, v }, and its name and data (`data` below). set: the treatments of its arms, as numbers; row i of C: how y[i] is made from the values of
 // these arms, so also how it depends on the treatments. The first arm of the set is the one with the smallest variance, and the others follow in that order: then
-// V keeps its digits, however different the variances are, and jacobiEigen() finds them.
-// arms: { yi, vi, t } in the order of the set, t being the number of the treatment, and shared: the data themselves.
+// V keeps its digits, however different the variances are, and jacobiEigen() finds them. With reported effects an arm has no variance of its own; the sums of the variances of its pairs
+// have the same order.
+// arms: { yi, vi, t } in the order of the set, t being the number of the treatment, and shared: the data themselves. With reported effects { yi, index, t }, and `variances`.
 function independentEffects(study, numberOf) {
-  const arms = study.arms.map(a => ({ yi: a.yi, vi: a.vi, t: numberOf.get(a.treatment) })).sort((a, b) => a.vi - b.vi || a.t - b.t), set = arms.map(a => a.t);
-  const { yi, V } = studyContrasts({ arms, shared: study.shared }), m = yi.length, contrasts = matrix(m, m + 1, (i, j) => j === 0 ? -1 : +(j === i + 1));
+  const { shared, variances } = study, t = a => numberOf.get(a.treatment), bySize = list => list.sort((a, b) => a.size - b.size || a.arm.t - b.arm.t).map(x => x.arm);
+  const arms = bySize(study.arms.map(a => variances ? { size: variances[a.index].reduce((s, x) => s + x, 0), arm: { yi: a.yi, index: a.index, t: t(a) } } : { size: a.vi, arm: { yi: a.yi, vi: a.vi, t: t(a) } }));
+  const set = arms.map(a => a.t), data = { study: study.study, arms, shared, variances }, { yi, V } = studyContrasts(data), m = yi.length, contrasts = matrix(m, m + 1, (i, j) => j === 0 ? -1 : +(j === i + 1));
   if (m === 1) {                                                             // always in the same direction, so that two treatments are a pooling, with a column of ones
     const sign = set[1] > set[0] ? 1 : -1;
-    return { set, C: [[-sign, sign]], y: [sign * yi[0]], v: [V[0][0]], arms, shared: study.shared };
+    return { set, C: [[-sign, sign]], y: [sign * yi[0]], v: [V[0][0]], ...data };
   }
   const L = cholFactor(matrix(m, m, (i, j) => i === j ? 1 : 0.5)), { values, vectors: U } = jacobiEigen(forward(L, transpose(forward(L, V))));
   const times = M => { const T = transpose(forward(L, M)); return Array.from(U, u => T.map(column => dot(u, column))); };
-  return { set, C: times(contrasts), y: times(yi.map(y => [y])).map(row => row[0]), v: Array.from(values), arms, shared: study.shared };
+  return { set, C: times(contrasts), y: times(yi.map(y => [y])).map(row => row[0]), v: Array.from(values), ...data };
+}
+
+// The variance of the difference between two arms of a study of `blocks`, whose effects differ by y
+const pairVariance = ({ shared, variances }, p, q, y) => variances ? variances[p.index][q.index] : p.vi + q.vi + shared * y * y;
+
+// The covariance of two contrasts [p, q], p minus q, of the arms of a study of `blocks`, with τ². From arm data the arms have the variances vᵢ + τ²/2, which is the model with V + τ²B;
+// with reported effects every pair has S + τ², which is the same
+function covarianceOf({ shared, variances }, tau2) {
+  if (!variances) return ([p, q], [r, s]) => (p === r) * (p.vi + tau2 / 2) + (q === s) * (q.vi + tau2 / 2) - (p === s) * (p.vi + tau2 / 2) - (q === r) * (q.vi + tau2 / 2) + shared * (p.yi - q.yi) * (r.yi - s.yi);
+  const S = (p, q) => p === q ? 0 : variances[p.index][q.index] + tau2;
+  return ([p, q], [r, s]) => (S(p, s) + S(q, r) - S(p, r) - S(q, s)) / 2;
 }
 
 // ================= THE NETWORK =================
@@ -219,18 +401,27 @@ function regress(X, y, w) {
   if (rankDeficient) return null;
   return { beta, vcov, free, Q: y.reduce((s, yi, i) => s + w[i] * (yi - dot(X[i], beta)) ** 2, 0) };
 }
+// Q-profile interval of τ² (qProfileLimits()), with Q of the regression with the weights 1/(v + τ²). The search starts at the typical variance, so the limits are as accurate
+// for tiny units as for huge ones. [NaN, NaN] if a number that it needs cannot be calculated
+function qProfileInterval(X, y, v, df, alpha, typical) {
+  if (!(typical > 0 && typical < Infinity)) return [NaN, NaN];
+  let failed = false;
+  const Q = tau2 => { const q = regress(X, y, v.map(x => 1 / (x + tau2)))?.Q; if (!Number.isFinite(q)) failed = true; return q; };
+  const { lower, upper, empty } = qProfileLimits(Q, df, alpha, typical);
+  return failed ? [NaN, NaN] : empty ? [0, 0] : [lower, upper];
+}
 const without = (row, j) => row.filter((_, i) => i !== j);
 const withZero = (row, j) => [...row.slice(0, j), 0, ...row.slice(j)];
 
 const METHODS = ["REML", "ML", "DL", "PM"], CI_METHODS = ["normal", "t"];
 const noNetwork = (error, more = {}) => ({
   error, treatments: [], parts: [], k: NaN, effects: NaN, df: NaN, designs: [], direct: [], theta: [], vcov: [], est: [], se: [],
-  tau2: NaN, tau2Boundary: false, convergence: null, I2: NaN, typical: NaN, Q: NaN, Qp: NaN, crit: NaN, dist: null, noT: false, predCrit: NaN, method: null, ciMethod: null, alpha: NaN, blocks: [], ...more,
+  tau2: NaN, tau2Boundary: false, convergence: null, tauCI: [NaN, NaN], I2: NaN, I2CI: [NaN, NaN], typical: NaN, Q: NaN, Qp: NaN, crit: NaN, dist: null, noT: false, predCrit: NaN, method: null, ciMethod: null, alpha: NaN, blocks: [], ...more,
 });
 
 /**
  * Network meta-analysis with random effects and one τ² for all comparisons.
- * @param {Object[]} studies - `studies` of networkArms()
+ * @param {Object[]} studies - `studies` of networkArms() or of networkContrasts()
  * @param {{ method?: "REML"|"ML"|"DL"|"PM", ciMethod?: "normal"|"t", alpha?: number }} [opts] - "t": t-distribution with the df of Q
  * @returns {Object} Treatments are given as numbers, their position in `treatments`; use networkComparison() for the results of a comparison.
  *   error          absent, or why there is no result: all numbers are then NaN and the arrays empty. Only if the network has separate parts, or if its numbers are too extreme
@@ -240,15 +431,17 @@ const noNetwork = (error, more = {}) => ({
  *   k, effects, df studies; Σ(arms − 1); effects − (treatments − 1)
  *   designs        the sets of treatments that were compared: { treatments, k, studies (positions in `studies`) }
  *   direct[a][b]   number of studies that compare a and b
- *   est[a][b], se[a][b]    effect of a minus that of b (logarithms for OR, RR and IRR), and its SE
+ *   est[a][b], se[a][b]    effect of a minus that of b (logarithms for HR, OR, RR and IRR), and its SE
  *   theta, vcov    the effects of all treatments minus that of the first one, and their covariance matrix (zeros for the first). Take the SE of a comparison from `se`: if the
  *                  first treatment has only imprecise studies, the same from vcov is a small difference of large numbers
  *   tau2, tau2Boundary, convergence     as in meta(). If it did not converge, the numbers are those of the last step
  *   I2             τ²/(τ² + typical), in %, `typical` being the typical variance within studies
+ *   tauCI, I2CI    [lower, upper] at the level 1 − alpha, as in meta(). tauCI is the Q-profile interval (Viechtbauer 2007) with the df of Q: it does not depend on the estimator, so
+ *                  tau2 can lie outside it (DL, ML, REML). Both limits are 0 if no τ² > 0 fits. I2CI: the formula of I2 at these limits. NaN without convergence
  *   Q, Qp          test of heterogeneity and inconsistency together, χ² with df
  *   crit, dist     of the confidence intervals: "z" or "t". noT: t was asked for, but with df = 0 there is only the normal distribution
  *   predCrit       of the prediction intervals: always t with df
- *   With df = 0 nothing can be said about heterogeneity: tau2 = 0 and Q = 0, but I2, typical, Qp and predCrit are NaN.
+ *   With df = 0 nothing can be said about heterogeneity: tau2 = 0 and Q = 0, but tauCI, I2, I2CI, typical, Qp and predCrit are NaN.
  *   blocks         one per study, see independentEffects(): the data of the model as independent effects
  */
 export function networkMeta(studies, { method = "REML", ciMethod = "normal", alpha = 0.05 } = {}) {
@@ -256,10 +449,11 @@ export function networkMeta(studies, { method = "REML", ciMethod = "normal", alp
   if (!CI_METHODS.includes(ciMethod)) return noNetwork(`The confidence intervals of a network must be "normal" or "t" (got "${ciMethod}").`);
   if (!(Number.isFinite(alpha) && alpha > 0 && alpha < 1)) return noNetwork(`alpha must be between 0 and 1 (got ${alpha}).`);
   if (!studies.length) return noNetwork(NO_STUDY);
-  for (const { study, arms } of studies) {
+  for (const { study, arms, variances } of studies) {
     const names = arms.map(a => a.treatment), twice = names.find((t, i) => names.indexOf(t) !== i);
     if (twice !== undefined) return noNetwork(`Study "${study}" has more than one arm with the treatment "${twice}". A study can have only one arm per treatment.`);
-    if (arms.length < 2 || !arms.every(a => Number.isFinite(a.yi) && Number.isFinite(a.vi) && a.vi > 0)) return noNetwork(`Study "${study}" cannot be used: it needs at least two arms with complete data.`);
+    const positive = v => Number.isFinite(v) && v > 0, complete = variances ? arms.every(a => arms.every(b => a === b || positive(variances[a.index]?.[b.index]))) : arms.every(a => positive(a.vi));
+    if (arms.length < 2 || !complete || !arms.every(a => Number.isFinite(a.yi))) return noNetwork(`Study "${study}" cannot be used: it needs at least two arms with complete data.`);
   }
 
   // ---- The graph ----
@@ -280,6 +474,7 @@ export function networkMeta(studies, { method = "REML", ciMethod = "normal", alp
   const fixed = regress(Z, y, w0);
   if (!fixed) return tooExtreme();
   const typical = df > 0 ? typicalVariance(w0, Z, fixed.vcov, fixed.free) : NaN, Q = df > 0 ? fixed.Q : 0;
+  const tauCI = df > 0 && found.converged ? qProfileInterval(Z, y, v, df, alpha, typical) : [NaN, NaN];
 
   // ---- Estimates ----
   // One regression for each treatment, against which it gives the effects of all others. From a single one, the SE of a comparison of two others would be a difference
@@ -300,8 +495,8 @@ export function networkMeta(studies, { method = "REML", ciMethod = "normal", alp
     treatments, parts, k, effects, df, designs, direct, theta, vcov, est, se,
     tau2, tau2Boundary: tau2 === 0,
     convergence: { converged: found.converged, iters: found.iters, maxIters: found.maxIters, reason: found.converged ? null : "max_iters", source: "tau2_" + method },
-    I2: 100 * tau2 / (tau2 + typical), typical, Q, Qp: df > 0 ? 1 - chiSquareCDF(Q, df) : NaN,
-    crit: isT ? tCritical(df, alpha) : normalQuantile(1 - alpha / 2), dist: isT ? "t" : "z", noT: ciMethod === "t" && !isT, predCrit: df > 0 ? tCritical(df, alpha) : NaN,
+    tauCI, I2: 100 * tau2 / (tau2 + typical), I2CI: tauCI.map(x => 100 * (x / (x + typical))), typical, Q, Qp: df > 0 ? 1 - chiSquareCDF(Q, df) : NaN,
+    crit: isT ? tCritical(df, alpha) : normalCritical(alpha), dist: isT ? "t" : "z", noT: ciMethod === "t" && !isT, predCrit: df > 0 ? tCritical(df, alpha) : NaN,
     method, ciMethod, alpha, blocks,
   };
 }
@@ -360,10 +555,10 @@ function designTests({ blocks, designs, treatments, df }) {
 // The studies with both treatments: Σwy/Σw of the differences between the two arms, w = 1/(v + τ²): { est, v }
 function directEvidence({ blocks, tau2 }, a, b) {
   let sum = 0, weights = 0;
-  for (const { arms, shared } of blocks) {
-    const p = arms.find(x => x.t === a), q = arms.find(x => x.t === b);
+  for (const block of blocks) {
+    const p = block.arms.find(x => x.t === a), q = block.arms.find(x => x.t === b);
     if (!p || !q) continue;
-    const y = p.yi - q.yi, w = 1 / (p.vi + q.vi + shared * y * y + tau2);
+    const y = p.yi - q.yi, w = 1 / (pairVariance(block, p, q, y) + tau2);
     sum += w * y; weights += w;
   }
   return { est: sum / weights, v: 1 / weights };
@@ -371,7 +566,7 @@ function directEvidence({ blocks, tau2 }, a, b) {
 
 // Everything else that the studies say about a minus b, δ: { est, v, linked }. est and v are NaN if that is nothing.
 // Studies without both arms give their independent effects. In a study with both and more arms, contrast i of the others is made independent of the difference d between the two:
-// cᵢ − γᵢd, with γᵢ = Cov(cᵢ, d)/Var(d). The arms have the variances vᵢ + τ²/2 here, which is the model with V + τ²B.
+// cᵢ − γᵢd, with γᵢ = Cov(cᵢ, d)/Var(d).
 //
 // linked: are the two compared by other studies, or does a third treatment of a study with both belong to the studies that a or b belongs to? If not, a treatment (or a group of
 // treatments that other studies compare) is only tied to a weighted mean of a and b, which says nothing about δ, or only because the weights in two studies are not the same
@@ -383,22 +578,20 @@ function indirectEvidence({ blocks, tau2, treatments: { length: t } }, a, b) {
   partsOf(without.map(x => x.set), t).forEach((p, i) => p.forEach(j => { part[j] = i; }));
   const linked = inLoop() || multi.some(({ set }) => set.some(j => j !== a && j !== b && (part[j] === part[a] || part[j] === part[b])));
 
-  // Covariance of two contrasts [p, q], p minus q, of the arms of a study
-  const covariance = shared => ([p, q], [r, s]) => (p === r) * (p.vi + tau2 / 2) + (q === s) * (q.vi + tau2 / 2) - (p === s) * (p.vi + tau2 / 2) - (q === r) * (q.vi + tau2 / 2) + shared * (p.yi - q.yi) * (r.yi - s.yi);
   // The effect of treatment j is the coefficient of its own + mean[j]·δ; for a and b only the second part
   const mean = Array(t).fill(NaN);
   part.forEach((p, j) => { if (inLoop()) mean[j] = +(j === a); else if (p === part[a]) mean[j] = 1; else if (p === part[b]) mean[j] = 0; });
-  for (const { arms, shared } of multi) {
-    const cov = covariance(shared), of = j => arms.find(x => x.t === j), d = [of(a), of(b)];
+  for (const block of multi) {
+    const { arms } = block, cov = covarianceOf(block, tau2), of = j => arms.find(x => x.t === j), d = [of(a), of(b)];
     for (const x of arms) if (Number.isNaN(mean[x.t])) { const weight = cov([x, d[1]], d) / cov(d, d); part.forEach((p, j) => { if (p === part[x.t]) mean[j] = weight; }); }
   }
 
   const others = upTo(t).filter(j => j !== a && j !== b), X = designMatrix(without, others), y = without.flatMap(x => x.y), w = without.flatMap(x => x.v.map(v => 1 / (v + tau2)));
   const own = without.flatMap(({ set, C }) => C.map(c => inLoop() && set.includes(a) ? c[set.indexOf(a)] : 0));
   X.forEach((row, i) => row.push(own[i]));
-  for (const { arms, shared } of multi) {
+  for (const block of multi) {
     // The contrasts: the less precise of a and b against the other one, then every other arm against the most precise arm. So no variance is a small difference of large numbers
-    const cov = covariance(shared), [near, far] = arms.filter(x => x.t === a || x.t === b), d = [far, near], sign = far.t === a ? 1 : -1, contrasts = arms.slice(1).filter(x => x !== far).map(x => [x, arms[0]]);
+    const { arms } = block, cov = covarianceOf(block, tau2), [near, far] = arms.filter(x => x.t === a || x.t === b), d = [far, near], sign = far.t === a ? 1 : -1, contrasts = arms.slice(1).filter(x => x !== far).map(x => [x, arms[0]]);
     const variance = cov(d, d), gamma = contrasts.map(c => cov(c, d) / variance), L = cholFactor(contrasts.map((c, i) => contrasts.map((e, j) => cov(c, e) - gamma[i] * cov(e, d))));
     if (!L) return { est: NaN, v: NaN, linked };
     const data = contrasts.map(([p, q], i) => [p.yi - q.yi - gamma[i] * (far.yi - near.yi), ...others.map(j => (p.t === j) - (q.t === j)), mean[p.t] - mean[q.t] - sign * gamma[i]]);
@@ -470,4 +663,109 @@ export function networkRanking(res, smallIsGood) {
   const others = res.treatments.length - 1, rounded = x => Math.round(x * 1e12);
   const ranking = res.est.map((row, a) => ({ treatment: a, score: row.reduce((s, est, b) => b === a ? s : s + upperTail(res, (smallIsGood ? est : -est) / res.se[a][b]), 0) / others }));
   return { smallIsGood, ranking: ranking.sort((p, q) => rounded(q.score) - rounded(p.score) || p.treatment - q.treatment) };
+}
+
+// ================= FUNNEL PLOT =================
+/**
+ * The comparison-adjusted funnel plot (Chaimani et al. 2013): one point per pair of arms of every study, and Egger's regression as a test of small-study effects.
+ * @param {Object} res - from networkMeta()
+ * @param {{ comparisons?: "reference"|"all", reference?: number }} [opts] - "reference": only the comparisons with this treatment (its position in `treatments`), as the effect of the other
+ *   one minus that of the reference. "all": every comparison, as the effect of the treatment that comes later in the table minus that of the earlier one
+ * @returns {Object}
+ *   error         absent, or why there is no plot: an error of res, or an option that cannot be used. points and comparisons are then empty, and all numbers NaN. Without convergence of τ²
+ *                 there is a plot, as there are the other results: the numbers are those of the last step
+ *   choice, reference     as in opts; reference is null with "all"
+ *   points        { study, name, a, b, effect, centre, x, se }: study is the position in `studies` and name its name; the effect is a minus b, treatments as numbers, on the scale of the
+ *                 analysis; centre is the direct estimate of the comparison, x = effect − centre, and se the SE of the effect without τ². By study
+ *   comparisons   { a, b, k, direct, seDirect, alone }: k studies compare the two, direct is their pooled effect (weights 1/(se² + τ²), as in networkInconsistency()).
+ *                 alone: only one study, so that x is 0, whatever the study found
+ *   counts        { studies, points, comparisons, alone }: studies with a point, and comparisons with one study
+ *   test          { k, points, est, se, t, df, p, slope, reason }: k studies, and the intercept of the regression of x/se on 1/se. est > 0: small studies favour larger x. The line in the plot is
+ *                 x = slope + est·se. The SE is robust (CR2, a study is a cluster), with Satterthwaite df. If there is a reason, there is no test and the numbers are NaN:
+ *                   "few_studies"     fewer than 3 studies
+ *                   "all_zero"        every point is at 0
+ *                   "one_difference"  only one comparison has more than one study, and it has two. Their points are then d·w₂/(w₁ + w₂) and −d·w₁/(w₁ + w₂) and all others are 0, so |t|, df
+ *                                     and p are the same for every difference d between the two studies: they show only the SEs and τ²
+ *                   "equal_se"        all SEs are equal
+ *                   "undetermined"    without one of the studies the intercept could not be estimated, as with equal SEs in all others
+ *                   "uninformative"   |t|, df and p would be the same for any other effects in the same studies, with these SEs and τ²: the general form of "one_difference", see
+ *                                     dependsOnEffects(). For example if the SEs are equal within every comparison with more than one study: then the intercept is always 0
+ *                   "no_variance"     no residuals: all points are on a line
+ *                   "extreme"         the numbers are too extreme to calculate with
+ */
+export function networkFunnel(res, { comparisons: choice = "reference", reference = 0 } = {}) {
+  const noTest = { k: NaN, points: NaN, est: NaN, se: NaN, t: NaN, df: NaN, p: NaN, slope: NaN, reason: null };
+  const none = error => ({ error, choice, reference: choice === "all" ? null : reference, points: [], comparisons: [], counts: { studies: NaN, points: NaN, comparisons: NaN, alone: NaN }, test: noTest });
+  if (res.error) return none(res.error);
+  if (choice !== "reference" && choice !== "all") return none(`The comparisons of the funnel plot must be "reference" or "all" (got "${choice}").`);
+  const t = res.treatments.length;
+  if (choice === "reference" && !(Number.isInteger(reference) && reference >= 0 && reference < t)) return none(`The reference of the funnel plot is not one of the treatments (got ${reference}).`);
+
+  const comparisons = [], of = new Map();
+  for (let b = 0; b < t; b++) for (let a = 0; a < t; a++) if (res.direct[a][b] && (choice === "all" ? a > b : b === reference)) {
+    const k = res.direct[a][b], { est, v } = directEvidence(res, a, b), comparison = { a, b, k, direct: est, seDirect: Math.sqrt(v), alone: k === 1 };
+    comparisons.push(comparison); of.set(a * t + b, comparison);
+  }
+  const points = [], sizes = [];                                              // sizes: of the two numbers of which an effect is the difference
+  res.blocks.forEach((block, study) => {
+    const arms = [...block.arms].sort((p, q) => p.t - q.t);
+    for (const q of arms) for (const p of arms) {
+      const c = of.get(p.t * t + q.t);
+      if (!c) continue;
+      const effect = p.yi - q.yi, centre = c.alone ? effect : c.direct;
+      sizes.push(Math.abs(p.yi) + Math.abs(q.yi));
+      points.push({ study, name: block.study, a: c.a, b: c.b, effect, centre, x: effect - centre, se: Math.sqrt(pairVariance(block, p, q, effect)) });
+    }
+  });
+  if (!points.every(p => Number.isFinite(p.x) && Number.isFinite(p.se) && p.se > 0)) return none("The funnel plot could not be calculated: the numbers are too extreme.");
+  const counts = { studies: new Set(points.map(p => p.study)).size, points: points.length, comparisons: comparisons.length, alone: comparisons.filter(c => c.alone).length };
+  return { choice, reference: choice === "all" ? null : reference, points, comparisons, counts, test: { ...noTest, k: counts.studies, points: counts.points, ...smallStudyTest(points, comparisons, counts.studies, sizes, res.tau2) } };
+}
+
+// Egger's regression of points with these x: { singularMatrix } with equal SEs, { error }, or the numbers of the test, NaN if there are none, and `undetermined`.
+// The robust SE is that of the regression of x/SE on 1/SE without weights. As a regression of x on SE with the weights 1/SE² it is the same fit, but CR2 would give another SE for a study with
+// several points (see _addRobust() in pubbias.js, where it is that one).
+function eggerOf(points, xs) {
+  const { intercept: est, slope, singularMatrix } = eggerTest(points.map(({ se }, i) => ({ yi: xs[i], se })));
+  if (singularMatrix) return { singularMatrix };
+  const rob = robustWlsResult(points.map(({ se }) => [1, 1 / se]), points.map(() => 1), points.map(({ se }, i) => xs[i] / se), [est, slope], points.map(p => String(p.study)), { correction: "CR2" });
+  if (rob.error) return { error: rob.error };
+  return { est, se: rob.robustSE[0], t: rob.robustZ[0], df: rob.robustDf[0], p: rob.robustP[0], slope, undetermined: rob.robustUndetermined[0] };
+}
+
+// Would other effects, in the same studies and with the same SEs and τ², give another |t|? df depends on the SEs only, so if not, p says nothing about the effects.
+// The intercept and the parts of its robust SE (one per study, whose squares are summed) are linear in the effects. So t² is a ratio of two quadratic forms: if it is not the same for all
+// effects, it differs between any two sets but for coincidences. Three fixed sets are tried, through the same code as the test itself; the first two nearly always settle it.
+// In each, every arm gets a random value of the size of the SE of its most precise pair, so that no x/SE is far larger than the others, and the points are centred like the real ones.
+// The limit is 1e-6 in |t| (relative if it is above 1): rounding errors, also of SEs calculated from CIs, change it by less than 1e-12. SEs that are nearly equal change it by about as much
+// as they differ, relatively: 1e-3 for the third digit.
+function dependsOnEffects(points, comparisons, tau2) {
+  let state = 1;
+  const random = () => { state = state * 48271 % 2147483647; return state / 2147483647 - 0.5; };       // Park & Miller; exact, so the same everywhere
+  const arms = new Map(), key = (p, t) => `${p.study} ${t}`, of = new Map(comparisons.map(c => [`${c.a} ${c.b}`, c]));
+  for (const p of points) for (const t of [p.a, p.b]) arms.set(key(p, t), Math.min(p.se, arms.get(key(p, t)) ?? Infinity));
+  const otherT = () => {
+    const value = new Map([...arms].map(([arm, size]) => [arm, size * random()])), sums = new Map(comparisons.map(c => [c, [0, 0]]));
+    const effects = points.map(p => value.get(key(p, p.a)) - value.get(key(p, p.b))), own = points.map(p => of.get(`${p.a} ${p.b}`));
+    points.forEach(({ se }, i) => { const sum = sums.get(own[i]), w = 1 / (se * se + tau2); sum[0] += w * effects[i]; sum[1] += w; });
+    return Math.abs(eggerOf(points, effects.map((y, i) => { const [wy, w] = sums.get(own[i]); return own[i].alone ? 0 : y - wy / w; })).t);
+  };
+  const first = otherT();
+  for (let i = 0; i < 2; i++) if (!(Math.abs(otherT() - first) <= 1e-6 * Math.max(1, first))) return true;       // also if there is no t, because no effects leave a residual
+  return false;
+}
+
+// The test of networkFunnel(): its numbers, or the reason why there is none. Every limit is relative, also those of eggerTest() and robustOf(): nothing depends on the unit.
+function smallStudyTest(points, comparisons, studies, sizes, tau2) {
+  if (studies < 3) return { reason: "few_studies" };
+  // Zero, but for the rounding errors of the effect, a difference between two numbers of this size
+  if (points.every(({ x, se }, i) => Math.abs(x) <= Math.max(1e-10 * se, 1e-14 * sizes[i]))) return { reason: "all_zero" };
+  if (comparisons.reduce((s, c) => s + c.k - 1, 0) === 1) return { reason: "one_difference" };
+  const { singularMatrix, error, undetermined, ...test } = eggerOf(points, points.map(p => p.x));
+  if (singularMatrix) return { reason: "equal_se" };
+  if (error) return { reason: "extreme" };
+  if (undetermined) return { reason: "undetermined" };
+  if (!dependsOnEffects(points, comparisons, tau2)) return { reason: "uninformative" };
+  if (Number.isNaN(test.se) && Number.isFinite(test.est)) return { reason: "no_variance" };
+  return Object.values(test).every(Number.isFinite) ? test : { reason: "extreme" };
 }

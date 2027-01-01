@@ -542,7 +542,7 @@ async function checkPlotSheet(t) {
         const failed = sheet.drawSheet(Object.keys(sheet.DATA), [theme]);
         return { plots: document.querySelectorAll("#plotSheet svg").length, problems: [...failed, ...sheet.auditSheet()] };
       }, theme);
-      if (plots < 278) await t.fail("plots", `${theme}: only ${plots} plots were drawn`, page);
+      if (plots < 689) await t.fail("plots", `${theme}: only ${plots} plots were drawn`, page);
       for (const problem of problems.slice(0, 10)) await t.fail("plots", problem, page);
       if (problems.length > 10) await t.fail("plots", `${theme}: and ${problems.length - 10} more`);
     } catch (e) { await t.fail("plots", `${theme}: ${e.message}`, page); }
@@ -575,7 +575,7 @@ async function checkPNG(t) {
     // The two plots of Network mode, through their own buttons: a picture of 3 times their size, with something in it
     await fillNetwork(page);
     await page.run();
-    for (const id of ["networkGraph", "networkForestPlot"]) {
+    for (const id of ["networkGraph", "networkForestPlot", "networkFunnelPlot"]) {
       const got = await page.evaluate(async id => {
         let blob = null;
         URL.createObjectURL = b => { if (b.type === "image/png") blob = b; return "#"; };
@@ -781,6 +781,13 @@ async function checkNoSidewaysScroll(t) {
         .filter(box => box.checkVisibility() && box.scrollWidth > box.clientWidth + 1)
         .map(box => [box.parentElement.id, Math.round(100 * box.querySelector("tbody tr th")?.getBoundingClientRect().width / box.clientWidth)]).filter(([, percent]) => percent > 50));
       for (const [id, percent] of covered) await t.fail("page-scroll", `${width} px, network results: the names take ${percent}% of the table in #${id}`, page);
+      await page.clickOn("#toggleInput");
+      await fillEffects(page);
+      await look(page, width, "reported effects");
+      await page.run();
+      await page.openSections();
+      await look(page, width, "results of reported effects");
+      await checkSvgText(t, page, `${width} px, results of reported effects`, "page-scroll");
     } catch (e) { await t.fail("page-scroll", `${width} px: ${e.message}`, page); }
     await checkNoErrors(t, page, `${width} px, console`, "page-scroll");
     await page.close();
@@ -1156,13 +1163,23 @@ async function checkSavedWork(t) {
     await fillNetwork(page, arms, { measure: "MD", direction: "large" });
     for (const [id, value] of [["netMethod", "DL"], ["netCiMethod", "t"], ["netCiLevel", "90"], ["netReference", "B"]]) await page.setValue(`#${id}`, value);
     const state = () => [document.getElementById("modeNetwork").getAttribute("aria-pressed"),
-      ...["netMeasure", "netMethod", "netCiMethod", "netCiLevel", "netReference", "netDirection"].map(id => document.getElementById(id).value)];
+      ...["netMeasure", "netData", "netMethod", "netCiMethod", "netCiLevel", "netReference", "netDirection"].map(id => document.getElementById(id).value)];
     const before = [await page.evaluate(state), await page.evaluate(readNetwork)];
-    sameAs("the network settings", before[0], ["true", "MD", "DL", "t", "90", "B", "large"]);
+    sameAs("the network settings", before[0], ["true", "MD", "arms", "DL", "t", "90", "B", "large"]);
     await settle();
     await page.reload();
     await sleep(300);
     sameAs("a network after a reload", [await page.evaluate(state), await page.evaluate(readNetwork)], before);
+    // Both kinds of data, with hazard ratios, for which the menu is locked
+    await fillEffects(page, EFFECT_ROWS.slice(0, 3));
+    const effects = [await page.evaluate(state), await page.evaluate(readNetwork)];
+    await settle();
+    await page.reload();
+    await sleep(300);
+    sameAs("reported effects after a reload", [await page.evaluate(state), await page.evaluate(readNetwork)], effects);
+    sameAs("  with the menu locked", await page.evaluate(() => [document.getElementById("netData").disabled, document.getElementById("netDataLock").checkVisibility()]), [true, true]);
+    for (const [id, value] of [["netMeasure", "MD"], ["netData", "arms"], ["netDirection", "large"]]) await page.setValue(`#${id}`, value);
+    sameAs("  and the arms beside them", await page.evaluate(readNetwork), before[1]);
     await page.setValue("#netMethod", "PM");                              // this tab has work of its own again
     await settle();
 
@@ -1502,7 +1519,7 @@ function describeElements() {
     const table = el.closest("#inputTable, #mvTable, #netTable"), cell = el.closest("td");
     if (table && cell && el.matches("input, button") && !el.closest("tr").classList.contains("row-pending-delete")) {
       const row = el.closest("tr"), rows = [...table.querySelectorAll("tr")].slice(1).filter(r => !r.classList.contains("row-pending-delete"));
-      const names = table.id === "inputTable" ? 1 : 2;                    // the cells that say which row it is
+      const names = table.id === "inputTable" ? 1 : table.dataset.data === "effects" ? 3 : 2;   // the cells that say which row it is
       const ids = [...row.cells].slice(0, names).map(c => c.querySelector("input").value.trim()).filter(Boolean);
       const ownId = cell.cellIndex < names;
       info.cell = { column: el.matches("input") ? textWithout(table.querySelector("tr").cells[cell.cellIndex], "button") : "",
@@ -1810,6 +1827,16 @@ async function visitNetwork(page, popovers, click, look) {
   await page.evaluate(() => { document.getElementById("appLayout").scrollBy(0, 900); });
   await sleep(350);
   await look("network results, scrolled");
+  await click("#toggleInput");
+  await fillEffects(page);
+  await look("network input, reported effects");
+  await click('.help-btn[data-help="net.data"]');
+  await look("network help on the data");
+  await page.press("Escape");
+  await page.run();
+  await page.openSections();
+  await sleep(800);
+  await look("network results of reported effects");
 }
 
 const AUDIT_CSV = "study,m1,sd1,n1,m2,sd2,n2,year,note\nA,1,1,20,0,1,20,2001,x\nB,2,1,25,1,1,25,2002,y\n";
@@ -1936,7 +1963,7 @@ function keyboard(t, page) {
 // point, the tooltip and the focus ring follow, and neither the page nor the forest plot moves
 // What has points, what has pages (with its menu of the page size and its bar), and in which the arrow keys are tried
 const STANDARD_PLOTS = { paged: "forestPlot", size: "forestPageSize", nav: "forestNav", needed: ["forestPlot", "funnelPlot", "caterpillarPlot"], walk: ["forestPlot", "caterpillarPlot"] };
-const NETWORK_PLOTS = { paged: "networkForestPlot", size: "netForestPageSize", nav: "netForestNav", needed: ["networkGraph", "networkForestPlot"], walk: ["networkGraph", "networkForestPlot"] };
+const NETWORK_PLOTS = { paged: "networkForestPlot", size: "netForestPageSize", nav: "netForestNav", needed: ["networkGraph", "networkForestPlot", "networkFunnelPlot"], walk: ["networkGraph", "networkForestPlot", "networkFunnelPlot"] };
 
 async function pointsByKeys(t, page, kb, { paged, size: sizeId, nav, needed, walk } = STANDARD_PLOTS) {
   await page.evaluate(colourTools);
@@ -2291,6 +2318,26 @@ async function checkKeyboard(t, dir) {
       await kn.press("Enter");
       await kn.expect("the network table brought back", "#netTable input");
     });
+    await kn.step("reported effects", async () => {
+      await fillNetwork(net, NETWORK_ARMS);
+      await kn.key("#netData", "ArrowDown");
+      await kn.expect("the data changed with a key", "#netData");
+      await fillEffects(net);
+      await kn.focus("#netMeasure");
+      await kn.press("Tab");
+      await kn.press("Tab");
+      await kn.check("Tab stops at the menu that hazard ratios lock", () => document.activeElement.id !== "netData" && document.getElementById("netData").disabled);
+      await kn.focus(cell(3, 7));
+      await kn.press("ArrowUp", { alt: true });
+      await kn.expect("reported effects, Alt+ArrowUp", cell(2, 7));
+      await kn.key("#netTableBody tr:nth-child(2) .remove-btn");
+      await kn.expect("a comparison removed with Enter", "#undoToastBtn");
+      await kn.press("Enter");
+      await kn.expect("Undo of a comparison", "#netTableBody .remove-btn");
+      await kn.focus("#netAddRow");
+      const visited = await tabThrough(t, net, "reported effects", seen);
+      if (visited < 9 * EFFECT_ROWS.length) await t.fail("keyboard", `Tab reaches ${visited} stops with reported effects`, net);
+    });
     await kn.step("network results", async () => {
       await fillNetwork(net, NETWORK_ARMS);
       await kn.key("#run");
@@ -2489,10 +2536,25 @@ const NETWORK_ROWS = [...NETWORK_ARMS, { study: "A study with one arm", treatmen
   ...["Placebo", "SSRI", "TCA"].map(treatment => ({ study: LONG.word, treatment, events: treatment === "TCA" ? "many" : "5", n: "20" }))];
 const NETWORK_CSV = join(ROOT, "comparisons/data/network_data.csv");
 
-// Switches to Network mode and types these rows, { field: text }, into its table
-async function fillNetwork(page, rows = NETWORK_ROWS, { measure = "OR", direction = "small" } = {}) {
+// Reported effects: hazard ratios with a CI or an SE, long names, and every message about a study that is left out or does not fit
+const EFFECT_ROWS = [
+  [LONG.study, "A", "D", "0.72", "0.55", "0.94"], ["Two", "B", "D", "0.81", "0.64", "1.03"], ["Three", "A", "B", "0.90", "", "", "0.14"],
+  ["Three arms", "A", "B", "0.95", "0.70", "1.29"], ["Three arms", "A", "C", "0.60", "0.44", "0.82"], ["Three arms", "B", "C", "1.10", "0.80", "1.51"],
+  ["No upper limit", "C", "D", "1.05", "0.80"], ["Outside its CI", "C", "D", "0.90", "0.95", "1.30"], ["SE and CI differ", "B", "D", "0.80", "0.60", "1.07", "0.30"],
+  ["A pair missing", "A", "B", "0.90", "0.70", "1.16"], ["A pair missing", "A", "D", "0.75", "0.58", "0.97"], [LONG.word, "A", "D", "-0.2", "", "", "0.1"],
+  ["SEs that contradict", "A", "B", "0.9", "", "", "0.1"], ["SEs that contradict", "A", "C", "0.8", "", "", "0.9"], ["SEs that contradict", "B", "C", "0.9", "", "", "0.1"],
+].map(([study, a, b, effect, ci_lo = "", ci_hi = "", se = ""]) => {
+  const names = { A: Object.values(NETWORK_NAMES)[0], B: Object.values(NETWORK_NAMES)[1], C: "Drug C", D: "Placebo" };
+  return { study, treat1: names[a], treat2: names[b], effect, ci_lo, ci_hi, se };
+});
+
+// Switches to Network mode and types these rows, { field: text }, into its table of study arms or of reported effects
+const fillNetwork = (page, rows = NETWORK_ROWS, { measure = "OR", direction = "small" } = {}) => typeNetwork(page, "arms", rows, measure, direction);
+const fillEffects = (page, rows = EFFECT_ROWS, { measure = "HR", direction = "small" } = {}) => typeNetwork(page, "effects", rows, measure, direction);
+async function typeNetwork(page, data, rows, measure, direction) {
   await page.evaluate(() => document.getElementById("modeNetwork").click());
   await page.setValue("#netMeasure", measure);
+  if (await page.evaluate(() => document.getElementById("netData").value) !== data) await page.setValue("#netData", data);
   await page.evaluate(rows => {
     const body = document.getElementById("netTableBody");
     body.replaceChildren();
@@ -2652,6 +2714,17 @@ async function visitPanels(page, csv, look) {
     await sleep(350);
     await look(`network results, ${what}`);
   }
+  await click("#toggleInput");
+  await fillEffects(page);
+  await toTop();
+  await look("reported effects");
+  await page.evaluate(() => document.getElementById("netValidationWarnings").scrollIntoView({ block: "end" }));
+  await look("reported effects, the messages");
+  await page.run();
+  await page.openSections();
+  await page.evaluate(() => document.getElementById("netStudySection").scrollIntoView({ block: "start", behavior: "instant" }));
+  await sleep(350);
+  await look("results of reported effects");
 }
 
 const SIZES = [
@@ -2687,7 +2760,7 @@ async function checkFit(t, dir, sizes) {
 
 // check "large-text": the same, with every font twice as large, as "zoom text only" does: input and results
 async function checkLargeText(t) {
-  const views = [{ width: 390, height: 844 }, { width: 1366, height: 768 }].flatMap(size => [["", longData], ["network, ", fillNetwork]].map(view => [size, ...view]));
+  const views = [{ width: 390, height: 844 }, { width: 1366, height: 768 }].flatMap(size => [["", longData], ["network, ", fillNetwork], ["reported effects, ", fillEffects]].map(view => [size, ...view]));
   await Promise.all(views.map(async ([size, kind, fill]) => {
     const page = await Page.open(t.browser, t.url, size);
     const enlarge = () => page.evaluate(() => {
@@ -2751,7 +2824,7 @@ async function checkTap(t) {
   await fillNetwork(page);
   await page.run();
   await page.openSections();
-  await points(["#networkGraph circle[tabindex]", "#networkForestPlot rect[tabindex]"]);
+  await points(["#networkGraph circle[tabindex]", "#networkForestPlot rect[tabindex]", "#networkFunnelPlot .funnel-point[tabindex]"]);
   await checkNoErrors(t, page, "console", "tap");
   await page.close();
 }

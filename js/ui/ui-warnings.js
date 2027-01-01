@@ -6,6 +6,7 @@
 // and glyph conventions stay identical across modes.
 // =============================================================================
 
+import { fmtEst, fmtSE } from "../core/format.js";
 import { escapeHTML } from "../core/utils-html.js";
 import { announceSettled } from "./ui-a11y.js";
 
@@ -35,6 +36,7 @@ export const EMPTY_HINT    = "Type one study per row, or import a CSV file. Then
 export const EMPTY_HINT_MV = "Type one row per study and outcome, or import a CSV file. Then click Run.";
 
 export const EMPTY_HINT_NETWORK = "Type one row per study and treatment, or import a CSV file. Then click Run.";
+export const EMPTY_HINT_EFFECTS = "Type one row per comparison, or import a CSV file. Then click Run.";
 
 // Below the rows that are left out, if one of them lacks only a mean or SD of a group
 export const CONVERT_HINT = "Does a study report a median, SE or CI instead of a mean or SD? Click ± in its row to enter it.";
@@ -76,7 +78,19 @@ export const msgKept = (keys, groups = [], by = "effect type") => [
 
 // ── Network mode ──
 const quoted = names => listed(names.map(name => `“${escapeHTML(name)}”`));
-const RATIOS = { OR: "odds ratio", RR: "risk ratio", IRR: "rate ratio" };
+const RATIOS = { OR: "odds ratio", RR: "risk ratio", IRR: "rate ratio", HR: "hazard ratio" };
+const isRatio = measure => Object.hasOwn(RATIOS, measure);
+
+// Why a file with one row per comparison cannot be imported: its column of the effect is te or yi, and the measure is a ratio. column: its name. Plain text
+export const msgLogColumn = (column, measure) =>
+  `The file cannot be imported as ${RATIOS[measure]}s: in files like this, the column “${column}” holds the logarithms of ratios, and this table needs the ${measure} itself. If the numbers are differences, choose RD, MD or SMD under Measure. If you have the ratios, put them in a column named “${measure.toLowerCase()}”, with their CI as ratios or the SE of their logarithm.`;
+
+// Rows of the kind of data that is not shown. data: their kind; locked: the measure allows only the other one
+export const msgRowsNotShown = (count, data, locked) => {
+  const [one, name] = [count === 1, data === "arms" ? "study arms" : "reported effects"];
+  const choose = `choose ${data === "arms" ? "Study arms" : "Reported effects"} under Data`;
+  return `${count} ${one ? "row" : "rows"} of ${name} ${one ? "is" : "are"} kept but not shown. To see ${one ? "it" : "them"}, ${locked ? `first choose another measure, then ${choose}` : choose}.`;
+};
 
 export const msgArmTwice = (study, treatment) =>
   `${escapeHTML(study)}: more than one row with the treatment “${escapeHTML(treatment)}”. A study can have only one arm per treatment.`;
@@ -93,6 +107,37 @@ export const msgStudyLeftOut = (study, reason, measure) => `${escapeHTML(study)}
 // forReport, here and below: the text for a report, which cannot say what to do on the page
 export const msgArmLeftOut = (label, reason) => `${escapeHTML(label)}: ${escapeHTML(reason)}. This arm is left out.`;
 
+// Reported effects, one row per comparison. A row that cannot be used leaves its whole study out; alone: is it the only row of its study?
+export const msgRowLeftOut = (label, reason) => `${escapeHTML(label)}: ${escapeHTML(reason)}. This comparison is left out.`;
+export const msgBadComparison = (label, reason, alone) =>
+  `${escapeHTML(label)}: ${escapeHTML(reason)}. This study is left out${alone ? "" : ", because one of its comparisons cannot be used"}.`;
+
+export const msgPairTwice = (study, a, b) =>
+  `${escapeHTML(study)}: more than one row compares “${escapeHTML(a)}” and “${escapeHTML(b)}”. A study can have only one row for a pair of treatments, in either direction.`;
+
+// Why a study is left out. Plain text. left: an entry of leftOut of networkContrasts() in network.js, its `rows` being { pair: "A vs B", effect, ci_lo, ci_hi, se: as typed, seCI }[]
+export function effectsLeftOutReason({ reason, rows, missing, arms }, measure) {
+  const MOST = 6, each = text => rows.map(text).join("; ");
+  const some = names => names.length <= MOST ? listed(names) : `${names.slice(0, MOST).join(", ")} and ${names.length - MOST} other ${names.length - MOST === 1 ? "pair" : "pairs"}`;
+  switch (reason) {
+    case "outside_ci": return each(r => `the ${measure} of ${r.pair}, ${r.effect}, is outside its 95% CI (${r.ci_lo} to ${r.ci_hi})`);
+    case "se_differs": return each(r => `the SE and the 95% CI of ${r.pair} differ by more than 10%: the SE is ${r.se}, but the CI (${r.ci_lo} to ${r.ci_hi}) gives an SE of ${fmtSE(r.seCI)}${isRatio(measure) ? ` for the logarithm of the ${measure}` : ""}`);
+    case "missing_pair": return `there is no row for ${some(missing.map(pair => pair.join(" vs ")))}, and a study needs a row for every pair of its treatments`;
+    case "contradictory": return `the SEs of its comparisons (${listed(arms)}) contradict each other, because of a wrong number or of rounding: one study cannot have them all`;
+    case "extreme": return `the numbers of ${listed(rows.map(r => r.pair))} are too large or too small to calculate with`;
+  }
+}
+const LEFT_OUT_ADVICE = {
+  se_differs: measure => ` Correct them, or clear one of the two: the SE or both limits of the CI. The other is then used.${isRatio(measure) ? ` The SE must be that of the logarithm of the ${measure}.` : ""}`,
+  contradictory: () => " Check the SEs and CIs, and type them with more decimals if the study gives them.",
+};
+export const msgEffectsLeftOut = (left, measure, forReport = false) =>
+  `${escapeHTML(left.study)}: ${escapeHTML(effectsLeftOutReason(left, measure))}. This study is left out.${forReport ? "" : LEFT_OUT_ADVICE[left.reason]?.(measure) ?? ""}`;
+
+// studies: { study, misfit }[]
+export const msgMisfits = studies =>
+  `In a study with three treatments or more, the effect of one pair follows from the effects of the others. Here they do not fit together, by more than rounding to two decimals explains: ${studies.map(s => `${escapeHTML(s.study)} (up to ${fmtEst(s.misfit)} SE)`).join(", ")}. ${studies.length === 1 ? "The study is" : "These studies are"} used, with the effects that fit the reported ones best. Check the values.`;
+
 export const msgTreatmentsLeftOut = names =>
   `Not in the network, because no study that is used has ${names.length === 1 ? "it" : "them"}: ${names.map(escapeHTML).join(", ")}.`;
 
@@ -107,7 +152,7 @@ export const msgLowVariances = studies =>
   `The variance is set to 1e-8, the lowest that the app uses, and the study can get a very large weight: ${studies.map(escapeHTML).join(", ")}.`;
 
 export const msgTwoTreatments = (forReport = false) =>
-  `The network has only two treatments, so this is an ordinary meta-analysis.${forReport ? "" : " Standard mode has more for it, such as tests for publication bias."}`;
+  `The network has only two treatments, so this is an ordinary meta-analysis.${forReport ? "" : " Standard mode has more for it, such as more tests for small-study effects."}`;
 
 export const msgNoReference = (chosen, used, inTable, forReport = false) =>
   `The reference treatment “${escapeHTML(chosen)}” is ${inTable ? "in no study that is used" : forReport ? "not in the data" : "not in the table"}. The results use “${escapeHTML(used)}” instead${forReport ? "" : ", until you choose another one"}.`;

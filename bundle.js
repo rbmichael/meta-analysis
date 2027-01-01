@@ -543,7 +543,7 @@ var App = (() => {
     console.warn("Unknown effect type in transformEffect:", type);
     return x;
   }
-  var modValue, withoutNoise, fromArcsine, _tCriticalCache, _phi, cornerExponent, _clamp01, _TRANSFORMS;
+  var modValue, withoutNoise, fromArcsine, _tCriticalCache, _phi, cornerExponent, normalCritical, _clamp01, _TRANSFORMS;
   var init_utils = __esm({
     "js/core/utils.js"() {
       init_constants();
@@ -554,6 +554,7 @@ var App = (() => {
       _tCriticalCache = /* @__PURE__ */ new Map();
       _phi = (x) => Math.exp(-x * x / 2) / Math.sqrt(2 * Math.PI);
       cornerExponent = (h, k, t) => ((k - h) / Math.sin(t)) ** 2 / 2 + h * k / (1 + Math.cos(t));
+      normalCritical = (alpha) => -quantileOfTails(alpha / 2, 1 - alpha / 2);
       _clamp01 = (v) => Math.min(1, Math.max(0, v));
       _TRANSFORMS = {
         // Log-scale ratio measures → exp(yi)
@@ -4126,8 +4127,8 @@ var App = (() => {
             sum2 += w[j] * Math.exp(-v * v / 2);
           }
         }
-        const above = normalSF((hi - m) / sd), below = normalSF((hi + m) / sd);
-        return sum2 / sd + (sides === 2 ? w[n] * (above + below) + (lo > 0 ? w[n + 1] * (normalSF((m - lo) / sd) - normalSF((m + lo) / sd)) : 0) : w[n] * above + w[n + 1] * below);
+        const above2 = normalSF((hi - m) / sd), below = normalSF((hi + m) / sd);
+        return sum2 / sd + (sides === 2 ? w[n] * (above2 + below) + (lo > 0 ? w[n + 1] * (normalSF((m - lo) / sd) - normalSF((m + lo) / sd)) : 0) : w[n] * above2 + w[n + 1] * below);
       };
       return { logMax, mean: mean2 };
     };
@@ -4719,12 +4720,12 @@ var App = (() => {
     if (a === lo) return { saturated: 0, end: -1, home: -Math.log(step(lo)), at };
     if (a === hi) return { saturated: 0, end: 1, home: -Math.log(step(hi - 1)), at };
     const out2 = [0, 0, 0];
-    let home = Math.log((a + 0.5) * (n2 - c + 0.5) / ((n1 - a + 0.5) * (c + 0.5))), below = -Infinity, above = Infinity, last = Infinity;
+    let home = Math.log((a + 0.5) * (n2 - c + 0.5) / ((n1 - a + 0.5) * (c + 0.5))), below = -Infinity, above2 = Infinity, last = Infinity;
     for (let i = 0; i < MAX_ITER; i++) {
       at(home, out2);
       if (out2[1] > 0) below = home;
-      else above = home;
-      const step2 = Math.max(-2, Math.min(2, -out2[1] / out2[2])), next2 = advance(home, step2, below, above, last);
+      else above2 = home;
+      const step2 = Math.max(-2, Math.min(2, -out2[1] / out2[2])), next2 = advance(home, step2, below, above2, last);
       if (Math.abs(step2) < 1e-9) break;
       last = Math.abs(next2 - home);
       home = next2;
@@ -5464,29 +5465,33 @@ var App = (() => {
     const mu = studies.reduce((acc, d, i) => acc + w[i] * d.yi, 0) / W2;
     return studies.reduce((acc, d, i) => acc + w[i] * (d.yi - mu) ** 2, 0);
   }
+  function qProfileLimits(Q, df, alpha, start) {
+    const chiLo = chiSquareQuantile(alpha / 2, df);
+    const chiHi = chiSquareQuantile(1 - alpha / 2, df);
+    const Q0 = Q(0);
+    let lower;
+    if (Q0 <= chiHi) {
+      lower = 0;
+    } else {
+      let lo = 0, hi = start;
+      while (Q(hi) > chiHi) hi *= 2;
+      lower = bisect((mid) => Q(mid) - chiHi, lo, hi);
+    }
+    let upper;
+    if (!isFinite(chiLo) || chiLo <= 0) {
+      upper = Infinity;
+    } else {
+      let hi = start;
+      while (Q(hi) > chiLo) hi *= 2;
+      upper = bisect((mid) => Q(mid) - chiLo, lower, hi);
+    }
+    return { lower, upper, empty: Q0 <= chiLo };
+  }
   function heterogeneityCIs(studies, tau2, alpha = 0.05) {
     const k = studies.length;
     if (k < 2) return { tauCI: [0, NaN], I2CI: [0, NaN], H2CI: [1, NaN] };
     const df = k - 1;
-    const chiLo = chiSquareQuantile(alpha / 2, df);
-    const chiHi = chiSquareQuantile(1 - alpha / 2, df);
-    const Q_FE = qProfile(0, studies);
-    let tau2_lo;
-    if (Q_FE <= chiHi) {
-      tau2_lo = 0;
-    } else {
-      let lo = 0, hi = Math.max(tau2, 1);
-      while (qProfile(hi, studies) > chiHi) hi *= 2;
-      tau2_lo = bisect((mid) => qProfile(mid, studies) - chiHi, lo, hi);
-    }
-    let tau2_hi;
-    if (!isFinite(chiLo) || chiLo <= 0) {
-      tau2_hi = Infinity;
-    } else {
-      let hi = Math.max(tau2, 1);
-      while (qProfile(hi, studies) > chiLo) hi *= 2;
-      tau2_hi = bisect((mid) => qProfile(mid, studies) - chiLo, tau2_lo, hi);
-    }
+    const { lower: tau2_lo, upper: tau2_hi } = qProfileLimits((t) => qProfile(t, studies), df, alpha, Math.max(tau2, 1));
     const sumWFE = studies.reduce((acc, d) => acc + 1 / d.vi, 0);
     const sumWFE2 = studies.reduce((acc, d) => acc + 1 / (d.vi * d.vi), 0);
     const c = sumWFE - sumWFE2 / sumWFE;
@@ -7908,416 +7913,249 @@ var App = (() => {
     }
   });
 
-  // js/stats/network.js
-  function armErrors(row, type) {
-    const errors = {}, ok = Number.isFinite, least = type === "SMD" ? 2 : 1;
-    if (isMean(type)) {
-      if (!ok(row.mean)) errors.mean = "mean must be numeric";
-      if (!(ok(row.sd) && row.sd > 0)) errors.sd = "sd must be > 0";
-    } else if (type === "IRR") {
-      if (!(ok(row.events) && row.events >= 0)) errors.events = "events must be \u2265 0";
-      if (!(ok(row.time) && row.time > 0)) errors.time = "time must be > 0";
-      return errors;
-    } else {
-      if (!(Number.isInteger(row.events) && row.events >= 0)) errors.events = "events must be a non-negative integer";
-      else if (ok(row.n) && row.events > row.n) errors.events = "events cannot exceed n";
-    }
-    if (!(ok(row.n) && row.n >= least)) errors.n = `n must be \u2265 ${least}`;
-    return errors;
-  }
-  function studyValues(rows, type) {
-    if (type === "MD") return { values: rows.map((r) => [r.mean, r.sd ** 2 / r.n]), shared: 0, zero: false };
-    if (type === "SMD") {
-      const N = rows.reduce((s, r) => s + r.n, 0), df = N - rows.length, sd = Math.sqrt(rows.reduce((s, r) => s + (r.n - 1) * r.sd ** 2, 0) / df), J = hedgesJ(df);
-      return { values: rows.map((r) => [J * ((r.mean - rows[0].mean) / sd), 1 / r.n]), shared: 1 / (2 * N), zero: false };
-    }
-    const none = (r) => r.events === 0, all = (r) => type !== "IRR" && r.events === r.n;
-    if (type !== "RD" && rows.every(none)) return { reason: "no_events" };
-    if (type === "OR" && rows.every(all)) return { reason: "all_events" };
-    const zero = rows.some((r) => none(r) || all(r));
-    return { values: rows.map((r) => COUNTS[type](r, zero ? 0.5 : 0)), shared: 0, zero };
-  }
-  function networkArms(rows, type) {
-    const result = { error: null, type, arms: [], studies: [], leftOut: [], zero: [], clamped: [], duplicates: [], treatments: [], treatmentsLeftOut: [] };
-    if (!Object.hasOwn(NETWORK_INPUTS, type)) return { ...result, error: `Network meta-analysis is only available for ${Object.keys(NETWORK_INPUTS).join(", ")} (got "${type}").` };
-    const byStudy = /* @__PURE__ */ new Map();
-    result.arms = rows.map((r, row) => {
-      const arm = { ...r, row, yi: NaN, vi: NaN, used: false, errors: armErrors(r, type) };
-      if (isBlank2(r.study)) arm.errors.study = "the study has no name";
-      else arm.study = String(r.study);
-      if (isBlank2(r.treatment)) arm.errors.treatment = "the treatment has no name";
-      else arm.treatment = String(r.treatment);
-      if (!isBlank2(r.study)) {
-        if (!byStudy.has(arm.study)) byStudy.set(arm.study, []);
-        byStudy.get(arm.study).push(arm);
-      }
-      return arm;
+  // js/stats/robust.js
+  function clusterRobust(X2, w, y, beta, clusterIds, { back = null, correction = "CR2" } = {}) {
+    const k = X2.length, p = X2[0].length, rowsOf = /* @__PURE__ */ new Map();
+    clusterIds.forEach((id, i) => {
+      if (rowsOf.has(id)) rowsOf.get(id).push(i);
+      else rowsOf.set(id, [i]);
     });
-    for (const [study, arms] of byStudy) {
-      const seen2 = /* @__PURE__ */ new Map();
-      for (const { treatment } of arms) if (!isBlank2(treatment)) seen2.set(treatment, (seen2.get(treatment) ?? 0) + 1);
-      for (const [treatment, times] of seen2) if (times > 1) result.duplicates.push({ study, treatment });
-    }
-    if (result.duplicates.length) {
-      const [{ study, treatment }] = result.duplicates;
-      return { ...result, error: `Study "${study}" has more than one arm with the treatment "${treatment}". A study can have only one arm per treatment.` };
-    }
-    for (const [study, all] of byStudy) {
-      const arms = all.filter((a) => !Object.keys(a.errors).length);
-      const { values, shared, zero, reason } = arms.length < 2 ? { reason: "few_arms" } : studyValues(arms, type);
-      const why = reason ?? (values.some(([y, v]) => !Number.isFinite(y * y) || !Number.isFinite(v)) ? "extreme" : null);
-      if (why) {
-        result.leftOut.push({ study, reason: why });
-        continue;
-      }
-      const least = Math.min(...values.flatMap(([y, v], i) => values.slice(0, i).map(([z, u]) => v + u + shared * (y - z) ** 2))), missing = Math.max(0, MIN_VAR - least) / 2;
-      arms.forEach((a, i) => {
-        a.yi = values[i][0];
-        a.vi = values[i][1] + missing;
-        a.used = true;
-      });
-      result.studies.push({ study, arms, shared, zero, clamped: missing > 0 });
-      if (zero) result.zero.push(study);
-      if (missing > 0) result.clamped.push(study);
-    }
-    result.treatments = treatmentsOf(result.studies);
-    result.treatmentsLeftOut = [...new Set(result.arms.map((a) => a.treatment))].filter((t) => !isBlank2(t) && !result.treatments.includes(t));
-    if (!result.studies.length) result.error = result.treatmentsLeftOut.length < 2 ? "A network needs at least two treatments." : NO_STUDY;
-    return result;
-  }
-  function forward(L, M) {
-    const out2 = [];
-    L.forEach((row, i) => out2.push(M[i].map((x, c) => {
-      for (let j = 0; j < i; j++) x -= row[j] * out2[j][c];
-      return x / row[i];
-    })));
-    return out2;
-  }
-  function independentEffects(study, numberOf) {
-    const arms = study.arms.map((a) => ({ yi: a.yi, vi: a.vi, t: numberOf.get(a.treatment) })).sort((a, b) => a.vi - b.vi || a.t - b.t), set = arms.map((a) => a.t);
-    const { yi: yi2, V } = studyContrasts({ arms, shared: study.shared }), m = yi2.length, contrasts = matrix(m, m + 1, (i, j) => j === 0 ? -1 : +(j === i + 1));
-    if (m === 1) {
-      const sign = set[1] > set[0] ? 1 : -1;
-      return { set, C: [[-sign, sign]], y: [sign * yi2[0]], v: [V[0][0]], arms, shared: study.shared };
-    }
-    const L = cholFactor(matrix(m, m, (i, j) => i === j ? 1 : 0.5)), { values, vectors: U } = jacobiEigen(forward(L, transpose(forward(L, V))));
-    const times = (M) => {
-      const T = transpose(forward(L, M));
-      return Array.from(U, (u) => T.map((column2) => dot3(u, column2)));
-    };
-    return { set, C: times(contrasts), y: times(yi2.map((y) => [y])).map((row) => row[0]), v: Array.from(values), arms, shared: study.shared };
-  }
-  function partsOf(sets, t) {
-    const part = Array.from({ length: t }, (_, i) => i);
-    for (const set of sets) {
-      const old = new Set(set.map((i) => part[i])), to = Math.min(...old);
-      part.forEach((p, i) => {
-        if (old.has(p)) part[i] = to;
-      });
-    }
-    return [...new Set(part)].map((p) => part.flatMap((q, i) => q === p ? [i] : []));
-  }
-  function designsOf(sets) {
-    const designs = /* @__PURE__ */ new Map();
-    sets.forEach((set, i) => {
-      const treatments = [...set].sort((a, b) => a - b), key = treatments.join();
-      if (!designs.has(key)) designs.set(key, { treatments, k: 0, studies: [] });
-      const d = designs.get(key);
-      d.k++;
-      d.studies.push(i);
-    });
-    return [...designs.values()];
-  }
-  function regress(X2, y, w) {
-    const { beta, vcov, rankDeficient, free: free2 } = wls(X2, y, w);
-    if (rankDeficient) return null;
-    return { beta, vcov, free: free2, Q: y.reduce((s, yi2, i) => s + w[i] * (yi2 - dot3(X2[i], beta)) ** 2, 0) };
-  }
-  function networkMeta(studies, { method = "REML", ciMethod = "normal", alpha = 0.05 } = {}) {
-    if (!METHODS.includes(method)) return noNetwork(`The \u03C4\xB2 estimator of a network must be ${METHODS.slice(0, -1).join(", ")} or ${METHODS.at(-1)} (got "${method}").`);
-    if (!CI_METHODS.includes(ciMethod)) return noNetwork(`The confidence intervals of a network must be "normal" or "t" (got "${ciMethod}").`);
-    if (!(Number.isFinite(alpha) && alpha > 0 && alpha < 1)) return noNetwork(`alpha must be between 0 and 1 (got ${alpha}).`);
-    if (!studies.length) return noNetwork(NO_STUDY);
-    for (const { study, arms } of studies) {
-      const names = arms.map((a) => a.treatment), twice = names.find((t2, i) => names.indexOf(t2) !== i);
-      if (twice !== void 0) return noNetwork(`Study "${study}" has more than one arm with the treatment "${twice}". A study can have only one arm per treatment.`);
-      if (arms.length < 2 || !arms.every((a) => Number.isFinite(a.yi) && Number.isFinite(a.vi) && a.vi > 0)) return noNetwork(`Study "${study}" cannot be used: it needs at least two arms with complete data.`);
-    }
-    const treatments = treatmentsOf(studies), t = treatments.length, numberOf = new Map(treatments.map((name, i) => [name, i]));
-    const sets = studies.map((s) => s.arms.map((a) => numberOf.get(a.treatment))), k = studies.length, designs = designsOf(sets);
-    const parts = partsOf(sets, t).map((p) => p.map((i) => treatments[i]));
-    if (parts.length > 1) return noNetwork(`The network has ${parts.length} separate parts, and no study connects them. ${parts.map((p, i) => `Part ${i + 1}: ${p.join(", ")}.`).join(" ")}`, { treatments, parts, k, designs });
-    const direct = matrix(t, t, () => 0);
-    for (const set of sets) for (const a of set) for (const b of set) if (a !== b) direct[a][b]++;
-    const blocks = studies.map((s) => independentEffects(s, numberOf)), y = blocks.flatMap((b) => b.y), v = blocks.flatMap((b) => b.v);
-    const X2 = designMatrix(blocks, upTo(t));
-    const X0 = X2.map((row) => row.slice(1)), w0 = v.map((x) => 1 / x), Z = separateHeavy(X0, w0)?.Z ?? X0, effects = y.length, df = effects - (t - 1), tooExtreme = () => noNetwork("The network could not be calculated: the numbers are too extreme.", { treatments, parts, k, designs });
-    const found = tau2_metaReg(y, v, Z, method), { tau2 } = found;
-    const fixed = regress(Z, y, w0);
-    if (!fixed) return tooExtreme();
-    const typical = df > 0 ? typicalVariance2(w0, Z, fixed.vcov, fixed.free) : NaN, Q = df > 0 ? fixed.Q : 0;
-    const w = v.map((x) => 1 / (x + tau2)), est = matrix(t, t, () => 0), se2 = matrix(t, t, () => 0);
-    let theta, vcov;
-    for (let b = 0; b < t; b++) {
-      const fit2 = regress(X2.map((row) => without(row, b)), y, w);
-      if (!fit2) return tooExtreme();
-      const effect = withZero(fit2.beta, b), variance = withZero(fit2.vcov.map((row, i) => row[i]), b);
-      if (b === 0) {
-        theta = effect;
-        vcov = [Array(t).fill(0), ...fit2.vcov.map((row) => [0, ...row])];
-      }
-      for (let a = b + 1; a < t; a++) {
-        est[a][b] = effect[a];
-        est[b][a] = -effect[a];
-        se2[a][b] = se2[b][a] = Math.sqrt(variance[a]);
-      }
-    }
-    if (![tau2, Q, ...est.flat()].every(Number.isFinite) || !se2.every((row, a) => row.every((x, b) => a === b || Number.isFinite(x) && x > 0))) return tooExtreme();
-    const isT = ciMethod === "t" && df > 0;
-    return {
-      treatments,
-      parts,
-      k,
-      effects,
-      df,
-      designs,
-      direct,
-      theta,
-      vcov,
-      est,
-      se: se2,
-      tau2,
-      tau2Boundary: tau2 === 0,
-      convergence: { converged: found.converged, iters: found.iters, maxIters: found.maxIters, reason: found.converged ? null : "max_iters", source: "tau2_" + method },
-      I2: 100 * tau2 / (tau2 + typical),
-      typical,
-      Q,
-      Qp: df > 0 ? 1 - chiSquareCDF(Q, df) : NaN,
-      crit: isT ? tCritical(df, alpha) : normalQuantile(1 - alpha / 2),
-      dist: isT ? "t" : "z",
-      noT: ciMethod === "t" && !isT,
-      predCrit: df > 0 ? tCritical(df, alpha) : NaN,
-      method,
-      ciMethod,
-      alpha,
-      blocks
-    };
-  }
-  function networkComparison(res, a, b) {
-    const est = res.est[a]?.[b] ?? NaN, se2 = a === b ? NaN : res.se[a]?.[b] ?? NaN, stat = est / se2, half = res.predCrit * Math.sqrt(se2 * se2 + res.tau2);
-    return {
-      est,
-      se: se2,
-      stat,
-      pval: 2 * upperTail(res, Math.abs(stat)),
-      ciLow: est - res.crit * se2,
-      ciHigh: est + res.crit * se2,
-      predLow: est - half,
-      predHigh: est + half,
-      k: res.direct[a]?.[b] ?? NaN
-    };
-  }
-  function fitted2(X2, y, w) {
-    const Z = separateHeavy(X2, w)?.Z ?? X2, fit2 = regress(Z, y, w);
-    return fit2 && { values: Z.map((row) => dot3(row, fit2.beta)), Q: fit2.Q, typical: y.length > Z[0].length ? typicalVariance2(w, Z, fit2.vcov, fit2.free) : NaN };
-  }
-  function designTests({ blocks, designs, treatments, df }) {
-    const p = (Q, df2) => df2 > 0 ? 1 - chiSquareCDF(Q, df2) : NaN, sum2 = (list) => list.reduce((s, x) => s + x, 0), others = upTo(treatments.length).slice(1);
-    const groups = designs.map((d) => {
-      const own = d.studies.map((i) => blocks[i]), X2 = designMatrix(own, d.treatments.slice(1));
-      return { X: X2, all: designMatrix(own, others), y: own.flatMap((b) => b.y), v: own.flatMap((b) => b.v), df: X2.length - X2[0].length };
-    });
-    const y = groups.flatMap((g) => g.y), v = groups.flatMap((g) => g.v), all = groups.flatMap((g) => g.all), dfWithin = sum2(groups.map((g) => g.df)), dfBetween = df - dfWithin;
-    const at = (tau22) => {
-      const weights = (v2) => v2.map((x) => 1 / (x + tau22)), own = groups.map((g) => g.df ? fitted2(g.X, g.y, weights(g.v)) : { values: g.y, Q: 0 }), network = fitted2(all, y, weights(v));
-      if (!network || own.some((f) => !f)) return null;
-      const values = own.flatMap((f) => f.values);
-      return { own, within: sum2(own.map((f) => f.Q)), between: dfBetween > 0 ? sum2(weights(v).map((w, i) => w * (values[i] - network.values[i]) ** 2)) : 0 };
-    };
-    const fixed = at(0);
-    if (!fixed) return null;
-    const tau2 = dfWithin > 0 ? Math.max(0, (fixed.within - dfWithin) / sum2(groups.map((g, i) => g.df ? g.df / fixed.own[i].typical : 0))) : 0, random = tau2 > 0 ? at(tau2) : fixed;
-    if (!random || ![fixed.within, fixed.between, tau2, random.between].every(Number.isFinite)) return null;
-    const between2 = dfBetween > 0 ? null : "one_design";
-    return {
-      within: { Q: fixed.within, df: dfWithin, p: p(fixed.within, dfWithin), reason: dfWithin > 0 ? null : "one_study" },
-      between: { Q: fixed.between, df: dfBetween, p: p(fixed.between, dfBetween), reason: between2 },
-      random: { Q: random.between, df: dfBetween, p: p(random.between, dfBetween), tau2, reason: between2 }
-    };
-  }
-  function directEvidence({ blocks, tau2 }, a, b) {
-    let sum2 = 0, weights = 0;
-    for (const { arms, shared } of blocks) {
-      const p = arms.find((x) => x.t === a), q = arms.find((x) => x.t === b);
-      if (!p || !q) continue;
-      const y = p.yi - q.yi, w = 1 / (p.vi + q.vi + shared * y * y + tau2);
-      sum2 += w * y;
-      weights += w;
-    }
-    return { est: sum2 / weights, v: 1 / weights };
-  }
-  function indirectEvidence({ blocks, tau2, treatments: { length: t } }, a, b) {
-    const both = (set) => set.includes(a) && set.includes(b), without2 = blocks.filter((x) => !both(x.set)), multi = blocks.filter((x) => x.set.length > 2 && both(x.set));
-    const part = Array(t), inLoop = () => part[a] === part[b];
-    partsOf(without2.map((x) => x.set), t).forEach((p, i) => p.forEach((j) => {
-      part[j] = i;
-    }));
-    const linked = inLoop() || multi.some(({ set }) => set.some((j) => j !== a && j !== b && (part[j] === part[a] || part[j] === part[b])));
-    const covariance = (shared) => ([p, q], [r, s]) => (p === r) * (p.vi + tau2 / 2) + (q === s) * (q.vi + tau2 / 2) - (p === s) * (p.vi + tau2 / 2) - (q === r) * (q.vi + tau2 / 2) + shared * (p.yi - q.yi) * (r.yi - s.yi);
-    const mean2 = Array(t).fill(NaN);
-    part.forEach((p, j) => {
-      if (inLoop()) mean2[j] = +(j === a);
-      else if (p === part[a]) mean2[j] = 1;
-      else if (p === part[b]) mean2[j] = 0;
-    });
-    for (const { arms, shared } of multi) {
-      const cov = covariance(shared), of = (j) => arms.find((x) => x.t === j), d = [of(a), of(b)];
-      for (const x of arms) if (Number.isNaN(mean2[x.t])) {
-        const weight = cov([x, d[1]], d) / cov(d, d);
-        part.forEach((p, j) => {
-          if (p === part[x.t]) mean2[j] = weight;
+    const C = rowsOf.size;
+    if (C < 2) return { error: "Need at least 2 clusters for robust SE." };
+    if (C <= p) return { error: `${C} clusters are too few for ${p} coefficients; robust SE not available.` };
+    const root = w.map(Math.sqrt), basis = uncorrelated(X2.map((x, i) => x.map((v) => root[i] * v)));
+    if (!basis) return { error: "Design matrix is singular; robust SE not available." };
+    const U = basis.Z.map((z) => z.map((v) => v / Math.sqrt(k))), T = basis.back.map((t) => t.map((v) => v / Math.sqrt(k)));
+    const r = y.map((yi2, i) => root[i] * (yi2 - dot3(X2[i], beta)));
+    const alone = [], clusters = [...rowsOf.values()].map((rows) => {
+      const before = alone.length;
+      const Uc = rows.map((i) => U[i]), rc = rows.map((i) => [r[i]]), own = cross(Uc, Uc);
+      let largest2 = 0;
+      if (rows.length > LARGE || own.reduce((s, row, j) => s + row[j], 0) >= DETERMINED) {
+        const { values, vectors } = symmetricEigen(own);
+        largest2 = Math.max(...values);
+        vectors.forEach((a, j) => {
+          if (values[j] >= DETERMINED) alone.push(Array.from(a));
         });
       }
+      if (correction === "CR1") return { score: cross(Uc, rc).map(([s]) => s) };
+      const variances = rows.map((i) => 1 / w[i]), most = Math.max(...variances), theta = variances.map((v) => v / most);
+      const parts = (G2, K) => ({ score: cross(G2, rc).map(([s]) => s), K, H: cross(G2, Uc), ...rows.length < p ? { G: G2, U: Uc } : {} });
+      const quick = largeCluster(Uc, theta, largest2);
+      if (quick) return parts(quick, own);
+      const B = Uc.map((a, i) => Uc.map((b, j) => theta[i] * ((i === j) - dot3(a, b)) * theta[j])), none = alone.slice(before).map((a) => Uc.map((x) => dot3(x, a)));
+      const share = (v) => {
+        const x = v.map((vi, i) => theta[i] * vi);
+        return none.reduce((s, n) => s + dot3(x, n) ** 2, 0) / dot3(x, x);
+      };
+      const keep = ({ values, vectors }) => vectors.map((v, e) => [v, values[e], none.length && share(v)]).sort((a, b) => b[2] - a[2]).slice(none.length).sort((a, b) => a[1] - b[1]);
+      let kept = keep(symmetricEigen(B));
+      if (kept.length && !(kept[0][1] > 1e-9 * kept.at(-1)[1])) kept = keep(jacobiEigen(B));
+      for (const [v, value] of kept) if (!(value > 0)) {
+        const a = own.map((_, j) => v.reduce((s, x, i) => s + x * theta[i] * Uc[i][j], 0)), size = Math.hypot(...a);
+        if (size > 0) alone.push(a.map((x) => x / size));
+      }
+      kept = kept.filter(([, value]) => value > 0);
+      const along = kept.map(([v]) => own.map((_, j) => {
+        let s = 0;
+        for (let i = 0; i < v.length; i++) s += v[i] * Uc[i][j];
+        return s;
+      }));
+      const G = Uc.map((row, i) => row.map((_, j) => {
+        let s = 0;
+        for (let e = 0; e < kept.length; e++) s += kept[e][0][i] * along[e][j] / Math.sqrt(kept[e][1]);
+        return theta[i] * s;
+      }));
+      return parts(G, kept.length ? cross(along, along) : own.map((row) => row.map(() => 0)));
+    });
+    const estimate = Array(p).fill(0);
+    for (let j = p - 1; j >= 0; j--) {
+      let s = beta[j];
+      for (let i = j + 1; i < p; i++) s -= T[j][i] * estimate[i];
+      estimate[j] = s / T[j][j];
     }
-    const others = upTo(t).filter((j) => j !== a && j !== b), X2 = designMatrix(without2, others), y = without2.flatMap((x) => x.y), w = without2.flatMap((x) => x.v.map((v) => 1 / (v + tau2)));
-    const own = without2.flatMap(({ set, C }) => C.map((c) => inLoop() && set.includes(a) ? c[set.indexOf(a)] : 0));
-    X2.forEach((row, i) => row.push(own[i]));
-    for (const { arms, shared } of multi) {
-      const cov = covariance(shared), [near, far] = arms.filter((x) => x.t === a || x.t === b), d = [far, near], sign = far.t === a ? 1 : -1, contrasts = arms.slice(1).filter((x) => x !== far).map((x) => [x, arms[0]]);
-      const variance = cov(d, d), gamma = contrasts.map((c) => cov(c, d) / variance), L = cholFactor(contrasts.map((c, i) => contrasts.map((e, j) => cov(c, e) - gamma[i] * cov(e, d))));
-      if (!L) return { est: NaN, v: NaN, linked };
-      const data = contrasts.map(([p, q], i) => [p.yi - q.yi - gamma[i] * (far.yi - near.yi), ...others.map((j) => (p.t === j) - (q.t === j)), mean2[p.t] - mean2[q.t] - sign * gamma[i]]);
-      forward(L.map((row) => row.map((x, j) => x / L[j][j])), data).forEach(([value, ...row], i) => {
-        y.push(value);
-        X2.push(row);
-        w.push(1 / L[i][i] ** 2);
-      });
+    return { C, p, correction, back, T, estimate, alone, clusters, allSingletons: C === k };
+  }
+  function largeCluster(Uc, theta, largest2) {
+    const n = Uc.length, p = Uc[0].length, least = Math.min(...theta);
+    if (!(n > LARGE && largest2 <= 1 - 1e-6 && least > 1e-100)) return null;
+    const U = Float64Array.from(Uc.flat()), sum2 = new Float64Array(n * p), { poles, weights } = inverseRootRule(least * Math.sqrt(1 - largest2));
+    poles.forEach((pole, term) => {
+      const S = Uc[0].map((_, a) => Uc[0].map((_2, b) => +(a === b))), R = S.map((row) => row.map(() => 0)), inverse = theta.map((t) => 1 / (t * t + pole));
+      for (let i = 0; i < n; i++) for (let a = 0; a < p; a++) {
+        const x = U[i * p + a] * theta[i] * inverse[i];
+        for (let b = 0; b < p; b++) {
+          const y = x * U[i * p + b];
+          R[a][b] += y;
+          S[a][b] -= y * theta[i];
+        }
+      }
+      const L = cholFactor(S), Q = R.map((_, b) => cholSolveVec(L, R.map((row) => row[b])));
+      for (let i = 0; i < n; i++) for (let b = 0; b < p; b++) {
+        let x = 0;
+        for (let a = 0; a < p; a++) x += U[i * p + a] * Q[b][a];
+        sum2[i * p + b] += weights[term] * inverse[i] * (U[i * p + b] + theta[i] * x);
+      }
+    });
+    return Uc.map((row, i) => row.map((_, b) => theta[i] * sum2[i * p + b]));
+  }
+  function robustOf({ C, p, correction, T, alone, clusters }, row) {
+    const u = T[0].map((_, j) => row.reduce((s, l, i) => s + l * T[i][j], 0)), model = dot3(u, u), sum2 = (f) => clusters.reduce((s, c) => s + f(c), 0);
+    if (alone.reduce((s, a) => s + dot3(u, a) ** 2, 0) > 1e-6 * model) return { se: NaN, df: NaN, undetermined: true };
+    const variance = (correction === "CR1" ? C / (C - p) : 1) * sum2((c) => dot3(u, c.score) ** 2);
+    return { se: variance > 100 * Number.EPSILON * model ? Math.sqrt(variance) : NaN, df: correction === "CR1" ? C - p : satterthwaite(clusters, u), undetermined: false };
+  }
+  function satterthwaite(clusters, u) {
+    const h = clusters.map(({ H }) => u.map((_, j) => u.reduce((s, x, i) => s + x * H[i][j], 0)));
+    let trace = 0, squares = 0;
+    clusters.forEach(({ K }, c) => {
+      const own = dot3(u, K.map((row) => dot3(row, u)));
+      trace += own;
+      squares += own ** 2;
+      for (let d = 0; d < c; d++) squares += 2 * dot3(h[c], h[d]) ** 2;
+    });
+    return trace ** 2 / squares;
+  }
+  function robustTest({ C, p, correction, T, estimate, alone, clusters }, rows) {
+    const q = rows.length, none = (reason) => ({ F: NaN, df1: q, df2: NaN, p: NaN, reason });
+    if (!q) return none("no_coefficients");
+    const all = rows.map((_, i) => i), inBeta = testRows(rows, all), U = inBeta && testRows(inBeta.map((row) => T[0].map((_, j) => dot3(row, T.map((t) => t[j])))), all);
+    if (!U) return none("rounding");
+    if (alone.length) {
+      const along = alone.map((a) => U.map((u) => dot3(u, a)));
+      if (Math.max(...symmetricEigen(cross(along, along)).values) > 1e-6) return none("undetermined");
     }
-    const fit2 = regress(X2, y, w);
-    return { est: fit2?.beta.at(-1) ?? NaN, v: fit2?.vcov.at(-1).at(-1) ?? NaN, linked };
-  }
-  function networkInconsistency(res) {
-    const noTest = { Q: NaN, df: NaN, p: NaN, reason: null }, none = (error) => ({ error, within: noTest, between: noTest, random: { ...noTest, tau2: NaN }, comparisons: [] });
-    if (res.error) return none(res.error);
-    const tests = designTests(res), t = res.treatments.length;
-    if (!tests) return none("The tests of inconsistency could not be calculated: the numbers are too extreme.");
-    const hasLoop = res.designs.map((d, i) => partsOf(res.designs.filter((_, j) => j !== i).map((x) => x.treatments), t).some((p) => d.treatments.filter((x) => p.includes(x)).length > 1));
-    const comparisons = [];
-    for (let a = 0; a < t; a++) for (let b = a + 1; b < t; b++) {
-      const k = res.direct[a][b], est = res.est[a][b], se2 = res.se[a][b];
-      const row = { a, b, k, est, se: se2, direct: NaN, seDirect: NaN, indirect: NaN, seIndirect: NaN, diff: NaN, seDiff: NaN, stat: NaN, pval: NaN, share: 0, reason: null };
-      comparisons.push(row);
-      if (!k) {
-        Object.assign(row, { indirect: est, seIndirect: se2, reason: "no_direct" });
-        continue;
-      }
-      const direct = directEvidence(res, a, b);
-      Object.assign(row, { direct: direct.est, seDirect: Math.sqrt(direct.v), share: se2 * se2 / direct.v });
-      if (!hasLoop[res.designs.findIndex((d) => d.treatments.includes(a) && d.treatments.includes(b))]) {
-        row.reason = "one_design";
-        continue;
-      }
-      const indirect = indirectEvidence(res, a, b), share = indirect.v / (indirect.v + direct.v);
-      if (!indirect.linked && !(direct.v / (indirect.v + direct.v) >= LEAST_INDIRECT)) {
-        Object.assign(row, { share: 1, reason: "no_indirect" });
-        continue;
-      }
-      if (!(indirect.v > 0 && Number.isFinite(indirect.est) && Number.isFinite(share))) {
-        row.reason = "extreme";
-        continue;
-      }
-      const diff = direct.est - indirect.est, seDiff = Math.sqrt(direct.v + indirect.v), stat = diff / seDiff;
-      Object.assign(row, { indirect: indirect.est, seIndirect: Math.sqrt(indirect.v), diff, seDiff, stat, pval: 2 * upperTail(res, Math.abs(stat)), share });
+    let S = clusters.map((c) => U.map((u) => dot3(u, c.score))), b = U.map((u) => dot3(u, estimate));
+    for (let twice = 0; twice < 2; twice++) {
+      const { vectors } = jacobiEigen(cross(S, S));
+      S = S.map((s) => vectors.map((v) => dot3(v, s)));
+      b = vectors.map((v) => dot3(v, b));
     }
-    return { ...tests, comparisons };
+    const factor = correction === "CR1" ? C / (C - p) : 1, variances = b.map((_, j) => factor * S.reduce((sum2, s) => sum2 + s[j] ** 2, 0));
+    if (!variances.every((v) => v > 100 * Number.EPSILON)) return none("no_variance");
+    const Q = b.reduce((s, x, j) => s + x * x / variances[j], 0);
+    if (correction === "CR1") return { F: Q / q, df1: q, df2: C - p, p: fTailP(Q / q, q, C - p), reason: null };
+    const eta2 = q === 1 ? satterthwaite(clusters, U[0]) : wishartDf(clusters, U), df2 = eta2 - q + 1;
+    if (Number.isNaN(eta2)) return none("undetermined");
+    if (!(df2 > 1e-6)) return none("few_clusters");
+    const F = df2 / (eta2 * q) * Q;
+    return { F, df1: q, df2, p: fTailP(F, q, df2), reason: null };
   }
-  function networkRanking(res, smallIsGood) {
-    if (typeof smallIsGood !== "boolean") return { error: "Choose whether small or large values are better: without that, the treatments cannot be ranked.", smallIsGood: null, ranking: [] };
-    if (res.error) return { error: res.error, smallIsGood, ranking: [] };
-    const others = res.treatments.length - 1, rounded = (x) => Math.round(x * 1e12);
-    const ranking = res.est.map((row, a) => ({ treatment: a, score: row.reduce((s, est, b) => b === a ? s : s + upperTail(res, (smallIsGood ? est : -est) / res.se[a][b]), 0) / others }));
-    return { smallIsGood, ranking: ranking.sort((p, q) => rounded(q.score) - rounded(p.score) || p.treatment - q.treatment) };
+  function wishartDf(clusters, U) {
+    const q = U.length, p = U[0].length, expected = U[0].map((_, i) => U[0].map((_2, j) => clusters.reduce((s, { K }) => s + K[i][j], 0)));
+    const L = cholFactor(U.map((u) => {
+      const half = expected.map((row) => dot3(row, u));
+      return U.map((v) => dot3(half, v));
+    }));
+    if (!L) return NaN;
+    const W2 = U.map((u) => u.slice());
+    W2.forEach((w, s) => {
+      for (let t = 0; t < s; t++) for (let j = 0; j < p; j++) w[j] -= L[s][t] * W2[t][j];
+      for (let j = 0; j < p; j++) w[j] /= L[s][s];
+    });
+    return q * (q + 1) / totalVariance(clusters, W2);
   }
-  var dot3, matrix, isBlank2, NETWORK_INPUTS, isMean, COUNTS, treatmentsOf, NO_STUDY, studyContrasts, transpose, designMatrix, upTo, without, withZero, METHODS, CI_METHODS, noNetwork, upperTail, LEAST_INDIRECT;
-  var init_network = __esm({
-    "js/stats/network.js"() {
+  function totalVariance(clusters, W2) {
+    const q = W2.length, p = W2[0].length, flat2 = (M) => Float64Array.from(M.flat());
+    const parts = clusters.map(({ G, U, H }) => {
+      const left = G ?? H[0].map((_, j) => H.map((row) => row[j]));
+      return { n: left.length, L: flat2(left.map((g) => W2.map((w) => dot3(g, w)))), R: flat2(U ?? H.map((_, i) => H.map((_2, j) => +(i === j)))) };
+    });
+    const times = (A, B, n, m, size, out2) => {
+      for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) {
+        let x = 0;
+        for (let l = 0; l < size; l++) x += A[i * size + l] * B[j * size + l];
+        out2[i * m + j] = x;
+      }
+    };
+    const moment = (Z2, n) => {
+      let trace = 0, squares = 0;
+      for (let i = 0; i < n; i++) {
+        trace += Z2[i * n + i];
+        for (let j = 0; j < n; j++) squares += Z2[i * n + j] * Z2[j * n + i];
+      }
+      return trace ** 2 + squares;
+    };
+    const RR = new Float64Array(p * p), LL = new Float64Array(p * p), Z = new Float64Array(p * p);
+    let total = 0;
+    clusters.forEach(({ K }, c) => {
+      total += moment(W2.flatMap((w) => {
+        const half = K.map((row) => dot3(row, w));
+        return W2.map((v) => dot3(half, v));
+      }), q);
+      const { n, L, R } = parts[c];
+      for (let d = 0; d < c; d++) {
+        const { n: m, L: Ld, R: Rd } = parts[d];
+        times(R, Rd, n, m, p, RR);
+        times(L, Ld, n, m, q, LL);
+        times(RR, LL, n, n, m, Z);
+        total += 2 * moment(Z, n);
+      }
+    });
+    return total;
+  }
+  function robustWlsResult(X2, w, y, beta, clusterIds, { alpha = 0.05, back = null, correction = "CR2" } = {}) {
+    const fit2 = clusterRobust(X2, w, y, beta, clusterIds, { back, correction });
+    if (fit2.error) return { error: fit2.error };
+    const rows = back ?? beta.map((_, i) => beta.map((_2, j) => +(i === j))), found = rows.map((row) => robustOf(fit2, row));
+    const est = rows.map((row) => dot3(row, beta)), robustZ = est.map((b, j) => b / found[j].se);
+    return {
+      robustSE: found.map((f) => f.se),
+      robustDf: found.map((f) => f.df),
+      robustUndetermined: found.map((f) => f.undetermined),
+      robustZ,
+      robustP: robustZ.map((t, j) => 2 * tCDF(-Math.abs(t), found[j].df)),
+      robustCi: est.map((b, j) => {
+        const half = tCritical(found[j].df, alpha) * found[j].se;
+        return [b - half, b + half];
+      }),
+      C: fit2.C,
+      allSingletons: fit2.allSingletons,
+      fit: fit2
+    };
+  }
+  function robustMeta(studies, method, ciMethod, alpha = 0.05, correction = "CR2") {
+    const m = meta(studies, method, ciMethod, alpha);
+    if (!studies.some((s) => s.cluster?.trim())) return m;
+    const w = studies.map((s) => 1 / Math.max(s.vi + m.tau2, MIN_VAR));
+    const rob = robustWlsResult(studies.map(() => [1]), w, studies.map((s) => s.yi), [m.RE], resolveClusterIds(studies), { alpha, correction });
+    if (rob.error) return { ...m, robustError: rob.error };
+    return {
+      ...m,
+      robustSE: rob.robustSE[0],
+      robustCiLow: rob.robustCi[0][0],
+      robustCiHigh: rob.robustCi[0][1],
+      robustStat: rob.robustZ[0],
+      robustPval: rob.robustP[0],
+      robustDf: rob.robustDf[0],
+      robustUndetermined: rob.robustUndetermined[0],
+      clustersUsed: rob.C,
+      isClustered: true,
+      allSingletons: rob.allSingletons,
+      correction
+    };
+  }
+  var dot3, cross, DETERMINED, LARGE;
+  var init_robust = __esm({
+    "js/stats/robust.js"() {
+      init_linalg();
+      init_quadrature();
+      init_glmm_regression();
       init_utils();
       init_constants();
-      init_linalg();
-      init_regression();
+      init_analysis();
       dot3 = (a, b) => {
         let s = 0;
         for (let i = 0; i < a.length; i++) s += a[i] * b[i];
         return s;
       };
-      matrix = (rows, cols, value) => Array.from({ length: rows }, (_, i) => Array.from({ length: cols }, (_2, j) => value(i, j)));
-      isBlank2 = (name) => String(name ?? "").trim() === "";
-      NETWORK_INPUTS = {
-        OR: ["events", "n"],
-        RR: ["events", "n"],
-        RD: ["events", "n"],
-        IRR: ["events", "time"],
-        MD: ["mean", "sd", "n"],
-        SMD: ["mean", "sd", "n"]
-      };
-      isMean = (type) => type === "MD" || type === "SMD";
-      COUNTS = {
-        OR: ({ events: x, n }, add) => [Math.log((x + add) / (n - x + add)), 1 / (x + add) + 1 / (n - x + add)],
-        RR: ({ events: x, n }, add) => [Math.log((x + add) / (n + 2 * add)), 1 / (x + add) - 1 / (n + 2 * add)],
-        RD: ({ events: x, n }, add) => {
-          const p = (x + add) / (n + 2 * add);
-          return [p, p * (1 - p) / (n + 2 * add)];
-        },
-        IRR: ({ events: x, time }, add) => [Math.log((x + add) / time), 1 / (x + add)]
-      };
-      treatmentsOf = (studies) => [...new Set(studies.flatMap((s) => s.arms).sort((a, b) => (a.row ?? 0) - (b.row ?? 0)).map((a) => a.treatment))];
-      NO_STUDY = "No study can be used: each needs at least two arms with complete data.";
-      studyContrasts = ({ arms, shared = 0 }) => {
-        const [first, ...others] = arms, yi2 = others.map((a) => a.yi - first.yi);
-        return { yi: yi2, V: others.map((a, i) => others.map((_, j) => (i === j ? a.vi : 0) + first.vi + shared * yi2[i] * yi2[j])) };
-      };
-      transpose = (A) => A[0].map((_, j) => A.map((row) => row[j]));
-      designMatrix = (blocks, treatments) => blocks.flatMap(({ set, C }) => {
-        const at = treatments.map((t) => set.indexOf(t));
-        return C.map((row) => at.map((j) => j < 0 ? 0 : row[j]));
-      });
-      upTo = (n) => Array.from({ length: n }, (_, i) => i);
-      without = (row, j) => row.filter((_, i) => i !== j);
-      withZero = (row, j) => [...row.slice(0, j), 0, ...row.slice(j)];
-      METHODS = ["REML", "ML", "DL", "PM"];
-      CI_METHODS = ["normal", "t"];
-      noNetwork = (error, more = {}) => ({
-        error,
-        treatments: [],
-        parts: [],
-        k: NaN,
-        effects: NaN,
-        df: NaN,
-        designs: [],
-        direct: [],
-        theta: [],
-        vcov: [],
-        est: [],
-        se: [],
-        tau2: NaN,
-        tau2Boundary: false,
-        convergence: null,
-        I2: NaN,
-        typical: NaN,
-        Q: NaN,
-        Qp: NaN,
-        crit: NaN,
-        dist: null,
-        noT: false,
-        predCrit: NaN,
-        method: null,
-        ciMethod: null,
-        alpha: NaN,
-        blocks: [],
-        ...more
-      });
-      upperTail = (res, x) => res.dist === "t" ? tCDF(-x, res.df) : normalSF(x);
-      LEAST_INDIRECT = Math.sqrt(Number.EPSILON);
+      cross = (A, B) => A[0].map((_, i) => B[0].map((_2, j) => {
+        let s = 0;
+        for (let r = 0; r < A.length; r++) s += A[r][i] * B[r][j];
+        return s;
+      }));
+      DETERMINED = 1 - 1e-10;
+      LARGE = 100;
     }
   });
 
@@ -8759,6 +8597,660 @@ var App = (() => {
     }
   });
 
+  // js/stats/network.js
+  function armErrors(row, type) {
+    const errors = {}, ok = Number.isFinite, least = type === "SMD" ? 2 : 1;
+    if (isMean(type)) {
+      if (!ok(row.mean)) errors.mean = "mean must be numeric";
+      if (!(ok(row.sd) && row.sd > 0)) errors.sd = "sd must be > 0";
+    } else if (type === "IRR") {
+      if (!(ok(row.events) && row.events >= 0)) errors.events = "events must be \u2265 0";
+      if (!(ok(row.time) && row.time > 0)) errors.time = "time must be > 0";
+      return errors;
+    } else {
+      if (!(Number.isInteger(row.events) && row.events >= 0)) errors.events = "events must be a non-negative integer";
+      else if (ok(row.n) && row.events > row.n) errors.events = "events cannot exceed n";
+    }
+    if (!(ok(row.n) && row.n >= least)) errors.n = `n must be \u2265 ${least}`;
+    return errors;
+  }
+  function studyValues(rows, type) {
+    if (type === "MD") return { values: rows.map((r) => [r.mean, r.sd ** 2 / r.n]), shared: 0, zero: false };
+    if (type === "SMD") {
+      const N = rows.reduce((s, r) => s + r.n, 0), df = N - rows.length, sd = Math.sqrt(rows.reduce((s, r) => s + (r.n - 1) * r.sd ** 2, 0) / df), J = hedgesJ(df);
+      return { values: rows.map((r) => [J * ((r.mean - rows[0].mean) / sd), 1 / r.n]), shared: 1 / (2 * N), zero: false };
+    }
+    const none = (r) => r.events === 0, all = (r) => type !== "IRR" && r.events === r.n;
+    if (type !== "RD" && rows.every(none)) return { reason: "no_events" };
+    if (type === "OR" && rows.every(all)) return { reason: "all_events" };
+    const zero = rows.some((r) => none(r) || all(r));
+    return { values: rows.map((r) => COUNTS[type](r, zero ? 0.5 : 0)), shared: 0, zero };
+  }
+  function networkArms(rows, type) {
+    const result = { error: null, type, arms: [], studies: [], leftOut: [], zero: [], clamped: [], duplicates: [], treatments: [], treatmentsLeftOut: [] };
+    if (!Object.hasOwn(NETWORK_INPUTS, type)) return { ...result, error: `Network meta-analysis is only available for ${Object.keys(NETWORK_INPUTS).join(", ")} (got "${type}").` };
+    const byStudy = /* @__PURE__ */ new Map();
+    result.arms = rows.map((r, row) => {
+      const arm = { ...r, row, yi: NaN, vi: NaN, used: false, errors: armErrors(r, type) };
+      if (isBlank2(r.study)) arm.errors.study = "the study has no name";
+      else arm.study = String(r.study);
+      if (isBlank2(r.treatment)) arm.errors.treatment = "the treatment has no name";
+      else arm.treatment = String(r.treatment);
+      if (!isBlank2(r.study)) {
+        if (!byStudy.has(arm.study)) byStudy.set(arm.study, []);
+        byStudy.get(arm.study).push(arm);
+      }
+      return arm;
+    });
+    for (const [study, arms] of byStudy) {
+      const seen2 = /* @__PURE__ */ new Map();
+      for (const { treatment } of arms) if (!isBlank2(treatment)) seen2.set(treatment, (seen2.get(treatment) ?? 0) + 1);
+      for (const [treatment, times] of seen2) if (times > 1) result.duplicates.push({ study, treatment });
+    }
+    if (result.duplicates.length) {
+      const [{ study, treatment }] = result.duplicates;
+      return { ...result, error: `Study "${study}" has more than one arm with the treatment "${treatment}". A study can have only one arm per treatment.` };
+    }
+    for (const [study, all] of byStudy) {
+      const arms = all.filter((a) => !Object.keys(a.errors).length);
+      const { values, shared, zero, reason } = arms.length < 2 ? { reason: "few_arms" } : studyValues(arms, type);
+      const why = reason ?? (values.some(([y, v]) => !Number.isFinite(y * y) || !Number.isFinite(v)) ? "extreme" : null);
+      if (why) {
+        result.leftOut.push({ study, reason: why });
+        continue;
+      }
+      const least = Math.min(...values.flatMap(([y, v], i) => values.slice(0, i).map(([z, u]) => v + u + shared * (y - z) ** 2))), missing = Math.max(0, MIN_VAR - least) / 2;
+      arms.forEach((a, i) => {
+        a.yi = values[i][0];
+        a.vi = values[i][1] + missing;
+        a.used = true;
+      });
+      result.studies.push({ study, arms, shared, zero, clamped: missing > 0 });
+      if (zero) result.zero.push(study);
+      if (missing > 0) result.clamped.push(study);
+    }
+    result.treatments = treatmentsOf(result.studies);
+    result.treatmentsLeftOut = [...new Set(result.arms.map((a) => a.treatment))].filter((t) => !isBlank2(t) && !result.treatments.includes(t));
+    if (!result.studies.length) result.error = result.treatmentsLeftOut.length < 2 ? "A network needs at least two treatments." : NO_STUDY;
+    return result;
+  }
+  function effectErrors(row, type) {
+    const errors = {}, { ci_lo, ci_hi, se: se2 } = row, isRatio3 = NETWORK_RATIOS.includes(type);
+    if (isBlank2(row.study)) errors.study = "the study has no name";
+    for (const f of ["treat1", "treat2"]) if (isBlank2(row[f])) errors[f] = "the treatment has no name";
+    if (!errors.treat1 && String(row.treat1) === String(row.treat2)) errors.treat2 = "a treatment cannot be compared with itself";
+    for (const [f, name] of Object.entries(EFFECT_NAMES)) {
+      if (isEmpty(row[f])) continue;
+      if (!Number.isFinite(row[f])) errors[f] = `${name} must be numeric`;
+      else if ((f === "se" || isRatio3) && !(row[f] > 0)) errors[f] = `${name} must be > 0`;
+    }
+    if (isEmpty(row.effect)) errors.effect = "effect is missing";
+    if (isEmpty(ci_lo) !== isEmpty(ci_hi)) {
+      const f = isEmpty(ci_lo) ? "ci_lo" : "ci_hi";
+      errors[f] = `${EFFECT_NAMES[f]} is missing`;
+    } else if (isEmpty(ci_lo)) {
+      if (isEmpty(se2)) errors.se = "a CI or an SE is needed";
+    } else if (!errors.ci_lo && !errors.ci_hi && !(ci_lo < ci_hi)) errors.ci_lo = "CI low must be below CI high";
+    return errors;
+  }
+  function consistency(se2) {
+    const m = se2.length, most = Math.max(...se2.flat()), S = se2.map((row) => row.map((x) => (x / most) ** 2)), sum2 = (list) => list.reduce((s, x) => s + x, 0);
+    const sums = S.map(sum2), v = sums.map((x) => (x - sum2(sums) / (2 * (m - 1))) / (m - 2)), smallest = (A) => Math.min(...symmetricEigen(A).values);
+    let lambda = NaN;
+    if (Math.min(...v) > LIMITS.variance) {
+      const order = upTo(m).sort((i, j) => v[i] - v[j]), { V } = studyContrasts({ arms: order.map((index) => ({ yi: 0, index })), variances: S }), [first, ...others] = order.map((i) => v[i]);
+      const L = cholFactor(matrix(m - 1, m - 1, (i, j) => (i === j ? others[i] : 0) + first));
+      lambda = smallest(forward(L, transpose(forward(L, V))));
+    }
+    const H = matrix(m - 1, m, (i, j) => (j <= i ? 1 : j === i + 1 ? -j : 0) / Math.sqrt((i + 1) * (i + 2))), HS = H.map((h) => S.map((row) => dot4(h, row)));
+    const centred = HS.map((row) => H.map((h) => -dot4(row, h) / 2)), eigen = smallest(centred) / (sum2(centred.map((row, i) => row[i])) / (m - 1));
+    return { route: atLeast(lambda, LIMITS.lambda) ? "A" : atLeast(eigen, LIMITS.eigen) ? "B" : null, armVar: v.map((x) => x * most * most), lambda, eigen };
+  }
+  function networkContrasts(rows, type) {
+    const result = { error: null, type, data: "effects", rows: [], studies: [], leftOut: [], misfits: [], zero: [], clamped: [], duplicates: [], treatments: [], treatmentsLeftOut: [] };
+    if (!NETWORK_EFFECTS.includes(type)) return { ...result, error: `Network meta-analysis of reported effects is only available for ${NETWORK_EFFECTS.join(", ")} (got "${type}").` };
+    const scale = NETWORK_RATIOS.includes(type) ? Math.log : (x) => x, byStudy = /* @__PURE__ */ new Map();
+    result.rows = rows.map((r, row) => {
+      const errors = effectErrors(r, type), read = { ...r, row, yi: NaN, sei: NaN, source: null, seCI: NaN, vi: NaN, fitted: NaN, misfit: NaN, used: false, errors };
+      for (const f of ["study", "treat1", "treat2"]) if (!isBlank2(r[f])) read[f] = String(r[f]);
+      if (!Object.keys(errors).length) {
+        const hasSE = !isEmpty(r.se);
+        if (!isEmpty(r.ci_lo)) read.seCI = (scale(r.ci_hi) - scale(r.ci_lo)) / (2 * Z95);
+        Object.assign(read, { yi: scale(r.effect), sei: hasSE ? r.se : read.seCI, source: hasSE ? "se" : "ci" });
+      }
+      if (!isBlank2(r.study)) {
+        if (!byStudy.has(read.study)) byStudy.set(read.study, []);
+        byStudy.get(read.study).push(read);
+      }
+      return read;
+    });
+    for (const [study, own] of byStudy) {
+      const seen2 = /* @__PURE__ */ new Map();
+      for (const { treat1, treat2, row } of own) if (!isBlank2(treat1) && !isBlank2(treat2) && treat1 !== treat2) {
+        const key = JSON.stringify([treat1, treat2].sort());
+        if (seen2.has(key)) seen2.get(key).rows.push(row);
+        else seen2.set(key, { study, treat1, treat2, rows: [row] });
+      }
+      result.duplicates.push(...[...seen2.values()].filter((d) => d.rows.length > 1));
+    }
+    if (result.duplicates.length) {
+      const [{ study, treat1, treat2 }] = result.duplicates;
+      return { ...result, error: `Study "${study}" has more than one row that compares "${treat1}" and "${treat2}". A study can have only one row for a pair of treatments, in either direction.` };
+    }
+    for (const [study, own] of byStudy) {
+      const leave = (reason, more) => result.leftOut.push({ study, reason, ...more }), numbers = (list) => ({ rows: list.map((r) => r.row) });
+      const bad = own.filter((r) => Object.keys(r.errors).length), outside = own.filter((r) => !isEmpty(r.ci_lo) && (r.effect < r.ci_lo || r.effect > r.ci_hi)), differ = own.filter((r) => r.source === "se" && above(Math.abs(r.seCI / r.sei - 1), LIMITS.se));
+      if (bad.length) {
+        leave("bad_row", numbers(bad));
+        continue;
+      }
+      if (outside.length) {
+        leave("outside_ci", numbers(outside));
+        continue;
+      }
+      if (differ.length) {
+        leave("se_differs", numbers(differ));
+        continue;
+      }
+      const places = /* @__PURE__ */ new Map();
+      for (const { treat1, treat2, row } of own) {
+        if (!places.has(treat1)) places.set(treat1, 2 * row);
+        if (!places.has(treat2)) places.set(treat2, 2 * row + 1);
+      }
+      const names = [...places.keys()], m = names.length, y = matrix(m, m, () => 0), se2 = matrix(m, m, (i, j) => i === j ? 0 : NaN), at = new Map(names.map((t, i) => [t, i])), pairs = own.map((r) => [r, at.get(r.treat1), at.get(r.treat2)]);
+      for (const [r, i, j] of pairs) {
+        y[i][j] = r.yi;
+        y[j][i] = -r.yi;
+        se2[i][j] = se2[j][i] = r.sei;
+      }
+      const missing = names.flatMap((a, i) => names.slice(i + 1).filter((_, j) => Number.isNaN(se2[i][i + 1 + j])).map((b) => [a, b]));
+      if (missing.length) {
+        leave("missing_pair", { missing });
+        continue;
+      }
+      const extreme = own.filter((r) => !Number.isFinite(r.yi * r.yi) || !Number.isFinite(r.sei * r.sei) || !(r.sei > 0)), { route, ...rule } = m > 2 && own.every((r) => r.sei > 0 && r.sei < Infinity) ? consistency(se2) : { route: void 0 };
+      if (route === null) {
+        leave("contradictory", { arms: names, rule });
+        continue;
+      }
+      if (extreme.length) {
+        leave("extreme", numbers(extreme));
+        continue;
+      }
+      const lacking = Math.max(0, MIN_VAR - Math.min(...own.map((r) => r.sei ** 2)));
+      const effects = y.map((row) => row.reduce((s, x) => s + x, 0) / m);
+      for (const [r, i, j] of pairs) {
+        const vi = r.sei ** 2 + lacking, fitted3 = effects[i] - effects[j];
+        Object.assign(r, { vi, fitted: fitted3, misfit: Math.abs(r.yi - fitted3) / Math.sqrt(vi), used: true });
+      }
+      const misfit = Math.max(...own.map((r) => r.misfit)), clamped = lacking > 0;
+      result.studies.push({
+        study,
+        arms: names.map((treatment, index) => ({ treatment, yi: effects[index], index, place: places.get(treatment) })),
+        variances: se2.map((row, i) => row.map((x, j) => i === j ? 0 : x * x + lacking)),
+        rows: own,
+        misfit,
+        route: route ?? null,
+        rule: m > 2 ? rule : null,
+        clamped,
+        shared: 0,
+        zero: false
+      });
+      if (above(misfit, LIMITS.misfit)) result.misfits.push(study);
+      if (clamped) result.clamped.push(study);
+    }
+    result.treatments = treatmentsOf(result.studies);
+    result.treatmentsLeftOut = [...new Set(result.rows.flatMap((r) => [r.treat1, r.treat2]))].filter((t) => !isBlank2(t) && !result.treatments.includes(t));
+    if (!result.studies.length) result.error = result.treatmentsLeftOut.length < 2 ? "A network needs at least two treatments." : NO_STUDY_EFFECTS;
+    return result;
+  }
+  function forward(L, M) {
+    const out2 = [];
+    L.forEach((row, i) => out2.push(M[i].map((x, c) => {
+      for (let j = 0; j < i; j++) x -= row[j] * out2[j][c];
+      return x / row[i];
+    })));
+    return out2;
+  }
+  function independentEffects(study, numberOf) {
+    const { shared, variances } = study, t = (a) => numberOf.get(a.treatment), bySize = (list) => list.sort((a, b) => a.size - b.size || a.arm.t - b.arm.t).map((x) => x.arm);
+    const arms = bySize(study.arms.map((a) => variances ? { size: variances[a.index].reduce((s, x) => s + x, 0), arm: { yi: a.yi, index: a.index, t: t(a) } } : { size: a.vi, arm: { yi: a.yi, vi: a.vi, t: t(a) } }));
+    const set = arms.map((a) => a.t), data = { study: study.study, arms, shared, variances }, { yi: yi2, V } = studyContrasts(data), m = yi2.length, contrasts = matrix(m, m + 1, (i, j) => j === 0 ? -1 : +(j === i + 1));
+    if (m === 1) {
+      const sign = set[1] > set[0] ? 1 : -1;
+      return { set, C: [[-sign, sign]], y: [sign * yi2[0]], v: [V[0][0]], ...data };
+    }
+    const L = cholFactor(matrix(m, m, (i, j) => i === j ? 1 : 0.5)), { values, vectors: U } = jacobiEigen(forward(L, transpose(forward(L, V))));
+    const times = (M) => {
+      const T = transpose(forward(L, M));
+      return Array.from(U, (u) => T.map((column2) => dot4(u, column2)));
+    };
+    return { set, C: times(contrasts), y: times(yi2.map((y) => [y])).map((row) => row[0]), v: Array.from(values), ...data };
+  }
+  function covarianceOf({ shared, variances }, tau2) {
+    if (!variances) return ([p, q], [r, s]) => (p === r) * (p.vi + tau2 / 2) + (q === s) * (q.vi + tau2 / 2) - (p === s) * (p.vi + tau2 / 2) - (q === r) * (q.vi + tau2 / 2) + shared * (p.yi - q.yi) * (r.yi - s.yi);
+    const S = (p, q) => p === q ? 0 : variances[p.index][q.index] + tau2;
+    return ([p, q], [r, s]) => (S(p, s) + S(q, r) - S(p, r) - S(q, s)) / 2;
+  }
+  function partsOf(sets, t) {
+    const part = Array.from({ length: t }, (_, i) => i);
+    for (const set of sets) {
+      const old = new Set(set.map((i) => part[i])), to = Math.min(...old);
+      part.forEach((p, i) => {
+        if (old.has(p)) part[i] = to;
+      });
+    }
+    return [...new Set(part)].map((p) => part.flatMap((q, i) => q === p ? [i] : []));
+  }
+  function designsOf(sets) {
+    const designs = /* @__PURE__ */ new Map();
+    sets.forEach((set, i) => {
+      const treatments = [...set].sort((a, b) => a - b), key = treatments.join();
+      if (!designs.has(key)) designs.set(key, { treatments, k: 0, studies: [] });
+      const d = designs.get(key);
+      d.k++;
+      d.studies.push(i);
+    });
+    return [...designs.values()];
+  }
+  function regress(X2, y, w) {
+    const { beta, vcov, rankDeficient, free: free2 } = wls(X2, y, w);
+    if (rankDeficient) return null;
+    return { beta, vcov, free: free2, Q: y.reduce((s, yi2, i) => s + w[i] * (yi2 - dot4(X2[i], beta)) ** 2, 0) };
+  }
+  function qProfileInterval(X2, y, v, df, alpha, typical) {
+    if (!(typical > 0 && typical < Infinity)) return [NaN, NaN];
+    let failed = false;
+    const Q = (tau2) => {
+      const q = regress(X2, y, v.map((x) => 1 / (x + tau2)))?.Q;
+      if (!Number.isFinite(q)) failed = true;
+      return q;
+    };
+    const { lower, upper, empty: empty2 } = qProfileLimits(Q, df, alpha, typical);
+    return failed ? [NaN, NaN] : empty2 ? [0, 0] : [lower, upper];
+  }
+  function networkMeta(studies, { method = "REML", ciMethod = "normal", alpha = 0.05 } = {}) {
+    if (!METHODS.includes(method)) return noNetwork(`The \u03C4\xB2 estimator of a network must be ${METHODS.slice(0, -1).join(", ")} or ${METHODS.at(-1)} (got "${method}").`);
+    if (!CI_METHODS.includes(ciMethod)) return noNetwork(`The confidence intervals of a network must be "normal" or "t" (got "${ciMethod}").`);
+    if (!(Number.isFinite(alpha) && alpha > 0 && alpha < 1)) return noNetwork(`alpha must be between 0 and 1 (got ${alpha}).`);
+    if (!studies.length) return noNetwork(NO_STUDY);
+    for (const { study, arms, variances } of studies) {
+      const names = arms.map((a) => a.treatment), twice = names.find((t2, i) => names.indexOf(t2) !== i);
+      if (twice !== void 0) return noNetwork(`Study "${study}" has more than one arm with the treatment "${twice}". A study can have only one arm per treatment.`);
+      const positive = (v2) => Number.isFinite(v2) && v2 > 0, complete = variances ? arms.every((a) => arms.every((b) => a === b || positive(variances[a.index]?.[b.index]))) : arms.every((a) => positive(a.vi));
+      if (arms.length < 2 || !complete || !arms.every((a) => Number.isFinite(a.yi))) return noNetwork(`Study "${study}" cannot be used: it needs at least two arms with complete data.`);
+    }
+    const treatments = treatmentsOf(studies), t = treatments.length, numberOf = new Map(treatments.map((name, i) => [name, i]));
+    const sets = studies.map((s) => s.arms.map((a) => numberOf.get(a.treatment))), k = studies.length, designs = designsOf(sets);
+    const parts = partsOf(sets, t).map((p) => p.map((i) => treatments[i]));
+    if (parts.length > 1) return noNetwork(`The network has ${parts.length} separate parts, and no study connects them. ${parts.map((p, i) => `Part ${i + 1}: ${p.join(", ")}.`).join(" ")}`, { treatments, parts, k, designs });
+    const direct = matrix(t, t, () => 0);
+    for (const set of sets) for (const a of set) for (const b of set) if (a !== b) direct[a][b]++;
+    const blocks = studies.map((s) => independentEffects(s, numberOf)), y = blocks.flatMap((b) => b.y), v = blocks.flatMap((b) => b.v);
+    const X2 = designMatrix(blocks, upTo(t));
+    const X0 = X2.map((row) => row.slice(1)), w0 = v.map((x) => 1 / x), Z = separateHeavy(X0, w0)?.Z ?? X0, effects = y.length, df = effects - (t - 1), tooExtreme = () => noNetwork("The network could not be calculated: the numbers are too extreme.", { treatments, parts, k, designs });
+    const found = tau2_metaReg(y, v, Z, method), { tau2 } = found;
+    const fixed = regress(Z, y, w0);
+    if (!fixed) return tooExtreme();
+    const typical = df > 0 ? typicalVariance2(w0, Z, fixed.vcov, fixed.free) : NaN, Q = df > 0 ? fixed.Q : 0;
+    const tauCI = df > 0 && found.converged ? qProfileInterval(Z, y, v, df, alpha, typical) : [NaN, NaN];
+    const w = v.map((x) => 1 / (x + tau2)), est = matrix(t, t, () => 0), se2 = matrix(t, t, () => 0);
+    let theta, vcov;
+    for (let b = 0; b < t; b++) {
+      const fit2 = regress(X2.map((row) => without(row, b)), y, w);
+      if (!fit2) return tooExtreme();
+      const effect = withZero(fit2.beta, b), variance = withZero(fit2.vcov.map((row, i) => row[i]), b);
+      if (b === 0) {
+        theta = effect;
+        vcov = [Array(t).fill(0), ...fit2.vcov.map((row) => [0, ...row])];
+      }
+      for (let a = b + 1; a < t; a++) {
+        est[a][b] = effect[a];
+        est[b][a] = -effect[a];
+        se2[a][b] = se2[b][a] = Math.sqrt(variance[a]);
+      }
+    }
+    if (![tau2, Q, ...est.flat()].every(Number.isFinite) || !se2.every((row, a) => row.every((x, b) => a === b || Number.isFinite(x) && x > 0))) return tooExtreme();
+    const isT = ciMethod === "t" && df > 0;
+    return {
+      treatments,
+      parts,
+      k,
+      effects,
+      df,
+      designs,
+      direct,
+      theta,
+      vcov,
+      est,
+      se: se2,
+      tau2,
+      tau2Boundary: tau2 === 0,
+      convergence: { converged: found.converged, iters: found.iters, maxIters: found.maxIters, reason: found.converged ? null : "max_iters", source: "tau2_" + method },
+      tauCI,
+      I2: 100 * tau2 / (tau2 + typical),
+      I2CI: tauCI.map((x) => 100 * (x / (x + typical))),
+      typical,
+      Q,
+      Qp: df > 0 ? 1 - chiSquareCDF(Q, df) : NaN,
+      crit: isT ? tCritical(df, alpha) : normalCritical(alpha),
+      dist: isT ? "t" : "z",
+      noT: ciMethod === "t" && !isT,
+      predCrit: df > 0 ? tCritical(df, alpha) : NaN,
+      method,
+      ciMethod,
+      alpha,
+      blocks
+    };
+  }
+  function networkComparison(res, a, b) {
+    const est = res.est[a]?.[b] ?? NaN, se2 = a === b ? NaN : res.se[a]?.[b] ?? NaN, stat = est / se2, half = res.predCrit * Math.sqrt(se2 * se2 + res.tau2);
+    return {
+      est,
+      se: se2,
+      stat,
+      pval: 2 * upperTail(res, Math.abs(stat)),
+      ciLow: est - res.crit * se2,
+      ciHigh: est + res.crit * se2,
+      predLow: est - half,
+      predHigh: est + half,
+      k: res.direct[a]?.[b] ?? NaN
+    };
+  }
+  function fitted2(X2, y, w) {
+    const Z = separateHeavy(X2, w)?.Z ?? X2, fit2 = regress(Z, y, w);
+    return fit2 && { values: Z.map((row) => dot4(row, fit2.beta)), Q: fit2.Q, typical: y.length > Z[0].length ? typicalVariance2(w, Z, fit2.vcov, fit2.free) : NaN };
+  }
+  function designTests({ blocks, designs, treatments, df }) {
+    const p = (Q, df2) => df2 > 0 ? 1 - chiSquareCDF(Q, df2) : NaN, sum2 = (list) => list.reduce((s, x) => s + x, 0), others = upTo(treatments.length).slice(1);
+    const groups = designs.map((d) => {
+      const own = d.studies.map((i) => blocks[i]), X2 = designMatrix(own, d.treatments.slice(1));
+      return { X: X2, all: designMatrix(own, others), y: own.flatMap((b) => b.y), v: own.flatMap((b) => b.v), df: X2.length - X2[0].length };
+    });
+    const y = groups.flatMap((g) => g.y), v = groups.flatMap((g) => g.v), all = groups.flatMap((g) => g.all), dfWithin = sum2(groups.map((g) => g.df)), dfBetween = df - dfWithin;
+    const at = (tau22) => {
+      const weights = (v2) => v2.map((x) => 1 / (x + tau22)), own = groups.map((g) => g.df ? fitted2(g.X, g.y, weights(g.v)) : { values: g.y, Q: 0 }), network = fitted2(all, y, weights(v));
+      if (!network || own.some((f) => !f)) return null;
+      const values = own.flatMap((f) => f.values);
+      return { own, within: sum2(own.map((f) => f.Q)), between: dfBetween > 0 ? sum2(weights(v).map((w, i) => w * (values[i] - network.values[i]) ** 2)) : 0 };
+    };
+    const fixed = at(0);
+    if (!fixed) return null;
+    const tau2 = dfWithin > 0 ? Math.max(0, (fixed.within - dfWithin) / sum2(groups.map((g, i) => g.df ? g.df / fixed.own[i].typical : 0))) : 0, random = tau2 > 0 ? at(tau2) : fixed;
+    if (!random || ![fixed.within, fixed.between, tau2, random.between].every(Number.isFinite)) return null;
+    const between2 = dfBetween > 0 ? null : "one_design";
+    return {
+      within: { Q: fixed.within, df: dfWithin, p: p(fixed.within, dfWithin), reason: dfWithin > 0 ? null : "one_study" },
+      between: { Q: fixed.between, df: dfBetween, p: p(fixed.between, dfBetween), reason: between2 },
+      random: { Q: random.between, df: dfBetween, p: p(random.between, dfBetween), tau2, reason: between2 }
+    };
+  }
+  function directEvidence({ blocks, tau2 }, a, b) {
+    let sum2 = 0, weights = 0;
+    for (const block of blocks) {
+      const p = block.arms.find((x) => x.t === a), q = block.arms.find((x) => x.t === b);
+      if (!p || !q) continue;
+      const y = p.yi - q.yi, w = 1 / (pairVariance(block, p, q, y) + tau2);
+      sum2 += w * y;
+      weights += w;
+    }
+    return { est: sum2 / weights, v: 1 / weights };
+  }
+  function indirectEvidence({ blocks, tau2, treatments: { length: t } }, a, b) {
+    const both = (set) => set.includes(a) && set.includes(b), without2 = blocks.filter((x) => !both(x.set)), multi = blocks.filter((x) => x.set.length > 2 && both(x.set));
+    const part = Array(t), inLoop = () => part[a] === part[b];
+    partsOf(without2.map((x) => x.set), t).forEach((p, i) => p.forEach((j) => {
+      part[j] = i;
+    }));
+    const linked = inLoop() || multi.some(({ set }) => set.some((j) => j !== a && j !== b && (part[j] === part[a] || part[j] === part[b])));
+    const mean2 = Array(t).fill(NaN);
+    part.forEach((p, j) => {
+      if (inLoop()) mean2[j] = +(j === a);
+      else if (p === part[a]) mean2[j] = 1;
+      else if (p === part[b]) mean2[j] = 0;
+    });
+    for (const block of multi) {
+      const { arms } = block, cov = covarianceOf(block, tau2), of = (j) => arms.find((x) => x.t === j), d = [of(a), of(b)];
+      for (const x of arms) if (Number.isNaN(mean2[x.t])) {
+        const weight = cov([x, d[1]], d) / cov(d, d);
+        part.forEach((p, j) => {
+          if (p === part[x.t]) mean2[j] = weight;
+        });
+      }
+    }
+    const others = upTo(t).filter((j) => j !== a && j !== b), X2 = designMatrix(without2, others), y = without2.flatMap((x) => x.y), w = without2.flatMap((x) => x.v.map((v) => 1 / (v + tau2)));
+    const own = without2.flatMap(({ set, C }) => C.map((c) => inLoop() && set.includes(a) ? c[set.indexOf(a)] : 0));
+    X2.forEach((row, i) => row.push(own[i]));
+    for (const block of multi) {
+      const { arms } = block, cov = covarianceOf(block, tau2), [near, far] = arms.filter((x) => x.t === a || x.t === b), d = [far, near], sign = far.t === a ? 1 : -1, contrasts = arms.slice(1).filter((x) => x !== far).map((x) => [x, arms[0]]);
+      const variance = cov(d, d), gamma = contrasts.map((c) => cov(c, d) / variance), L = cholFactor(contrasts.map((c, i) => contrasts.map((e, j) => cov(c, e) - gamma[i] * cov(e, d))));
+      if (!L) return { est: NaN, v: NaN, linked };
+      const data = contrasts.map(([p, q], i) => [p.yi - q.yi - gamma[i] * (far.yi - near.yi), ...others.map((j) => (p.t === j) - (q.t === j)), mean2[p.t] - mean2[q.t] - sign * gamma[i]]);
+      forward(L.map((row) => row.map((x, j) => x / L[j][j])), data).forEach(([value, ...row], i) => {
+        y.push(value);
+        X2.push(row);
+        w.push(1 / L[i][i] ** 2);
+      });
+    }
+    const fit2 = regress(X2, y, w);
+    return { est: fit2?.beta.at(-1) ?? NaN, v: fit2?.vcov.at(-1).at(-1) ?? NaN, linked };
+  }
+  function networkInconsistency(res) {
+    const noTest = { Q: NaN, df: NaN, p: NaN, reason: null }, none = (error) => ({ error, within: noTest, between: noTest, random: { ...noTest, tau2: NaN }, comparisons: [] });
+    if (res.error) return none(res.error);
+    const tests = designTests(res), t = res.treatments.length;
+    if (!tests) return none("The tests of inconsistency could not be calculated: the numbers are too extreme.");
+    const hasLoop = res.designs.map((d, i) => partsOf(res.designs.filter((_, j) => j !== i).map((x) => x.treatments), t).some((p) => d.treatments.filter((x) => p.includes(x)).length > 1));
+    const comparisons = [];
+    for (let a = 0; a < t; a++) for (let b = a + 1; b < t; b++) {
+      const k = res.direct[a][b], est = res.est[a][b], se2 = res.se[a][b];
+      const row = { a, b, k, est, se: se2, direct: NaN, seDirect: NaN, indirect: NaN, seIndirect: NaN, diff: NaN, seDiff: NaN, stat: NaN, pval: NaN, share: 0, reason: null };
+      comparisons.push(row);
+      if (!k) {
+        Object.assign(row, { indirect: est, seIndirect: se2, reason: "no_direct" });
+        continue;
+      }
+      const direct = directEvidence(res, a, b);
+      Object.assign(row, { direct: direct.est, seDirect: Math.sqrt(direct.v), share: se2 * se2 / direct.v });
+      if (!hasLoop[res.designs.findIndex((d) => d.treatments.includes(a) && d.treatments.includes(b))]) {
+        row.reason = "one_design";
+        continue;
+      }
+      const indirect = indirectEvidence(res, a, b), share = indirect.v / (indirect.v + direct.v);
+      if (!indirect.linked && !(direct.v / (indirect.v + direct.v) >= LEAST_INDIRECT)) {
+        Object.assign(row, { share: 1, reason: "no_indirect" });
+        continue;
+      }
+      if (!(indirect.v > 0 && Number.isFinite(indirect.est) && Number.isFinite(share))) {
+        row.reason = "extreme";
+        continue;
+      }
+      const diff = direct.est - indirect.est, seDiff = Math.sqrt(direct.v + indirect.v), stat = diff / seDiff;
+      Object.assign(row, { indirect: indirect.est, seIndirect: Math.sqrt(indirect.v), diff, seDiff, stat, pval: 2 * upperTail(res, Math.abs(stat)), share });
+    }
+    return { ...tests, comparisons };
+  }
+  function networkRanking(res, smallIsGood) {
+    if (typeof smallIsGood !== "boolean") return { error: "Choose whether small or large values are better: without that, the treatments cannot be ranked.", smallIsGood: null, ranking: [] };
+    if (res.error) return { error: res.error, smallIsGood, ranking: [] };
+    const others = res.treatments.length - 1, rounded = (x) => Math.round(x * 1e12);
+    const ranking = res.est.map((row, a) => ({ treatment: a, score: row.reduce((s, est, b) => b === a ? s : s + upperTail(res, (smallIsGood ? est : -est) / res.se[a][b]), 0) / others }));
+    return { smallIsGood, ranking: ranking.sort((p, q) => rounded(q.score) - rounded(p.score) || p.treatment - q.treatment) };
+  }
+  function networkFunnel(res, { comparisons: choice = "reference", reference = 0 } = {}) {
+    const noTest = { k: NaN, points: NaN, est: NaN, se: NaN, t: NaN, df: NaN, p: NaN, slope: NaN, reason: null };
+    const none = (error) => ({ error, choice, reference: choice === "all" ? null : reference, points: [], comparisons: [], counts: { studies: NaN, points: NaN, comparisons: NaN, alone: NaN }, test: noTest });
+    if (res.error) return none(res.error);
+    if (choice !== "reference" && choice !== "all") return none(`The comparisons of the funnel plot must be "reference" or "all" (got "${choice}").`);
+    const t = res.treatments.length;
+    if (choice === "reference" && !(Number.isInteger(reference) && reference >= 0 && reference < t)) return none(`The reference of the funnel plot is not one of the treatments (got ${reference}).`);
+    const comparisons = [], of = /* @__PURE__ */ new Map();
+    for (let b = 0; b < t; b++) for (let a = 0; a < t; a++) if (res.direct[a][b] && (choice === "all" ? a > b : b === reference)) {
+      const k = res.direct[a][b], { est, v } = directEvidence(res, a, b), comparison = { a, b, k, direct: est, seDirect: Math.sqrt(v), alone: k === 1 };
+      comparisons.push(comparison);
+      of.set(a * t + b, comparison);
+    }
+    const points = [], sizes = [];
+    res.blocks.forEach((block, study) => {
+      const arms = [...block.arms].sort((p, q) => p.t - q.t);
+      for (const q of arms) for (const p of arms) {
+        const c = of.get(p.t * t + q.t);
+        if (!c) continue;
+        const effect = p.yi - q.yi, centre = c.alone ? effect : c.direct;
+        sizes.push(Math.abs(p.yi) + Math.abs(q.yi));
+        points.push({ study, name: block.study, a: c.a, b: c.b, effect, centre, x: effect - centre, se: Math.sqrt(pairVariance(block, p, q, effect)) });
+      }
+    });
+    if (!points.every((p) => Number.isFinite(p.x) && Number.isFinite(p.se) && p.se > 0)) return none("The funnel plot could not be calculated: the numbers are too extreme.");
+    const counts = { studies: new Set(points.map((p) => p.study)).size, points: points.length, comparisons: comparisons.length, alone: comparisons.filter((c) => c.alone).length };
+    return { choice, reference: choice === "all" ? null : reference, points, comparisons, counts, test: { ...noTest, k: counts.studies, points: counts.points, ...smallStudyTest(points, comparisons, counts.studies, sizes, res.tau2) } };
+  }
+  function eggerOf(points, xs) {
+    const { intercept: est, slope, singularMatrix } = eggerTest(points.map(({ se: se2 }, i) => ({ yi: xs[i], se: se2 })));
+    if (singularMatrix) return { singularMatrix };
+    const rob = robustWlsResult(points.map(({ se: se2 }) => [1, 1 / se2]), points.map(() => 1), points.map(({ se: se2 }, i) => xs[i] / se2), [est, slope], points.map((p) => String(p.study)), { correction: "CR2" });
+    if (rob.error) return { error: rob.error };
+    return { est, se: rob.robustSE[0], t: rob.robustZ[0], df: rob.robustDf[0], p: rob.robustP[0], slope, undetermined: rob.robustUndetermined[0] };
+  }
+  function dependsOnEffects(points, comparisons, tau2) {
+    let state = 1;
+    const random = () => {
+      state = state * 48271 % 2147483647;
+      return state / 2147483647 - 0.5;
+    };
+    const arms = /* @__PURE__ */ new Map(), key = (p, t) => `${p.study} ${t}`, of = new Map(comparisons.map((c) => [`${c.a} ${c.b}`, c]));
+    for (const p of points) for (const t of [p.a, p.b]) arms.set(key(p, t), Math.min(p.se, arms.get(key(p, t)) ?? Infinity));
+    const otherT = () => {
+      const value = new Map([...arms].map(([arm, size]) => [arm, size * random()])), sums = new Map(comparisons.map((c) => [c, [0, 0]]));
+      const effects = points.map((p) => value.get(key(p, p.a)) - value.get(key(p, p.b))), own = points.map((p) => of.get(`${p.a} ${p.b}`));
+      points.forEach(({ se: se2 }, i) => {
+        const sum2 = sums.get(own[i]), w = 1 / (se2 * se2 + tau2);
+        sum2[0] += w * effects[i];
+        sum2[1] += w;
+      });
+      return Math.abs(eggerOf(points, effects.map((y, i) => {
+        const [wy, w] = sums.get(own[i]);
+        return own[i].alone ? 0 : y - wy / w;
+      })).t);
+    };
+    const first = otherT();
+    for (let i = 0; i < 2; i++) if (!(Math.abs(otherT() - first) <= 1e-6 * Math.max(1, first))) return true;
+    return false;
+  }
+  function smallStudyTest(points, comparisons, studies, sizes, tau2) {
+    if (studies < 3) return { reason: "few_studies" };
+    if (points.every(({ x, se: se2 }, i) => Math.abs(x) <= Math.max(1e-10 * se2, 1e-14 * sizes[i]))) return { reason: "all_zero" };
+    if (comparisons.reduce((s, c) => s + c.k - 1, 0) === 1) return { reason: "one_difference" };
+    const { singularMatrix, error, undetermined, ...test } = eggerOf(points, points.map((p) => p.x));
+    if (singularMatrix) return { reason: "equal_se" };
+    if (error) return { reason: "extreme" };
+    if (undetermined) return { reason: "undetermined" };
+    if (!dependsOnEffects(points, comparisons, tau2)) return { reason: "uninformative" };
+    if (Number.isNaN(test.se) && Number.isFinite(test.est)) return { reason: "no_variance" };
+    return Object.values(test).every(Number.isFinite) ? test : { reason: "extreme" };
+  }
+  var dot4, matrix, isBlank2, NETWORK_INPUTS, isMean, COUNTS, placeOf, treatmentsOf, NO_STUDY, NETWORK_EFFECTS, NETWORK_RATIOS, NO_STUDY_EFFECTS, LIMITS, above, atLeast, EFFECT_NAMES, isEmpty, Z95, studyContrasts, transpose, pairVariance, designMatrix, upTo, without, withZero, METHODS, CI_METHODS, noNetwork, upperTail, LEAST_INDIRECT;
+  var init_network = __esm({
+    "js/stats/network.js"() {
+      init_utils();
+      init_constants();
+      init_linalg();
+      init_regression();
+      init_robust();
+      init_pubbias();
+      dot4 = (a, b) => {
+        let s = 0;
+        for (let i = 0; i < a.length; i++) s += a[i] * b[i];
+        return s;
+      };
+      matrix = (rows, cols, value) => Array.from({ length: rows }, (_, i) => Array.from({ length: cols }, (_2, j) => value(i, j)));
+      isBlank2 = (name) => String(name ?? "").trim() === "";
+      NETWORK_INPUTS = {
+        OR: ["events", "n"],
+        RR: ["events", "n"],
+        RD: ["events", "n"],
+        IRR: ["events", "time"],
+        MD: ["mean", "sd", "n"],
+        SMD: ["mean", "sd", "n"]
+      };
+      isMean = (type) => type === "MD" || type === "SMD";
+      COUNTS = {
+        OR: ({ events: x, n }, add) => [Math.log((x + add) / (n - x + add)), 1 / (x + add) + 1 / (n - x + add)],
+        RR: ({ events: x, n }, add) => [Math.log((x + add) / (n + 2 * add)), 1 / (x + add) - 1 / (n + 2 * add)],
+        RD: ({ events: x, n }, add) => {
+          const p = (x + add) / (n + 2 * add);
+          return [p, p * (1 - p) / (n + 2 * add)];
+        },
+        IRR: ({ events: x, time }, add) => [Math.log((x + add) / time), 1 / (x + add)]
+      };
+      placeOf = (arm) => arm.place ?? arm.row ?? 0;
+      treatmentsOf = (studies) => [...new Set(studies.flatMap((s) => s.arms).sort((a, b) => placeOf(a) - placeOf(b)).map((a) => a.treatment))];
+      NO_STUDY = "No study can be used: each needs at least two arms with complete data.";
+      NETWORK_EFFECTS = ["HR", "OR", "RR", "RD", "IRR", "MD", "SMD"];
+      NETWORK_RATIOS = ["HR", "OR", "RR", "IRR"];
+      NO_STUDY_EFFECTS = "No study can be used: each needs the effect of every pair of its treatments, with a CI or an SE, and values that fit together.";
+      LIMITS = { se: 0.1, misfit: 0.15, variance: 1e-10, lambda: 0.25, eigen: 0.05 };
+      above = (x, limit) => x > limit * (1 + 1e-9);
+      atLeast = (x, limit) => x >= limit * (1 - 1e-9);
+      EFFECT_NAMES = { effect: "effect", ci_lo: "CI low", ci_hi: "CI high", se: "SE" };
+      isEmpty = (x) => x === null || x === void 0 || x === "" || Number.isNaN(x);
+      Z95 = 1.959963984540054;
+      studyContrasts = ({ arms, shared = 0, variances }) => {
+        const [first, ...others] = arms, yi2 = others.map((a) => a.yi - first.yi);
+        if (variances) {
+          const S = (p, q) => variances[p.index][q.index];
+          return { yi: yi2, V: others.map((a, i) => others.map((b, j) => i === j ? S(a, first) : (S(a, first) + S(b, first) - S(a, b)) / 2)) };
+        }
+        return { yi: yi2, V: others.map((a, i) => others.map((_, j) => (i === j ? a.vi : 0) + first.vi + shared * yi2[i] * yi2[j])) };
+      };
+      transpose = (A) => A[0].map((_, j) => A.map((row) => row[j]));
+      pairVariance = ({ shared, variances }, p, q, y) => variances ? variances[p.index][q.index] : p.vi + q.vi + shared * y * y;
+      designMatrix = (blocks, treatments) => blocks.flatMap(({ set, C }) => {
+        const at = treatments.map((t) => set.indexOf(t));
+        return C.map((row) => at.map((j) => j < 0 ? 0 : row[j]));
+      });
+      upTo = (n) => Array.from({ length: n }, (_, i) => i);
+      without = (row, j) => row.filter((_, i) => i !== j);
+      withZero = (row, j) => [...row.slice(0, j), 0, ...row.slice(j)];
+      METHODS = ["REML", "ML", "DL", "PM"];
+      CI_METHODS = ["normal", "t"];
+      noNetwork = (error, more = {}) => ({
+        error,
+        treatments: [],
+        parts: [],
+        k: NaN,
+        effects: NaN,
+        df: NaN,
+        designs: [],
+        direct: [],
+        theta: [],
+        vcov: [],
+        est: [],
+        se: [],
+        tau2: NaN,
+        tau2Boundary: false,
+        convergence: null,
+        tauCI: [NaN, NaN],
+        I2: NaN,
+        I2CI: [NaN, NaN],
+        typical: NaN,
+        Q: NaN,
+        Qp: NaN,
+        crit: NaN,
+        dist: null,
+        noT: false,
+        predCrit: NaN,
+        method: null,
+        ciMethod: null,
+        alpha: NaN,
+        blocks: [],
+        ...more
+      });
+      upperTail = (res, x) => res.dist === "t" ? tCDF(-x, res.df) : normalSF(x);
+      LEAST_INDIRECT = Math.sqrt(Number.EPSILON);
+    }
+  });
+
   // js/stats/influence.js
   function looEngine(studies, full, method, ciMethod) {
     const df = studies.length - 2;
@@ -8979,252 +9471,6 @@ var App = (() => {
       init_analysis();
       init_utils();
       init_constants();
-    }
-  });
-
-  // js/stats/robust.js
-  function clusterRobust(X2, w, y, beta, clusterIds, { back = null, correction = "CR2" } = {}) {
-    const k = X2.length, p = X2[0].length, rowsOf = /* @__PURE__ */ new Map();
-    clusterIds.forEach((id, i) => {
-      if (rowsOf.has(id)) rowsOf.get(id).push(i);
-      else rowsOf.set(id, [i]);
-    });
-    const C = rowsOf.size;
-    if (C < 2) return { error: "Need at least 2 clusters for robust SE." };
-    if (C <= p) return { error: `${C} clusters are too few for ${p} coefficients; robust SE not available.` };
-    const root = w.map(Math.sqrt), basis = uncorrelated(X2.map((x, i) => x.map((v) => root[i] * v)));
-    if (!basis) return { error: "Design matrix is singular; robust SE not available." };
-    const U = basis.Z.map((z) => z.map((v) => v / Math.sqrt(k))), T = basis.back.map((t) => t.map((v) => v / Math.sqrt(k)));
-    const r = y.map((yi2, i) => root[i] * (yi2 - dot4(X2[i], beta)));
-    const alone = [], clusters = [...rowsOf.values()].map((rows) => {
-      const before = alone.length;
-      const Uc = rows.map((i) => U[i]), rc = rows.map((i) => [r[i]]), own = cross(Uc, Uc);
-      let largest2 = 0;
-      if (rows.length > LARGE || own.reduce((s, row, j) => s + row[j], 0) >= DETERMINED) {
-        const { values, vectors } = symmetricEigen(own);
-        largest2 = Math.max(...values);
-        vectors.forEach((a, j) => {
-          if (values[j] >= DETERMINED) alone.push(Array.from(a));
-        });
-      }
-      if (correction === "CR1") return { score: cross(Uc, rc).map(([s]) => s) };
-      const variances = rows.map((i) => 1 / w[i]), most = Math.max(...variances), theta = variances.map((v) => v / most);
-      const parts = (G2, K) => ({ score: cross(G2, rc).map(([s]) => s), K, H: cross(G2, Uc), ...rows.length < p ? { G: G2, U: Uc } : {} });
-      const quick = largeCluster(Uc, theta, largest2);
-      if (quick) return parts(quick, own);
-      const B = Uc.map((a, i) => Uc.map((b, j) => theta[i] * ((i === j) - dot4(a, b)) * theta[j])), none = alone.slice(before).map((a) => Uc.map((x) => dot4(x, a)));
-      const share = (v) => {
-        const x = v.map((vi, i) => theta[i] * vi);
-        return none.reduce((s, n) => s + dot4(x, n) ** 2, 0) / dot4(x, x);
-      };
-      const keep = ({ values, vectors }) => vectors.map((v, e) => [v, values[e], none.length && share(v)]).sort((a, b) => b[2] - a[2]).slice(none.length).sort((a, b) => a[1] - b[1]);
-      let kept = keep(symmetricEigen(B));
-      if (kept.length && !(kept[0][1] > 1e-9 * kept.at(-1)[1])) kept = keep(jacobiEigen(B));
-      for (const [v, value] of kept) if (!(value > 0)) {
-        const a = own.map((_, j) => v.reduce((s, x, i) => s + x * theta[i] * Uc[i][j], 0)), size = Math.hypot(...a);
-        if (size > 0) alone.push(a.map((x) => x / size));
-      }
-      kept = kept.filter(([, value]) => value > 0);
-      const along = kept.map(([v]) => own.map((_, j) => {
-        let s = 0;
-        for (let i = 0; i < v.length; i++) s += v[i] * Uc[i][j];
-        return s;
-      }));
-      const G = Uc.map((row, i) => row.map((_, j) => {
-        let s = 0;
-        for (let e = 0; e < kept.length; e++) s += kept[e][0][i] * along[e][j] / Math.sqrt(kept[e][1]);
-        return theta[i] * s;
-      }));
-      return parts(G, kept.length ? cross(along, along) : own.map((row) => row.map(() => 0)));
-    });
-    const estimate = Array(p).fill(0);
-    for (let j = p - 1; j >= 0; j--) {
-      let s = beta[j];
-      for (let i = j + 1; i < p; i++) s -= T[j][i] * estimate[i];
-      estimate[j] = s / T[j][j];
-    }
-    return { C, p, correction, back, T, estimate, alone, clusters, allSingletons: C === k };
-  }
-  function largeCluster(Uc, theta, largest2) {
-    const n = Uc.length, p = Uc[0].length, least = Math.min(...theta);
-    if (!(n > LARGE && largest2 <= 1 - 1e-6 && least > 1e-100)) return null;
-    const U = Float64Array.from(Uc.flat()), sum2 = new Float64Array(n * p), { poles, weights } = inverseRootRule(least * Math.sqrt(1 - largest2));
-    poles.forEach((pole, term) => {
-      const S = Uc[0].map((_, a) => Uc[0].map((_2, b) => +(a === b))), R = S.map((row) => row.map(() => 0)), inverse = theta.map((t) => 1 / (t * t + pole));
-      for (let i = 0; i < n; i++) for (let a = 0; a < p; a++) {
-        const x = U[i * p + a] * theta[i] * inverse[i];
-        for (let b = 0; b < p; b++) {
-          const y = x * U[i * p + b];
-          R[a][b] += y;
-          S[a][b] -= y * theta[i];
-        }
-      }
-      const L = cholFactor(S), Q = R.map((_, b) => cholSolveVec(L, R.map((row) => row[b])));
-      for (let i = 0; i < n; i++) for (let b = 0; b < p; b++) {
-        let x = 0;
-        for (let a = 0; a < p; a++) x += U[i * p + a] * Q[b][a];
-        sum2[i * p + b] += weights[term] * inverse[i] * (U[i * p + b] + theta[i] * x);
-      }
-    });
-    return Uc.map((row, i) => row.map((_, b) => theta[i] * sum2[i * p + b]));
-  }
-  function robustOf({ C, p, correction, T, alone, clusters }, row) {
-    const u = T[0].map((_, j) => row.reduce((s, l, i) => s + l * T[i][j], 0)), model = dot4(u, u), sum2 = (f) => clusters.reduce((s, c) => s + f(c), 0);
-    if (alone.reduce((s, a) => s + dot4(u, a) ** 2, 0) > 1e-6 * model) return { se: NaN, df: NaN, undetermined: true };
-    const variance = (correction === "CR1" ? C / (C - p) : 1) * sum2((c) => dot4(u, c.score) ** 2);
-    return { se: variance > 100 * Number.EPSILON * model ? Math.sqrt(variance) : NaN, df: correction === "CR1" ? C - p : satterthwaite(clusters, u), undetermined: false };
-  }
-  function satterthwaite(clusters, u) {
-    const h = clusters.map(({ H }) => u.map((_, j) => u.reduce((s, x, i) => s + x * H[i][j], 0)));
-    let trace = 0, squares = 0;
-    clusters.forEach(({ K }, c) => {
-      const own = dot4(u, K.map((row) => dot4(row, u)));
-      trace += own;
-      squares += own ** 2;
-      for (let d = 0; d < c; d++) squares += 2 * dot4(h[c], h[d]) ** 2;
-    });
-    return trace ** 2 / squares;
-  }
-  function robustTest({ C, p, correction, T, estimate, alone, clusters }, rows) {
-    const q = rows.length, none = (reason) => ({ F: NaN, df1: q, df2: NaN, p: NaN, reason });
-    if (!q) return none("no_coefficients");
-    const all = rows.map((_, i) => i), inBeta = testRows(rows, all), U = inBeta && testRows(inBeta.map((row) => T[0].map((_, j) => dot4(row, T.map((t) => t[j])))), all);
-    if (!U) return none("rounding");
-    if (alone.length) {
-      const along = alone.map((a) => U.map((u) => dot4(u, a)));
-      if (Math.max(...symmetricEigen(cross(along, along)).values) > 1e-6) return none("undetermined");
-    }
-    let S = clusters.map((c) => U.map((u) => dot4(u, c.score))), b = U.map((u) => dot4(u, estimate));
-    for (let twice = 0; twice < 2; twice++) {
-      const { vectors } = jacobiEigen(cross(S, S));
-      S = S.map((s) => vectors.map((v) => dot4(v, s)));
-      b = vectors.map((v) => dot4(v, b));
-    }
-    const factor = correction === "CR1" ? C / (C - p) : 1, variances = b.map((_, j) => factor * S.reduce((sum2, s) => sum2 + s[j] ** 2, 0));
-    if (!variances.every((v) => v > 100 * Number.EPSILON)) return none("no_variance");
-    const Q = b.reduce((s, x, j) => s + x * x / variances[j], 0);
-    if (correction === "CR1") return { F: Q / q, df1: q, df2: C - p, p: fTailP(Q / q, q, C - p), reason: null };
-    const eta2 = q === 1 ? satterthwaite(clusters, U[0]) : wishartDf(clusters, U), df2 = eta2 - q + 1;
-    if (Number.isNaN(eta2)) return none("undetermined");
-    if (!(df2 > 1e-6)) return none("few_clusters");
-    const F = df2 / (eta2 * q) * Q;
-    return { F, df1: q, df2, p: fTailP(F, q, df2), reason: null };
-  }
-  function wishartDf(clusters, U) {
-    const q = U.length, p = U[0].length, expected = U[0].map((_, i) => U[0].map((_2, j) => clusters.reduce((s, { K }) => s + K[i][j], 0)));
-    const L = cholFactor(U.map((u) => {
-      const half = expected.map((row) => dot4(row, u));
-      return U.map((v) => dot4(half, v));
-    }));
-    if (!L) return NaN;
-    const W2 = U.map((u) => u.slice());
-    W2.forEach((w, s) => {
-      for (let t = 0; t < s; t++) for (let j = 0; j < p; j++) w[j] -= L[s][t] * W2[t][j];
-      for (let j = 0; j < p; j++) w[j] /= L[s][s];
-    });
-    return q * (q + 1) / totalVariance(clusters, W2);
-  }
-  function totalVariance(clusters, W2) {
-    const q = W2.length, p = W2[0].length, flat2 = (M) => Float64Array.from(M.flat());
-    const parts = clusters.map(({ G, U, H }) => {
-      const left = G ?? H[0].map((_, j) => H.map((row) => row[j]));
-      return { n: left.length, L: flat2(left.map((g) => W2.map((w) => dot4(g, w)))), R: flat2(U ?? H.map((_, i) => H.map((_2, j) => +(i === j)))) };
-    });
-    const times = (A, B, n, m, size, out2) => {
-      for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) {
-        let x = 0;
-        for (let l = 0; l < size; l++) x += A[i * size + l] * B[j * size + l];
-        out2[i * m + j] = x;
-      }
-    };
-    const moment = (Z2, n) => {
-      let trace = 0, squares = 0;
-      for (let i = 0; i < n; i++) {
-        trace += Z2[i * n + i];
-        for (let j = 0; j < n; j++) squares += Z2[i * n + j] * Z2[j * n + i];
-      }
-      return trace ** 2 + squares;
-    };
-    const RR = new Float64Array(p * p), LL = new Float64Array(p * p), Z = new Float64Array(p * p);
-    let total = 0;
-    clusters.forEach(({ K }, c) => {
-      total += moment(W2.flatMap((w) => {
-        const half = K.map((row) => dot4(row, w));
-        return W2.map((v) => dot4(half, v));
-      }), q);
-      const { n, L, R } = parts[c];
-      for (let d = 0; d < c; d++) {
-        const { n: m, L: Ld, R: Rd } = parts[d];
-        times(R, Rd, n, m, p, RR);
-        times(L, Ld, n, m, q, LL);
-        times(RR, LL, n, n, m, Z);
-        total += 2 * moment(Z, n);
-      }
-    });
-    return total;
-  }
-  function robustWlsResult(X2, w, y, beta, clusterIds, { alpha = 0.05, back = null, correction = "CR2" } = {}) {
-    const fit2 = clusterRobust(X2, w, y, beta, clusterIds, { back, correction });
-    if (fit2.error) return { error: fit2.error };
-    const rows = back ?? beta.map((_, i) => beta.map((_2, j) => +(i === j))), found = rows.map((row) => robustOf(fit2, row));
-    const est = rows.map((row) => dot4(row, beta)), robustZ = est.map((b, j) => b / found[j].se);
-    return {
-      robustSE: found.map((f) => f.se),
-      robustDf: found.map((f) => f.df),
-      robustUndetermined: found.map((f) => f.undetermined),
-      robustZ,
-      robustP: robustZ.map((t, j) => 2 * tCDF(-Math.abs(t), found[j].df)),
-      robustCi: est.map((b, j) => {
-        const half = tCritical(found[j].df, alpha) * found[j].se;
-        return [b - half, b + half];
-      }),
-      C: fit2.C,
-      allSingletons: fit2.allSingletons,
-      fit: fit2
-    };
-  }
-  function robustMeta(studies, method, ciMethod, alpha = 0.05, correction = "CR2") {
-    const m = meta(studies, method, ciMethod, alpha);
-    if (!studies.some((s) => s.cluster?.trim())) return m;
-    const w = studies.map((s) => 1 / Math.max(s.vi + m.tau2, MIN_VAR));
-    const rob = robustWlsResult(studies.map(() => [1]), w, studies.map((s) => s.yi), [m.RE], resolveClusterIds(studies), { alpha, correction });
-    if (rob.error) return { ...m, robustError: rob.error };
-    return {
-      ...m,
-      robustSE: rob.robustSE[0],
-      robustCiLow: rob.robustCi[0][0],
-      robustCiHigh: rob.robustCi[0][1],
-      robustStat: rob.robustZ[0],
-      robustPval: rob.robustP[0],
-      robustDf: rob.robustDf[0],
-      robustUndetermined: rob.robustUndetermined[0],
-      clustersUsed: rob.C,
-      isClustered: true,
-      allSingletons: rob.allSingletons,
-      correction
-    };
-  }
-  var dot4, cross, DETERMINED, LARGE;
-  var init_robust = __esm({
-    "js/stats/robust.js"() {
-      init_linalg();
-      init_quadrature();
-      init_glmm_regression();
-      init_utils();
-      init_constants();
-      init_analysis();
-      dot4 = (a, b) => {
-        let s = 0;
-        for (let i = 0; i < a.length; i++) s += a[i] * b[i];
-        return s;
-      };
-      cross = (A, B) => A[0].map((_, i) => B[0].map((_2, j) => {
-        let s = 0;
-        for (let r = 0; r < A.length; r++) s += A[r][i] * B[r][j];
-        return s;
-      }));
-      DETERMINED = 1 - 1e-10;
-      LARGE = 100;
     }
   });
 
@@ -10108,13 +10354,13 @@ var App = (() => {
   }
   function permPval(dist, observed) {
     if (!isFinite(observed)) return NaN;
-    let n = 0, atLeast = 0;
+    let n = 0, atLeast2 = 0;
     for (const x of dist) {
       if (!Number.isFinite(x)) continue;
       n++;
-      if (x >= observed - PERM_TOL) atLeast++;
+      if (x >= observed - PERM_TOL) atLeast2++;
     }
-    return atLeast / n;
+    return atLeast2 / n;
   }
   function permModPval({ modQM_dist, nPerm, nMods }, m, observed) {
     const dist = Float64Array.from({ length: nPerm }, (_, i) => modQM_dist[i * nMods + m]);
@@ -11234,22 +11480,24 @@ var App = (() => {
     const { measure, method, ciMethod, alpha, smallIsGood, reference, arms, res, ranking, notRanked, messages = [] } = args;
     const M = NETWORK_MEASURES[measure], t = res.treatments.length, noDf = res.df === 0;
     const pairs = res.direct.flatMap((row, a) => row.slice(a + 1)).filter(Boolean).length;
-    const tau2 = noDf ? "\u2014 (cannot be estimated)" : fmtVar(res.tau2, res.typical);
-    const size = measure === "IRR" ? "time" : "n";
-    const total = arms.studies.reduce((sum2, study) => sum2 + study.arms.reduce((s, a) => s + a[size], 0), 0);
-    const studies = ["Studies", fmtCount(res.k)], treatments = ["Treatments", fmtCount(t)], tau = [`\u03C4\xB2 (${method})`, tau2], named = ["Measure", M.name];
+    const withLevel = (limits, one) => noDf ? "" : `, ${fmtLevel(alpha)} CI ${fmtInterval(...limits, one)}`;
+    const tau2 = noDf ? "\u2014 (cannot be estimated)" : fmtVar(res.tau2, res.typical), tau2CI = withLevel(res.tauCI, (x) => fmtVar(x, res.typical));
+    const size = networkHasN(args) ? "n" : "time", sumOf = (of) => arms.studies.reduce((sum2, study) => sum2 + of(study), 0);
+    const reported = arms.data === "effects" ? sumOf((study) => study.rows.length) : 0;
+    const studies = ["Studies", fmtCount(res.k)], treatments = ["Treatments", fmtCount(t)], tau = [`\u03C4\xB2 (${method})`, tau2 + tau2CI], named = ["Measure", M.name];
     const rows = [
       named,
+      ...reported ? [["Data", `Reported effects (${fmtCount(reported)} ${reported === 1 ? "comparison" : "comparisons"} from ${fmtCount(res.k)} ${res.k === 1 ? "study" : "studies"})`]] : [],
       ["Model", "Random effects, one \u03C4\xB2 for all comparisons"],
       studies,
       treatments,
       ["Designs", fmtCount(res.designs.length)],
       ["Comparisons with direct evidence", `${fmtCount(pairs)} of ${fmtCount(t * (t - 1) / 2)}`],
-      [measure === "IRR" ? "Person-time" : "Participants", networkTotal(total)],
+      ...reported ? [] : [[size === "time" ? "Person-time" : "Participants", networkTotal(sumOf((study) => study.arms.reduce((s, a) => s + a[size], 0)))]],
       ["Reference treatment", res.treatments[reference]],
       tau,
       ["\u03C4", noDf ? "\u2014" : negligibleVar(res.tau2, res.typical) ? fmt(0) : fmtEst(Math.sqrt(res.tau2))],
-      ["<em>I</em>\xB2", noDf ? "\u2014" : fmtPct(res.I2)],
+      ["<em>I</em>\xB2", noDf ? "\u2014" : fmtPct(res.I2) + withLevel(res.I2CI, fmtPct)],
       ["<em>Q</em> (heterogeneity and inconsistency)", noDf ? "\u2014 (no degrees of freedom)" : `${fmt(res.Q)} (df = ${res.df}), p ${fmtP_APA(res.Qp)}`],
       ["Intervals", `${fmtLevel(alpha)} CI, ${ciMethodName(res.noT ? "normal" : ciMethod)}${res.dist === "t" ? ` (df = ${res.df})` : ""}`],
       ["Ranking", ranking ? betterSide(smallIsGood).replace(/^./, (c) => c.toLowerCase()) : "none"]
@@ -11267,7 +11515,7 @@ var App = (() => {
       rows,
       notes,
       note: notes.join(" "),
-      headline: `${fmtCount(res.k)} ${res.k === 1 ? "study" : "studies"} \xB7 ${fmtCount(t)} treatments \xB7 ${noDf ? "\u03C4\xB2 cannot be estimated" : `\u03C4\xB2 = ${tau2} (${method})`}`,
+      headline: `${fmtCount(res.k)} ${res.k === 1 ? "study" : "studies"} \xB7 ${fmtCount(t)} treatments \xB7 ${noDf ? "\u03C4\xB2 cannot be estimated" : `\u03C4\xB2 = ${tau2} (${method})${tau2CI}`}`,
       lines: rows.filter((row) => ![named, studies, treatments, tau].includes(row)),
       convergence: convergenceBadge(res.convergence)
     };
@@ -11290,11 +11538,11 @@ var App = (() => {
   function networkSizes({ measure, res, arms }) {
     const MOST_R = 24, LEAST_R = 3, MOST_W = 10, LEAST_W = 0.8, STEP2 = 2;
     const t = res.treatments.length, R = Math.max(t === 2 ? 70 : 120, 26 / Math.sin(Math.PI / t)), rMax = Math.min(MOST_R, 0.76 * R * Math.sin(Math.PI / t));
-    const nodes = res.treatments.map((name) => ({ name, k: 0, size: 0 })), lines = [], at = new Map(res.treatments.map((name, i) => [name, i])), multi = /* @__PURE__ */ new Map();
+    const nodes = res.treatments.map((name) => ({ name, k: 0, size: 0 })), lines = [], at = new Map(res.treatments.map((name, i) => [name, i])), multi = /* @__PURE__ */ new Map(), hasN = networkHasN({ measure, arms });
     for (const { arms: own } of arms.studies) for (const a of own) {
       const i = at.get(a.treatment);
       nodes[i].k++;
-      nodes[i].size += measure === "IRR" ? 1 : a.n;
+      nodes[i].size += hasN ? a.n : 1;
       if (own.length > 2) {
         for (const b of own) if (at.get(b.treatment) > i) {
           const key = `${i} ${at.get(b.treatment)}`;
@@ -11307,12 +11555,12 @@ var App = (() => {
     }));
     const most = Math.max(...nodes.map((n) => n.size)), unit = Math.min(STEP2, MOST_W / Math.max(...lines.map((l) => l.k)));
     let raised = false;
-    const atLeast = (v, least) => {
+    const atLeast2 = (v, least) => {
       if (v < least) raised = true;
       return Math.max(v, least);
     };
-    for (const n of nodes) n.r = atLeast(rMax * Math.sqrt(n.size / most), LEAST_R);
-    for (const l of lines) l.width = atLeast(unit * l.k, LEAST_W);
+    for (const n of nodes) n.r = atLeast2(rMax * Math.sqrt(n.size / most), LEAST_R);
+    for (const l of lines) l.width = atLeast2(unit * l.k, LEAST_W);
     return { R, nodes, lines, raised };
   }
   function networkLeagueData(args) {
@@ -11416,8 +11664,104 @@ var App = (() => {
     ].filter(Boolean).join(" ");
     return { ...table2, rows, note };
   }
+  function networkFunnelNotes({ funnel, res, measure, alpha, arms }, forReport = false) {
+    if (funnel.error) return [];
+    const M = NETWORK_MEASURES[measure], one = noDifference(M), ref = res.treatments[funnel.reference], { comparisons, alone } = funnel.counts;
+    return [
+      [
+        `Each point is one comparison of two treatments in one study: its ${netNoun(M)} ${M.ratio ? "divided by" : "minus"} the direct estimate of that comparison, which pools all studies that compare the two.`,
+        `The dashed lines are ${fmt(normalCritical(alpha), 2)} SEs from ${one}${M.ratio ? " on the log scale" : ""}: about ${fmtLevel(alpha)} or more of the points would lie between them if the studies of a comparison differed only by chance.`,
+        funnel.test.reason ? "" : "The solid line is that of the test below.",
+        alone ? `A small, pale point is the only study of its comparison: it is always at ${one}, whatever the study found.` : "",
+        comparisons > NETWORK_FUNNEL_LOOKS ? `With more than ${NETWORK_FUNNEL_LOOKS} comparisons, here ${fmtCount(comparisons)}, all of them look the same${forReport ? "" : ": point at a study for its treatments"}.` : ""
+      ],
+      funnel.choice === "all" ? [
+        "Shown are all comparisons, each as the effect of the treatment that comes later in the data against the earlier one. The plot means something only if small studies can be expected to favour the later treatments, or the earlier ones: for example if the order is from the oldest treatment to the newest.",
+        forReport ? "" : "The order is that in which the treatments first appear in the table, in the studies that are used. To change it, move rows with Alt+\u2191 and Alt+\u2193 and click Run.",
+        // A treatment that is always treatment 2, mostly the placebo, cannot come first by moving rows
+        forReport || arms?.data !== "effects" ? "" : `In a row, treatment 1 comes before treatment 2. To turn a row round, swap the two and ${M.ratio ? `replace the ${netNoun(M)} and both limits of its CI by 1 divided by each` : `change the sign of the ${netNoun(M)} and of both limits of its CI`}; the lower limit then becomes the upper one.`
+      ] : [
+        `Shown are the comparisons with ${ref}, each as the effect of the other treatment against ${ref}. The plot means something only if small studies can be expected to favour one side: for example if the reference is a placebo or the old treatment.`,
+        forReport ? "" : "To change it, choose another treatment under Reference and click Run."
+      ],
+      ["Asymmetry does not prove publication bias: small studies can differ from large ones for other reasons, and by chance."]
+    ].map((line) => line.filter(Boolean).join(" "));
+  }
+  function networkFunnelData({ funnel, res, measure, alpha }) {
+    const M = NETWORK_MEASURES[measure], { test, counts, choice } = funnel, ref = res.treatments[funnel.reference], all = choice === "all";
+    const table2 = {
+      id: "funnel",
+      title: "Test of small-study effects",
+      help: "net.funnel",
+      rows: [],
+      headers: ["Comparisons", "Intercept", `${fmtLevel(alpha)} CI`, "SE", "<em>t</em>", "<em>df</em>", "<em>p</em>", "Studies", "Points"]
+    };
+    if (funnel.error) return { ...table2, note: funnel.error };
+    const alone = counts.alone && counts.alone < counts.comparisons ? `${fmtCount(counts.alone)} of the ${fmtCount(counts.comparisons)} comparisons ${counts.alone === 1 ? "has only one study, so it says" : "have only one study each, so they say"} nothing about small-study effects${test.reason ? "" : `, but ${counts.alone === 1 ? "its point" : "their points"} at ${noDifference(M)} ${counts.alone === 1 ? "counts" : "count"} in the test`}.` : "";
+    const noted = (lines) => {
+      const noteLines = lines.filter(Boolean);
+      return { note: noteLines.join(" "), noteLines };
+    };
+    if (test.reason) return { ...table2, ...noted([`${all ? "All comparisons" : `Comparisons with ${ref}`}: there is no test, because ${NO_FUNNEL_TEST[test.reason](counts, noDifference(M))}`, alone]) };
+    const half = tCritical(test.df, alpha) * test.se, by = fmtBy(test.se), effects = `${netNoun(M)}s`;
+    return {
+      ...table2,
+      rows: [[all ? "All" : `With ${ref}`, by(test.est), fmtInterval(test.est - half, test.est + half, by), fmtSE(test.se), fmt(test.t), robustDf(test.df, "CR2"), fmtP(test.p), fmtCount(test.k), fmtCount(test.points)]],
+      ...noted([
+        `Egger\u2019s test for the points of the plot. An intercept above 0 means that small studies give higher ${effects} than large ones ${all ? "for the treatment that comes later in the data against the earlier one" : `for the other treatments against ${ref}`}, below 0 lower ones.`,
+        "Points of the same study are not independent, and the SE allows for that (a robust SE, CR2 with Satterthwaite df); the CI and p use the t-distribution.",
+        test.k < 10 ? `With fewer than 10 studies, here ${fmtCount(test.k)}, the test often misses small-study effects, and its p-value is only rough.` : "",
+        fewDf(test.df) ? lowDf(["the intercept"], "CR2", "The test", ["p-value", "confidence interval"], "studies") : "",
+        alone
+      ])
+    };
+  }
+  function networkEffectData({ measure, alpha, arms, excluded }) {
+    const M = NETWORK_MEASURES[measure], z = normalCritical(alpha), level = fmtLevel(alpha), effect = M.effect === "SMD" ? M.effect : M.effect.toLowerCase(), groups = [];
+    const all = arms.studies.flatMap((study) => study.rows), hasCI = (r) => Number.isFinite(r.seCI), hasSE = (r) => r.source === "se";
+    const someCI = all.some(hasCI), someSE = all.some(hasSE), misfits = arms.studies.filter((study) => arms.misfits.includes(study.study));
+    const reported = (r) => {
+      const se2 = hasSE(r) ? fmtReported(r.se) : "", ci = hasCI(r) ? fmtInterval(r.ci_lo, r.ci_hi, fmtReported) : "";
+      return someCI && someSE ? [se2 && `SE ${se2}`, ci && `95% CI ${ci}`].filter(Boolean).join(", ") : se2 || ci;
+    };
+    const rows = arms.studies.flatMap((study, s) => {
+      groups.push(s ? groups[s - 1] + arms.studies[s - 1].rows.length : 0);
+      return study.rows.map((r) => {
+        const se2 = Math.sqrt(r.vi);
+        return [study.study + (misfits.includes(study) ? "\xA0*" : ""), `${r.treat1} vs ${r.treat2}`, fmtReported(r.effect), reported(r), netInterval(M, r.yi - z * se2, r.yi + z * se2, se2)];
+      });
+    });
+    const some = (test) => all.some(test), many = arms.studies.some((study) => study.arms.length > 2);
+    const lines = [
+      [
+        `The ${effect} of the treatment named first against the second, as reported.`,
+        M.ratio && someSE ? `The SE is that of the logarithm of the ${effect}.` : "",
+        some((r) => hasCI(r) && hasSE(r)) ? "Where both an SE and a CI are reported, the SE is used." : "",
+        some((r) => !hasSE(r)) ? `${someSE ? "Where only a 95% CI is reported, the" : "The"} SE is the difference between ${M.ratio ? "the logarithms of " : ""}${someSE ? "its limits" : "the limits of the reported 95% CI"}, divided by 2 \xD7 1.96.` : "",
+        `The calculated ${level} CI follows from the SE that is used, with the normal distribution.`
+      ].filter(Boolean).join(" "),
+      many ? "For a study with three treatments or more, the analysis uses the effects that fit together and are closest to the reported ones; the SEs of all its comparisons give their correlation." : "",
+      misfits.length ? `* In this study a reported effect differs by more than 0.15 SE from the one that is used: ${misfits.map((study) => `${study.study}, up to ${fmtEst(study.misfit)} SE`).join("; ")}.` : "",
+      [
+        `A study is used only if it reports every comparison of its treatments${someCI || excluded?.length ? ", its effects are inside their CIs, no SE differs from that of its CI by more than 10%," : ""} and its SEs do not contradict each other.`,
+        networkLeftOut(excluded)
+      ].filter(Boolean).join(" ")
+    ].filter(Boolean);
+    return {
+      id: "studies",
+      title: "Study data",
+      help: "net.studies",
+      rows,
+      textColumns: [1],
+      groups,
+      note: lines.join(" "),
+      noteLines: lines,
+      headers: ["Study", "Comparison", `Reported ${measure}`, `Reported ${[someSE && "SE", someCI && "95% CI"].filter(Boolean).join(" or ")}`, `Calculated ${level} CI`]
+    };
+  }
   function networkStudyData(args) {
-    const { measure, alpha, arms, excluded = [] } = args, M = NETWORK_MEASURES[measure], inputs = NETWORK_INPUTS[measure], z = normalQuantile(1 - alpha / 2);
+    if (args.arms.data === "effects") return networkEffectData(args);
+    const { measure, alpha, arms, excluded } = args, M = NETWORK_MEASURES[measure], inputs = NETWORK_INPUTS[measure], z = normalQuantile(1 - alpha / 2);
     const groups = [];
     const rows = arms.studies.flatMap((study, s) => {
       groups.push(s ? groups[s - 1] + arms.studies[s - 1].arms.length : 0);
@@ -11436,12 +11780,12 @@ var App = (() => {
       "Each arm is compared with the first arm of its study, which has \u2014. The CIs of single studies use the normal distribution.",
       measure === "SMD" ? "The SMD uses one SD for each study, pooled over all its arms." : "",
       arms.studies.some((s) => s.zero) ? "* A study with a zero cell: 0.5 is added before the effects are calculated. The numbers are shown as typed." : "",
-      excluded.length ? `Left out: ${excluded.map((e) => `${e.label} (${e.report ?? e.reason})`).join("; ")}.` : ""
+      networkLeftOut(excluded)
     ].filter(Boolean).join(" ");
     return { id: "studies", title: "Study data", help: "net.studies", headers: ["Study", "Treatment", ...inputs.map((key) => NETWORK_LABELS[key]), `${M.effect} vs first arm`, `${fmtLevel(alpha)} CI`], rows, textColumns: [1], groups, note };
   }
   function networkTables(args) {
-    return [networkSummaryData, networkEstimatesData, networkLeagueData, networkRankingData, networkTestsData, networkSplitData, networkStudyData].map((data) => data(args));
+    return [networkSummaryData, networkEstimatesData, networkLeagueData, networkRankingData, networkTestsData, networkSplitData, networkFunnelData, networkStudyData].map((data) => data(args));
   }
   function leagueParts(table2) {
     const n = table2.headers.length - 1;
@@ -11466,7 +11810,7 @@ var App = (() => {
       };
     });
   }
-  var MISSING_R_NOTE, BAYES_CLUSTER_NOTE, GLMM_MODEL, GLMM_PROBLEM, poolingLabel, noResult, h2, termLabel, lsTau2, seName, pooledK, leftOutNote, GLMM_COUNTS_NOTE, GLMM_NOTE, GLMM_STUDY_NOTE, GLMM_WEIGHT_NOTE, GLMM_MARKER_NOTE, NO_ESTIMATE_NOTE, arrowNote, inverseVarianceNote, regressionMethod, locationScaleMethod, locationScaleNote, locationScaleCompare, AIC_APPROXIMATE, regressionCompare, withNote, ciMethodName, glmmTableNote, glmmForestNote, glmmLooNote, GLMM_ESTIMATOR_NOTE, pubBiasIvNote, noSpreadNote, flat, exactFitNote, noPooledRobustSE, rveNote, noRobustBiasTest, correctionName, fewDf, robustDf, robustT, clusterNote, lowDf, lowDfNote, NO_ROBUST_TEST, tested, hasRobustResult, hasHTZ, robustAdjusted, robustContrastText, BIAS_TESTS, biasCorrectionNote, biasLowDfNote, changesSignificance, looNote, influenceNote, LEFT_OUT, noBiasTest, noBeggTest, CLES_ROUGH, noWaapTest, anyCluster, subgroupNotes, orchardNote, sdScaleNote, sentence, centredNote, TRIM_FILL_REASONS, trimFillProblem, trimFillText, isEstimated, isCalculated, wereConverted, groupOf, inUse, hasEstimates, hasMeans, ESTIMATE_MARK, forestEstimateNote, estimatedPointName, groupInNote, sdWork, CUMULATIVE_ORDER, cumulativeNote, qPvalue, goshSampleLine, orwinNotCalculated, P_CURVE_VERDICT, isThere, pCurveProblem, pUniformProblem, SEL_WEIGHT_FN, selModelProblem, influenceFlags, influenceThresholds, deltaTau2Text, deltaEstimateText, REG_CI_LABEL, regressionModelNote, noTermTest, showsTermTests, termTestCount, hasRegressionLrt, regressionLrtNote, REG_GLMM_FITTED_NOTE, listed, NONE_IN_A_GROUP, ALL_LACK, EMPTY_COMBINATION, ALL_AT_AN_END, collinearText, splineText, residualSize, noResidualNote, permutationNote, permutationClusterNote, TAU_METHOD_LABELS, LOO_TOO_FEW, bayesScaleNote, mvTypical, mvTau2, NETWORK_MEASURES, NETWORK_LABELS, NO_SPLIT, NO_WITHIN, NO_LOOP, netValue, netInterval, noDifference, betterSide, networkOrder, networkTotal, networkGraphNote, networkForestNote, NOT_RANKED, networkReportArgs, networkReportTables, textTwips, PAGE_TWIPS, LEAGUE_MOST, isLeagueDiagonal, networkCellLines, networkNoteLines, networkFigureTexts, networkReportLine;
+  var MISSING_R_NOTE, BAYES_CLUSTER_NOTE, GLMM_MODEL, GLMM_PROBLEM, poolingLabel, noResult, h2, termLabel, lsTau2, seName, pooledK, leftOutNote, GLMM_COUNTS_NOTE, GLMM_NOTE, GLMM_STUDY_NOTE, GLMM_WEIGHT_NOTE, GLMM_MARKER_NOTE, NO_ESTIMATE_NOTE, arrowNote, inverseVarianceNote, regressionMethod, locationScaleMethod, locationScaleNote, locationScaleCompare, AIC_APPROXIMATE, regressionCompare, withNote, ciMethodName, glmmTableNote, glmmForestNote, glmmLooNote, GLMM_ESTIMATOR_NOTE, pubBiasIvNote, noSpreadNote, flat, exactFitNote, noPooledRobustSE, rveNote, noRobustBiasTest, correctionName, fewDf, robustDf, robustT, clusterNote, lowDf, lowDfNote, NO_ROBUST_TEST, tested, hasRobustResult, hasHTZ, robustAdjusted, robustContrastText, BIAS_TESTS, biasCorrectionNote, biasLowDfNote, changesSignificance, looNote, influenceNote, LEFT_OUT, noBiasTest, noBeggTest, CLES_ROUGH, noWaapTest, anyCluster, subgroupNotes, orchardNote, sdScaleNote, sentence, centredNote, TRIM_FILL_REASONS, trimFillProblem, trimFillText, isEstimated, isCalculated, wereConverted, groupOf, inUse, hasEstimates, hasMeans, ESTIMATE_MARK, forestEstimateNote, estimatedPointName, groupInNote, sdWork, CUMULATIVE_ORDER, cumulativeNote, qPvalue, goshSampleLine, orwinNotCalculated, P_CURVE_VERDICT, isThere, pCurveProblem, pUniformProblem, SEL_WEIGHT_FN, selModelProblem, influenceFlags, influenceThresholds, deltaTau2Text, deltaEstimateText, REG_CI_LABEL, regressionModelNote, noTermTest, showsTermTests, termTestCount, hasRegressionLrt, regressionLrtNote, REG_GLMM_FITTED_NOTE, listed, NONE_IN_A_GROUP, ALL_LACK, EMPTY_COMBINATION, ALL_AT_AN_END, collinearText, splineText, residualSize, noResidualNote, permutationNote, permutationClusterNote, TAU_METHOD_LABELS, LOO_TOO_FEW, bayesScaleNote, mvTypical, mvTau2, networkHasN, NETWORK_MEASURES, NETWORK_LABELS, NO_SPLIT, NO_WITHIN, NO_LOOP, networkValue, netValue, netInterval, noDifference, betterSide, networkOrder, networkTotal, networkGraphNote, networkForestNote, NETWORK_FUNNEL_LOOKS, netNoun, networkFunnelChoice, NO_FUNNEL_TEST, networkLeftOut, NOT_RANKED, networkReportArgs, networkReportTables, textTwips, PAGE_TWIPS, LEAGUE_MOST, isLeagueDiagonal, networkCellLines, networkNoteLines, networkFigureTexts, networkReportLine;
   var init_sections = __esm({
     "js/io/sections.js"() {
       init_format();
@@ -11535,9 +11879,9 @@ var App = (() => {
       robustDf = (df, correction) => correction === "CR1" && isFinite(df) ? String(df) : fewDf(df) && fmt(df, 1) === "4.0" ? fmt(Math.min(df, 3.99), 2) : df < 0.05 ? fmtEst(df) : fmt(df, 1);
       robustT = (df, correction) => `<em>t</em>${isFinite(df) ? `(${robustDf(df, correction)})` : ""}`;
       clusterNote = (r, df) => `Cluster-robust SEs: ${correctionName(r.correction, df)}; C = ${r.clustersUsed} cluster${r.clustersUsed === 1 ? "" : "s"}${r.allSingletons ? "; all singletons (HC-robust)" : ""}.`;
-      lowDf = (names, correction, what = "The cluster-robust test", gives = ["p-value", "confidence interval"]) => {
+      lowDf = (names, correction, what = "The cluster-robust test", gives = ["p-value", "confidence interval"], clusters = "clusters") => {
         const many = names.length > 1, s = many ? "s" : "";
-        return !names.length ? "" : `${what}${s} of ${listed(names)} ${many ? "have" : "has"} fewer than 4 df: ${many ? "their" : "its"} ${gives.map((g) => g + s).join(" and ")} cannot be trusted. ${correction === "CR1" ? "There are too few clusters." : "There are too few clusters, or a few of them decide the result."}`;
+        return !names.length ? "" : `${what}${s} of ${listed(names)} ${many ? "have" : "has"} fewer than 4 df: ${many ? "their" : "its"} ${gives.map((g) => g + s).join(" and ")} cannot be trusted. ${correction === "CR1" ? `There are too few ${clusters}.` : `There are too few ${clusters}, or a few of them decide the result.`}`;
       };
       lowDfNote = (reg) => reg.isClustered ? lowDf(reg.colNames.filter((_, j) => fewDf(reg.robustDf[j]) && isFinite(reg.robustP[j])).map(termLabel), reg.correction) : "";
       NO_ROBUST_TEST = {
@@ -11716,13 +12060,15 @@ var App = (() => {
       bayesScaleNote = (profile) => !sdScaleNote(profile) ? "" : `\u03C4, the SD of \u03BC, the prior and the plots of the posteriors are on the analysis scale${sdScaleNote(profile)}, not back-transformed.`;
       mvTypical = (res, o) => res.struct === "CS" ? Math.min(...res.viTypical) : res.viTypical[o];
       mvTau2 = (res, o) => fmtVar(res.tau2[o], mvTypical(res, o));
+      networkHasN = ({ measure, arms }) => arms.data !== "effects" && measure !== "IRR";
       NETWORK_MEASURES = {
         OR: { name: "Odds ratio (OR)", effect: "Odds ratio", a: "An", ratio: true, low: "lower odds of the event", high: "higher odds" },
         RR: { name: "Risk ratio (RR)", effect: "Risk ratio", a: "A", ratio: true, low: "a lower risk of the event", high: "a higher risk" },
         RD: { name: "Risk difference (RD)", effect: "Risk difference", a: "A", low: "a lower risk of the event", high: "a higher risk" },
         MD: { name: "Mean difference (MD)", effect: "Mean difference", a: "A", low: "a lower mean", high: "a higher mean" },
         SMD: { name: "Standardized mean difference (SMD)", effect: "SMD", a: "An", low: "a lower mean", high: "a higher mean" },
-        IRR: { name: "Rate ratio (IRR)", effect: "Rate ratio", a: "A", ratio: true, low: "a lower rate of events", high: "a higher rate" }
+        IRR: { name: "Rate ratio (IRR)", effect: "Rate ratio", a: "A", ratio: true, low: "a lower rate of events", high: "a higher rate" },
+        HR: { name: "Hazard ratio (HR)", effect: "Hazard ratio", a: "A", ratio: true, low: "a lower hazard of the event", high: "a higher hazard" }
       };
       NETWORK_LABELS = { events: "Events", n: "n", mean: "Mean", sd: "SD", time: "Person-time" };
       NO_SPLIT = {
@@ -11732,14 +12078,29 @@ var App = (() => {
       };
       NO_WITHIN = "No set of treatments was compared in more than one study, so heterogeneity within designs cannot be tested.";
       NO_LOOP = "The network has no loop of different designs, so inconsistency cannot be tested. That does not show that the evidence is consistent.";
+      networkValue = (M, x, se2) => netValue(M, x, se2);
       netValue = (M, x, se2) => M.ratio ? fmtEst(Math.exp(x)) : fmtEst(x, se2);
       netInterval = (M, lo, hi, se2) => Number.isNaN(lo) || Number.isNaN(hi) ? "\u2014" : M.ratio ? fmtInterval(Math.exp(lo), Math.exp(hi)) : fmtInterval(lo, hi, fmtBy(se2));
       noDifference = (M) => M.ratio ? "1" : "0";
       betterSide = (smallIsGood) => smallIsGood ? "Small values are better" : "Large values are better";
       networkOrder = ({ res, ranking }) => ranking ? ranking.ranking.map((r) => r.treatment) : res.treatments.map((_, i) => i);
       networkTotal = (n) => Number.isInteger(n) ? fmtCount(n) : fmtEst(n);
-      networkGraphNote = ({ measure, res, arms }) => `Area of a circle = ${measure === "IRR" ? "number of studies" : "number of participants"} with the treatment; width of a line = number of studies that compare the two. No line: none of the studies used compares them directly.` + (res.designs.some((d) => d.treatments.length > 2) ? " A study with three arms or more counts in the line of each pair of its treatments." : "") + (networkSizes({ measure, res, arms }).raised ? " The smallest circles or lines are drawn larger than their number, so that they can be seen." : "");
+      networkGraphNote = ({ measure, res, arms }) => `Area of a circle = ${networkHasN({ measure, arms }) ? "number of participants" : "number of studies"} with the treatment; width of a line = number of studies that compare the two. No line: none of the studies used compares them directly.` + (res.designs.some((d) => d.treatments.length > 2) ? ` A study with three ${arms.data === "effects" ? "treatments" : "arms"} or more counts in the line of each pair of its treatments.` : "") + (networkSizes({ measure, res, arms }).raised ? " The smallest circles or lines are drawn larger than their number, so that they can be seen." : "");
       networkForestNote = (args) => `Circle and solid line = network estimate and ${fmtLevel(args.alpha)} CI${args.res.df > 0 ? `; dashed line = ${fmtLevel(args.alpha)} prediction interval` : "; no prediction interval without degrees of freedom"}. ` + (args.ranking ? `Sorted by P-score, the best treatment first (${betterSide(args.smallIsGood).replace(/^./, (c) => c.toLowerCase())}).` : "In the order of the data.");
+      NETWORK_FUNNEL_LOOKS = 16;
+      netNoun = (M) => M.effect === "SMD" ? M.effect : M.effect.toLowerCase();
+      networkFunnelChoice = ({ funnel, res }) => funnel.choice === "all" ? "All comparisons: the later treatment against the earlier one, in the order of the data" : `Comparisons with ${res.treatments[funnel.reference]}: the other treatment against ${res.treatments[funnel.reference]}`;
+      NO_FUNNEL_TEST = {
+        few_studies: ({ studies }) => `it needs at least 3 studies, and ${studies === 1 ? "only 1 has a point" : "only 2 have a point"} in this plot.`,
+        all_zero: ({ comparisons, alone }, one) => alone === comparisons ? `every comparison has only one study, so all points are at ${one}, whatever the studies found.` : `all points are at ${one}: the studies of each comparison found the same.`,
+        one_difference: () => "only one comparison has more than one study, and it has two. The p-value would depend only on their SEs, and not on what they found.",
+        equal_se: () => "all SEs are equal, so there are no small and large studies to compare.",
+        undetermined: () => "without one of the studies all SEs would be equal, so the result would rest on that study alone.",
+        uninformative: () => "with these SEs the p-value would be the same whatever the studies found.",
+        no_variance: () => "all points are exactly on one line, so they do not show how uncertain it is.",
+        extreme: () => "the numbers are too extreme to calculate it."
+      };
+      networkLeftOut = (excluded = []) => excluded.length ? `Left out: ${excluded.map((e) => `${e.label} (${e.report ?? e.reason})`).join("; ")}.` : "";
       NOT_RANKED = "The treatments are not ranked, because it was not said whether small or large values are better.";
       networkReportArgs = (args) => ({
         ...args,
@@ -11752,12 +12113,13 @@ var App = (() => {
       LEAGUE_MOST = 8;
       isLeagueDiagonal = (table2, row, column2) => table2.id === "league" && column2 > 0 && table2.first + column2 - 1 === row;
       networkCellLines = (table2, text, row, column2) => table2.id === "league" && column2 && !isLeagueDiagonal(table2, row, column2) ? text.split(/ (?=\[[^[]*\]$)/) : [text];
-      networkNoteLines = (table2) => !table2.note ? [] : table2.id === "split" ? table2.note.split(/ (?=[ᵃᵇᶜ] )/) : [table2.note];
+      networkNoteLines = (table2) => !table2.note ? [] : table2.id === "split" ? table2.note.split(/ (?=[ᵃᵇᶜ] )/) : table2.noteLines ?? [table2.note];
       networkFigureTexts = (args) => ({
         graph: ["Network graph", networkGraphNote(args)],
-        forest: [`Network estimates against ${args.res.treatments[args.reference]}`, networkForestNote(args)]
+        forest: [`Network estimates against ${args.res.treatments[args.reference]}`, networkForestNote(args)],
+        funnel: [`Comparison-adjusted funnel plot, ${args.funnel.choice === "all" ? "all comparisons" : `comparisons with ${args.res.treatments[args.funnel.reference]}`}`, networkFunnelNotes(args, true).join(" ")]
       });
-      networkReportLine = ({ res, measure, method }) => `k = ${fmtCount(res.k)} ${res.k === 1 ? "study" : "studies"}, ${fmtCount(res.treatments.length)} treatments \xB7 ${NETWORK_MEASURES[measure].name} \xB7 ${method}`;
+      networkReportLine = ({ res, measure, method, arms }) => `k = ${fmtCount(res.k)} ${res.k === 1 ? "study" : "studies"}, ${fmtCount(res.treatments.length)} treatments \xB7 ${NETWORK_MEASURES[measure].name}${arms.data === "effects" ? ", reported effects" : ""} \xB7 ${method}`;
     }
   });
 
@@ -12089,7 +12451,7 @@ var App = (() => {
         if (d.line)
           svg.append("line").attr("class", "legend-key").attr("x1", x).attr("x2", x + LEGEND_KEY_W - 5).attr("y1", y - 3.5).attr("y2", y - 3.5).attr("stroke", d.line.stroke).attr("stroke-width", d.line.width).attr("stroke-dasharray", d.line.dash);
         if (d.symbol)
-          svg.append("path").attr("class", "legend-key").attr("transform", `translate(${x + (d.line ? (LEGEND_KEY_W - 5) / 2 : 5)},${y - 3.5})`).attr("d", bwSymbolPath(d.symbol.index, d.line ? 40 : 64)).attr("fill", d.symbol.fill).attr("fill-opacity", d.symbol.opacity ?? 0.75).attr("stroke", d.symbol.stroke ?? null);
+          svg.append("path").attr("class", "legend-key").attr("transform", `translate(${x + (d.line ? (LEGEND_KEY_W - 5) / 2 : 5)},${y - 3.5})`).attr("d", bwSymbolPath(d.symbol.index, d.symbol.size ?? (d.line ? 40 : 64))).attr("fill", d.symbol.fill).attr("fill-opacity", d.symbol.opacity ?? 0.75).attr("stroke", d.symbol.stroke ?? null);
         if (d.swatch)
           svg.append("rect").attr("class", "legend-key").attr("x", x).attr("y", y - 8.5).attr("width", 10).attr("height", 10).attr("fill", d.swatch.fill).attr("stroke", d.swatch.stroke ?? "none");
         const text = svg.append("text").attr("class", "legend-text").attr("x", x + legendKeyW(d)).attr("y", y).attr("fill", T.fgMuted).style("font-size", FONT_SIZE.legendLabel);
@@ -14202,9 +14564,9 @@ var App = (() => {
     return from < to;
   }
   function drawNetworkGraph(args, options2 = {}) {
-    const T = PLOT_THEMES[options2.theme] ?? PLOT_THEMES["default"], { res, measure } = args, t = res.treatments.length, family = T.fontFamily;
+    const T = PLOT_THEMES[options2.theme] ?? PLOT_THEMES["default"], { res } = args, t = res.treatments.length, family = T.fontFamily;
     const svg = initSvg("#networkGraph", "Network graph", T);
-    const NAME_PX = parseFloat(FONT_SIZE.axisLabel), LINE_H = NAME_PX + 2, NAME_W = 170, NUMBERS_UP_TO = 10, byStudies = measure === "IRR";
+    const NAME_PX = parseFloat(FONT_SIZE.axisLabel), LINE_H = NAME_PX + 2, NAME_W = 170, NUMBERS_UP_TO = 10, byStudies = !networkHasN(args);
     const step = 2 * Math.PI / t, { R, nodes, lines } = networkSizes(args);
     nodes.forEach((n, i) => Object.assign(n, { x: R * Math.sin(i * step), y: -R * Math.cos(i * step), sin: Math.sin(i * step), cos: Math.cos(i * step) }));
     const names = nodes.map((n) => {
@@ -14283,7 +14645,7 @@ var App = (() => {
       const [p, q] = [nodes[e.a], nodes[e.b]], d = Math.hypot(q.x - p.x, q.y - p.y), at = (far) => ({ x: p.x + (q.x - p.x) * far / d, y: p.y + (q.y - p.y) * far / d });
       attachTooltip(
         along(g.append("line").datum(e), at(Math.max(p.r, 8)), at(d - Math.max(q.r, 8))).attr("stroke", "transparent").attr("stroke-width", Math.max(e.width, 12)),
-        (l) => `<b>${escapeHTML(nodes[l.a].name)} vs ${escapeHTML(nodes[l.b].name)}</b>: ${studies(l.k)}${l.multi ? ` (${fmtCount(l.multi)} with more than two arms)` : ""}`
+        (l) => `<b>${escapeHTML(nodes[l.a].name)} vs ${escapeHTML(nodes[l.b].name)}</b>: ${studies(l.k)}${l.multi ? ` (${fmtCount(l.multi)} with more than two ${args.arms.data === "effects" ? "treatments" : "arms"})` : ""}`
       );
     }
   }
@@ -14355,7 +14717,64 @@ var App = (() => {
     centred(end + 44, `${M.effect}, treatment vs `, ref, about, FONT_SIZE.axisLabel, false).attr("class", "axis-title");
     return { totalPages };
   }
-  var FONT_SIZE, MARGIN_DENSITY, TOOLTIP_OFFSET, _tooltipEl, NO_GROUP, groupColor, groupSymbol, outlierStyle, groupOf2, groupNames, pooledOf, isOpen, isBeyond, atLimit, endsOf, pointStops, POINT_KEYS, effectAxis, effectAxisTitle, intervalAxisTitle, hasReference, showsReference, LEGEND_ROW_H, LEGEND_KEY_W, LEGEND_GAP, legendKeyW, legendItemW, legendTop, groupLegend, MAX_LEGEND_ROWS, symbolTriangleDown, symbolBowTie, BUBBLE_W, BUBBLE_H, BUBBLE_MARGIN, BUBBLE_IW, BUBBLE_IH, BUBBLE_RMAX, bubbleRadius, noBubbleNumbers, columnMean, ROB_SIGNS, ROB_NAMES, robName, robRating, robLegendItems, robLegendW, ROB_TITLE_H, GOSH_SVG_REPORT_MAX, hitsBox, hitsDisc, writeLines, boxAt, countOf;
+  function drawNetworkFunnel(args, options2 = {}) {
+    const T = PLOT_THEMES[options2.theme] ?? PLOT_THEMES["default"], { res, funnel, alpha } = args, { points, comparisons, test } = funnel, M = NETWORK_MEASURES[args.measure], family = T.fontFamily;
+    const svg = initSvg("#networkFunnelPlot", "Comparison-adjusted funnel plot", T);
+    svg.style("font-family", family);
+    if (!points.length) {
+      drawNoDataPlaceholder(svg, 500, 400, funnel.error ?? "No data", T);
+      return;
+    }
+    const W2 = 500, PX = 10, LINE_H = 13, z = normalCritical(alpha), hasTest = !test.reason, name = (c) => `${res.treatments[c.a]} vs ${res.treatments[c.b]}`;
+    const named = comparisons.length <= NETWORK_FUNNEL_LOOKS, looks = new Map(comparisons.map((c, i) => [`${c.a} ${c.b}`, { c, look: funnelLook(T, named ? i : -1, c.alone) }])), of = (p) => looks.get(`${p.a} ${p.b}`);
+    const about = wrapText(networkFunnelChoice(args), W2 - 40, PX, { family });
+    const armLine = { stroke: T.border, width: 1, dash: "4,2" }, testLine = { stroke: T.colorWarning, width: 2, dash: "none" };
+    const keys = legendRows([
+      { text: `\xB1${fmt(z, 2)} SE (${fmtLevel(alpha)})`, line: armLine },
+      ...hasTest ? [{ text: "Line of the test", line: testLine }] : [],
+      ...comparisons.some((c) => c.alone) ? [{ text: "Only study of its comparison", symbol: funnelLook(T, -1, true) }] : []
+    ], W2 - 40);
+    const aboutEnd = 18 + about.length * LINE_H, margin = { top: aboutEnd + keys.length * LEGEND_ROW_H + 14, right: 20, left: 60 }, bottom = margin.top + 310, left = margin.left, right = W2 - margin.right;
+    const KEY = 16, GAP2 = 14, items = !named ? [] : [...looks.values()].map(({ c, look: look2 }) => ({ look: look2, lines: wrapText(name(c), W2 - 40 - KEY, PX, { family }) }));
+    const itemW = KEY + Math.max(0, ...items.flatMap((d) => d.lines.map((l) => textWidth(l.trimEnd(), PX, { family })))), columns = Math.max(1, Math.min(items.length, Math.floor((W2 - 40 + GAP2) / (itemW + GAP2))));
+    const rows = d3.range(Math.ceil(items.length / columns)).map((r) => items.slice(r * columns, (r + 1) * columns)), x0 = (W2 - columns * itemW - (columns - 1) * GAP2) / 2;
+    const rowH = (row) => Math.max(...row.map((d) => d.lines.length)) * LINE_H + 2, H = Math.ceil(bottom + 50 + d3.sum(rows, rowH) + (rows.length ? 8 : 0));
+    setSvgSize(svg, W2, H);
+    if (T.bg && T.bg !== "transparent") svg.insert("rect", ":first-child").attr("width", W2).attr("height", H).attr("fill", T.bg);
+    svg.append("desc").text(`${countOf(points.length, "point", "points")} from ${countOf(funnel.counts.studies, "study", "studies")}, ${countOf(comparisons.length, "comparison", "comparisons")}`);
+    const [seMin, seMax] = d3.extent(points, (p) => p.se), onLine = (se2) => test.slope + test.est * se2;
+    const x = d3.scaleLinear().domain(effectDomain([...points.map((p) => p.x), -z * seMax, z * seMax, ...hasTest ? [onLine(seMin), onLine(seMax)] : []], { pad: 0.08 })).range([left, right]);
+    const y = d3.scaleLinear().domain([seMax, 0]).range([bottom, margin.top]);
+    const line = (x1, y1, x2, y2, style) => svg.append("line").attr("x1", x(x1)).attr("y1", y(y1)).attr("x2", x(x2)).attr("y2", y(y2)).attr("stroke", style.stroke).attr("stroke-width", style.width).attr("stroke-dasharray", style.dash);
+    for (const side of [-1, 1]) line(0, 0, side * z * seMax, seMax, armLine).attr("class", "funnel-arm");
+    line(0, 0, 0, seMax, { stroke: T.accent, width: 1, dash: "4" }).attr("class", "funnel-pooled");
+    if (hasTest) svg.append("path").attr("class", "funnel-test").attr("d", `M${x(onLine(seMin))},${y(seMin)} L${x(onLine(seMax))},${y(seMax)}`).attr("fill", "none").attr("stroke", testLine.stroke).attr("stroke-width", testLine.width).attr("stroke-dasharray", testLine.dash);
+    const axisX = svg.append("g").attr("transform", `translate(0,${bottom})`).call(effectAxis(d3.axisBottom, x, { isLog: M.ratio, isTransformedScale: M.ratio, transform: Math.exp }, { count: 7 }));
+    const axisY = svg.append("g").attr("transform", `translate(${left},0)`).call(d3.axisLeft(y).ticks(6).tickFormat(tickLabel));
+    for (const axis of [axisX, axisY]) styleAxis(axis, T.border, T.fgMuted, FONT_SIZE.axisLabel, family);
+    const write = (at, yy, text, size) => svg.append("text").attr("x", at).attr("y", yy).attr("text-anchor", "middle").attr("fill", T.fgMuted).style("font-size", size).text(text);
+    write((left + right) / 2, bottom + 38, `${M.effect} ${M.ratio ? "divided by" : "minus"} the direct estimate${M.ratio ? " (log scale)" : ""}`, FONT_SIZE.axisLabel);
+    write(-(margin.top + bottom) / 2, 12, `Standard error${M.ratio ? ` of the log ${M.effect.toLowerCase()}` : ""}`, FONT_SIZE.axisLabel).attr("transform", "rotate(-90)");
+    write(W2 / 2, 18, `Comparison-adjusted funnel plot \u2014 ${countOf(funnel.counts.studies, "study", "studies")}`, FONT_SIZE.title).attr("fill", T.fg).style("font-weight", "600");
+    writeLines(svg.append("text").attr("class", "funnel-choice").attr("text-anchor", "middle").attr("fill", T.fgMuted).style("font-size", FONT_SIZE.legendLabel), about, W2 / 2, 20 + about.length * LINE_H / 2, LINE_H, PX, family);
+    drawLegendRows(svg, keys, W2 / 2, T, aboutEnd + 16);
+    const value = (v, size) => networkValue(M, v, size);
+    const symbol = (sel, look2) => sel.attr("d", (d) => bwSymbolPath(look2(d).index, look2(d).size)).attr("fill", (d) => look2(d).fill).attr("fill-opacity", (d) => look2(d).opacity).attr("stroke", (d) => look2(d).stroke);
+    attachTooltip(
+      symbol(svg.selectAll(".funnel-point").data(points).enter().append("path").attr("class", "funnel-point").attr("transform", (p) => `translate(${x(p.x)},${y(p.se)})`), (p) => of(p).look),
+      (p) => `<b>${escapeHTML(p.name)}</b><br>${escapeHTML(name(p))}<br>${M.effect}: ${value(p.effect, p.se)}<br>Direct estimate: ${value(p.centre, p.se)}<br>${M.ratio ? "Ratio of the two" : "Difference"}: ${value(p.x, p.se)}<br>SE${M.ratio ? " (log scale)" : ""}: ${fmtSE(p.se)}${of(p).c.alone ? "<br>Only study of this comparison" : ""}`
+    );
+    let top = bottom + 56;
+    for (const row of rows) {
+      row.forEach((d, i) => {
+        const at = x0 + i * (itemW + GAP2);
+        symbol(svg.append("path").datum(d.look).attr("class", "legend-key").attr("transform", `translate(${at + 5},${top})`), (look2) => look2);
+        writeLines(svg.append("text").attr("class", "legend-text").attr("text-anchor", "start").attr("fill", T.fgMuted).style("font-size", FONT_SIZE.legendLabel), d.lines, at + KEY, top + (d.lines.length - 1) * LINE_H / 2, LINE_H, PX, family);
+      });
+      top += rowH(row);
+    }
+  }
+  var FONT_SIZE, MARGIN_DENSITY, TOOLTIP_OFFSET, _tooltipEl, NO_GROUP, groupColor, groupSymbol, outlierStyle, groupOf2, groupNames, pooledOf, isOpen, isBeyond, atLimit, endsOf, pointStops, POINT_KEYS, effectAxis, effectAxisTitle, intervalAxisTitle, hasReference, showsReference, LEGEND_ROW_H, LEGEND_KEY_W, LEGEND_GAP, legendKeyW, legendItemW, legendTop, groupLegend, MAX_LEGEND_ROWS, symbolTriangleDown, symbolBowTie, BUBBLE_W, BUBBLE_H, BUBBLE_MARGIN, BUBBLE_IW, BUBBLE_IH, BUBBLE_RMAX, bubbleRadius, noBubbleNumbers, columnMean, ROB_SIGNS, ROB_NAMES, robName, robRating, robLegendItems, robLegendW, ROB_TITLE_H, GOSH_SVG_REPORT_MAX, hitsBox, hitsDisc, writeLines, boxAt, countOf, funnelLook;
   var init_plots = __esm({
     "js/plots/plots.js"() {
       init_utils();
@@ -14466,6 +14885,17 @@ var App = (() => {
       writeLines = (text, lines, x, y, lineH, px, family) => lines.forEach((line, i) => text.append("tspan").attr("x", x + (textWidth(line, px, { family }) - textWidth(line.trimEnd(), px, { family })) * { start: 0, middle: 0.5, end: 1 }[text.attr("text-anchor")]).attr("y", y + (i - lines.length / 2 + 0.8) * lineH).text(line));
       boxAt = (x, y, w, h) => ({ x0: x - w / 2, x1: x + w / 2, y0: y - h / 2, y1: y + h / 2 });
       countOf = (n, one, many) => `${networkTotal(n)} ${n === 1 ? one : many}`;
+      funnelLook = (T, i, alone) => {
+        const { index, fill, stroke } = i < 0 ? { index: 0, fill: T.bgSurfaceHover, stroke: T.fgSubtle } : groupSymbol(T, i);
+        return {
+          // Also without colours the first 8 differ, and no two have both the same colour and the same marker
+          index: i < 0 || T.useBwShapes ? index : (i + Math.floor(i / 8)) % 8,
+          fill,
+          stroke: alone && i >= 0 && fill !== T.bg ? fill : stroke,
+          opacity: alone ? 0.3 : 0.85,
+          size: alone ? 32 : 64
+        };
+      };
     }
   });
 
@@ -14632,8 +15062,10 @@ var App = (() => {
     quietHelp(th);
     if (th.querySelector("button")) setAttr(th, "aria-label", headerText(th));
   }
-  function watchInputTable(table2, idColumns, what = "study") {
+  function watchInputTable(table2, naming) {
+    const nowNamed = () => typeof naming === "function" ? naming() : naming;
     const name = () => {
+      const { idColumns, what = "study" } = nowNamed();
       const [head, ...all] = table2.querySelectorAll("tr");
       if (!head) return;
       const cells = [...head.cells];
@@ -14665,7 +15097,7 @@ var App = (() => {
     };
     new window.MutationObserver(soon).observe(table2, { childList: true, subtree: true, attributes: true, attributeFilter: ["inert", "data-from"] });
     table2.addEventListener("input", (e) => {
-      if (!(e.target.closest("td")?.cellIndex < idColumns)) return;
+      if (!(e.target.closest("td")?.cellIndex < nowNamed().idColumns)) return;
       clearTimeout(typing);
       typing = setTimeout(name, 200);
     });
@@ -14771,6 +15203,22 @@ var App = (() => {
       other.unshift(missing.length === 1 ? `${missing[0]} is missing` : `${missing.slice(0, -1).join(", ")} and ${missing.at(-1)} are missing`);
     return other.join("; ");
   }
+  function effectsLeftOutReason({ reason, rows, missing, arms }, measure) {
+    const MOST = 6, each = (text) => rows.map(text).join("; ");
+    const some = (names) => names.length <= MOST ? listed2(names) : `${names.slice(0, MOST).join(", ")} and ${names.length - MOST} other ${names.length - MOST === 1 ? "pair" : "pairs"}`;
+    switch (reason) {
+      case "outside_ci":
+        return each((r) => `the ${measure} of ${r.pair}, ${r.effect}, is outside its 95% CI (${r.ci_lo} to ${r.ci_hi})`);
+      case "se_differs":
+        return each((r) => `the SE and the 95% CI of ${r.pair} differ by more than 10%: the SE is ${r.se}, but the CI (${r.ci_lo} to ${r.ci_hi}) gives an SE of ${fmtSE(r.seCI)}${isRatio(measure) ? ` for the logarithm of the ${measure}` : ""}`);
+      case "missing_pair":
+        return `there is no row for ${some(missing.map((pair) => pair.join(" vs ")))}, and a study needs a row for every pair of its treatments`;
+      case "contradictory":
+        return `the SEs of its comparisons (${listed2(arms)}) contradict each other, because of a wrong number or of rounding: one study cannot have them all`;
+      case "extreme":
+        return `the numbers of ${listed2(rows.map((r) => r.pair))} are too large or too small to calculate with`;
+    }
+  }
   function analysisChecks({ studies, minK = 2, biasTests = true, skipTinyVi = false }) {
     const errors = [], warnings = [];
     const k = studies.length;
@@ -14783,14 +15231,16 @@ var App = (() => {
     }
     return { errors, warnings };
   }
-  var EMPTY_HINT, EMPTY_HINT_MV, EMPTY_HINT_NETWORK, CONVERT_HINT, NOTHING_TO_RUN, msgExcluded, msgNonNumericMod, msgRepeatedOutcome, KEPT_NAMES, listed2, msgKept, quoted, RATIOS, msgArmTwice, studyLeftOutReason, msgStudyLeftOut, msgArmLeftOut, msgTreatmentsLeftOut, msgAlike, msgZeroCells, msgLowVariances, msgTwoTreatments, msgNoReference, msgNoT, msgNotRanked, msgLoneGroup, msgFewStudies, msgTinyVariance, msgMinVarClamp;
+  var EMPTY_HINT, EMPTY_HINT_MV, EMPTY_HINT_NETWORK, EMPTY_HINT_EFFECTS, CONVERT_HINT, NOTHING_TO_RUN, msgExcluded, msgNonNumericMod, msgRepeatedOutcome, KEPT_NAMES, listed2, msgKept, quoted, RATIOS, isRatio, msgLogColumn, msgRowsNotShown, msgArmTwice, studyLeftOutReason, msgStudyLeftOut, msgArmLeftOut, msgRowLeftOut, msgBadComparison, msgPairTwice, LEFT_OUT_ADVICE, msgEffectsLeftOut, msgMisfits, msgTreatmentsLeftOut, msgAlike, msgZeroCells, msgLowVariances, msgTwoTreatments, msgNoReference, msgNoT, msgNotRanked, msgLoneGroup, msgFewStudies, msgTinyVariance, msgMinVarClamp;
   var init_ui_warnings = __esm({
     "js/ui/ui-warnings.js"() {
+      init_format();
       init_utils_html();
       init_ui_a11y();
       EMPTY_HINT = "Type one study per row, or import a CSV file. Then click Run.";
       EMPTY_HINT_MV = "Type one row per study and outcome, or import a CSV file. Then click Run.";
       EMPTY_HINT_NETWORK = "Type one row per study and treatment, or import a CSV file. Then click Run.";
+      EMPTY_HINT_EFFECTS = "Type one row per comparison, or import a CSV file. Then click Run.";
       CONVERT_HINT = "Does a study report a median, SE or CI instead of a mean or SD? Click \xB1 in its row to enter it.";
       NOTHING_TO_RUN = "Nothing to analyse yet: type your studies into the table, or import a CSV file.";
       msgExcluded = (label, reason) => `${escapeHTML(label)}: ${escapeHTML(reason)}. This row is left out.`;
@@ -14803,7 +15253,14 @@ var App = (() => {
         groups.length && `The median, SE or CI entered for ${escapeHTML(listed2(groups.map((name) => name || "a single group")))} is not used by this effect type. It is kept, and comes back with an effect type that has ${groups.length === 1 ? "this group" : "these groups"}.`
       ].filter(Boolean).join(" ");
       quoted = (names) => listed2(names.map((name) => `\u201C${escapeHTML(name)}\u201D`));
-      RATIOS = { OR: "odds ratio", RR: "risk ratio", IRR: "rate ratio" };
+      RATIOS = { OR: "odds ratio", RR: "risk ratio", IRR: "rate ratio", HR: "hazard ratio" };
+      isRatio = (measure) => Object.hasOwn(RATIOS, measure);
+      msgLogColumn = (column2, measure) => `The file cannot be imported as ${RATIOS[measure]}s: in files like this, the column \u201C${column2}\u201D holds the logarithms of ratios, and this table needs the ${measure} itself. If the numbers are differences, choose RD, MD or SMD under Measure. If you have the ratios, put them in a column named \u201C${measure.toLowerCase()}\u201D, with their CI as ratios or the SE of their logarithm.`;
+      msgRowsNotShown = (count, data, locked) => {
+        const [one, name] = [count === 1, data === "arms" ? "study arms" : "reported effects"];
+        const choose2 = `choose ${data === "arms" ? "Study arms" : "Reported effects"} under Data`;
+        return `${count} ${one ? "row" : "rows"} of ${name} ${one ? "is" : "are"} kept but not shown. To see ${one ? "it" : "them"}, ${locked ? `first choose another measure, then ${choose2}` : choose2}.`;
+      };
       msgArmTwice = (study, treatment) => `${escapeHTML(study)}: more than one row with the treatment \u201C${escapeHTML(treatment)}\u201D. A study can have only one arm per treatment.`;
       studyLeftOutReason = (reason, measure) => ({
         few_arms: "a comparison needs two arms with complete data",
@@ -14813,11 +15270,20 @@ var App = (() => {
       })[reason];
       msgStudyLeftOut = (study, reason, measure) => `${escapeHTML(study)}: ${studyLeftOutReason(reason, measure)}. This study is left out.`;
       msgArmLeftOut = (label, reason) => `${escapeHTML(label)}: ${escapeHTML(reason)}. This arm is left out.`;
+      msgRowLeftOut = (label, reason) => `${escapeHTML(label)}: ${escapeHTML(reason)}. This comparison is left out.`;
+      msgBadComparison = (label, reason, alone) => `${escapeHTML(label)}: ${escapeHTML(reason)}. This study is left out${alone ? "" : ", because one of its comparisons cannot be used"}.`;
+      msgPairTwice = (study, a, b) => `${escapeHTML(study)}: more than one row compares \u201C${escapeHTML(a)}\u201D and \u201C${escapeHTML(b)}\u201D. A study can have only one row for a pair of treatments, in either direction.`;
+      LEFT_OUT_ADVICE = {
+        se_differs: (measure) => ` Correct them, or clear one of the two: the SE or both limits of the CI. The other is then used.${isRatio(measure) ? ` The SE must be that of the logarithm of the ${measure}.` : ""}`,
+        contradictory: () => " Check the SEs and CIs, and type them with more decimals if the study gives them."
+      };
+      msgEffectsLeftOut = (left, measure, forReport = false) => `${escapeHTML(left.study)}: ${escapeHTML(effectsLeftOutReason(left, measure))}. This study is left out.${forReport ? "" : LEFT_OUT_ADVICE[left.reason]?.(measure) ?? ""}`;
+      msgMisfits = (studies) => `In a study with three treatments or more, the effect of one pair follows from the effects of the others. Here they do not fit together, by more than rounding to two decimals explains: ${studies.map((s) => `${escapeHTML(s.study)} (up to ${fmtEst(s.misfit)} SE)`).join(", ")}. ${studies.length === 1 ? "The study is" : "These studies are"} used, with the effects that fit the reported ones best. Check the values.`;
       msgTreatmentsLeftOut = (names) => `Not in the network, because no study that is used has ${names.length === 1 ? "it" : "them"}: ${names.map(escapeHTML).join(", ")}.`;
       msgAlike = (names, what, forReport = false) => `${quoted(names)} are read as different ${what}, but the names differ only in capitals or spaces.${forReport ? "" : " If they are the same, write them the same way."}`;
       msgZeroCells = (studies, measure) => `${measure === "IRR" ? "An arm has no events, so 0.5 is added to the events of all arms" : "In an arm nobody or everybody has the event, so 0.5 is added to the numbers with and without the event in all arms"}: ${studies.map(escapeHTML).join(", ")}.`;
       msgLowVariances = (studies) => `The variance is set to 1e-8, the lowest that the app uses, and the study can get a very large weight: ${studies.map(escapeHTML).join(", ")}.`;
-      msgTwoTreatments = (forReport = false) => `The network has only two treatments, so this is an ordinary meta-analysis.${forReport ? "" : " Standard mode has more for it, such as tests for publication bias."}`;
+      msgTwoTreatments = (forReport = false) => `The network has only two treatments, so this is an ordinary meta-analysis.${forReport ? "" : " Standard mode has more for it, such as more tests for small-study effects."}`;
       msgNoReference = (chosen, used, inTable, forReport = false) => `The reference treatment \u201C${escapeHTML(chosen)}\u201D is ${inTable ? "in no study that is used" : forReport ? "not in the data" : "not in the table"}. The results use \u201C${escapeHTML(used)}\u201D instead${forReport ? "" : ", until you choose another one"}.`;
       msgNoT = () => "The network has no degrees of freedom left, so there is no t-distribution to use. The intervals use the normal distribution.";
       msgNotRanked = () => "The treatments are not ranked. Choose under Better whether small or large values are better, then click Run.";
@@ -14883,7 +15349,7 @@ var App = (() => {
         interactions: (v) => isList(v, (ix) => isRecord(ix) && isName(ix.termA) && isName(ix.termB)),
         rob: (v) => isRecord(v) && absentOr(v.domains, (d) => isList(d, isName)) && absentOr(v.data, (d) => isRecord(d) && Object.values(d).every(isValues)),
         mv: (v) => isRecord(v) && absentOr(v.moderators, (names) => isList(names, isName)) && absentOr(v.rows, (rows) => isList(rows, (row) => isRecord(row) && Object.entries(row).every(([key, x]) => key === "mods" ? isValues(x) : isScalar(x)))),
-        network: (v) => isRecord(v) && absentOr(v.rows, (rows) => isList(rows, isValues))
+        network: (v) => isRecord(v) && [v.rows, v.effects].every((list) => absentOr(list, (rows) => isList(rows, isValues)))
       };
     }
   });
@@ -15329,10 +15795,11 @@ var App = (() => {
     if (args.bayesResult && !args.bayesResult.error) add("BAYES", "BAYES_PRIOR", "BF");
     return [...keys];
   }
-  function networkCitations({ method, res, ranking, inconsistency: inc }) {
+  function networkCitations({ method, res, ranking, funnel, inconsistency: inc }) {
     const keys = /* @__PURE__ */ new Set(["NET"]), add = (...names) => names.forEach((name) => keys.add(name));
     if (res.designs.some((d) => d.treatments.length > 2)) add("NET_MULTIARM");
     if (res.df > 0) add(ESTIMATOR[method], ...method === "DL" ? ["NET_DL"] : [], "Q", "I2", "PI");
+    if (Number.isFinite(res.tauCI[1])) add("QPROFILE");
     if (res.dist === "t") add("T");
     if (!inc.error) {
       if (!inc.within.reason || !inc.between.reason) add("NET_Q");
@@ -15342,6 +15809,7 @@ var App = (() => {
       if (inc.comparisons.some((c) => c.k && c.reason !== "one_design")) add("NET_SHARE");
     }
     if (ranking) add("NET_RANK");
+    if (!funnel.error) add("NET_FUNNEL", ...funnel.test.reason ? [] : ["EGGER", "CR2"]);
     return [...keys];
   }
   var CITATIONS, ESTIMATOR, SELECTION, PLOTS, mvCitations, plain, references;
@@ -15443,6 +15911,7 @@ var App = (() => {
         NET_DL: `Jackson, D., White, I. R., &amp; Riley, R. D. (2013). A matrix-based method of moments for fitting the multivariate random effects model for meta-analysis and meta-regression. <em>Biometrical Journal, 55</em>(2), 231\u2013245. <a href="https://doi.org/10.1002/bimj.201200152">https://doi.org/10.1002/bimj.201200152</a>`,
         NET_Q: `Krahn, U., Binder, H., &amp; K\xF6nig, J. (2013). A graphical tool for locating inconsistency in network meta-analyses. <em>BMC Medical Research Methodology, 13</em>, 35. <a href="https://doi.org/10.1186/1471-2288-13-35">https://doi.org/10.1186/1471-2288-13-35</a>`,
         NET_DESIGN: `Higgins, J. P. T., Jackson, D., Barrett, J. K., Lu, G., Ades, A. E., &amp; White, I. R. (2012). Consistency and inconsistency in network meta-analysis: Concepts and models for multi-arm studies. <em>Research Synthesis Methods, 3</em>(2), 98\u2013110. <a href="https://doi.org/10.1002/jrsm.1044">https://doi.org/10.1002/jrsm.1044</a>`,
+        NET_FUNNEL: `Chaimani, A., Higgins, J. P. T., Mavridis, D., Spyridonos, P., &amp; Salanti, G. (2013). Graphical tools for network meta-analysis in STATA. <em>PLoS ONE, 8</em>(10), e76654. <a href="https://doi.org/10.1371/journal.pone.0076654">https://doi.org/10.1371/journal.pone.0076654</a>`,
         NET_SPLIT: `Dias, S., Welton, N. J., Caldwell, D. M., &amp; Ades, A. E. (2010). Checking consistency in mixed treatment comparison meta-analysis. <em>Statistics in Medicine, 29</em>(7\u20138), 932\u2013944. <a href="https://doi.org/10.1002/sim.3767">https://doi.org/10.1002/sim.3767</a>`,
         NET_SHARE: `K\xF6nig, J., Krahn, U., &amp; Binder, H. (2013). Visualizing the flow of evidence in network meta-analysis and characterizing mixed treatment comparisons. <em>Statistics in Medicine, 32</em>(30), 5414\u20135429. <a href="https://doi.org/10.1002/sim.6001">https://doi.org/10.1002/sim.6001</a>`,
         // Bayesian analysis
@@ -15516,11 +15985,43 @@ var App = (() => {
       return [[group.mean, ci || has2("med") && quantiles], [group.sd, has2("se") || ci || quantiles]].filter(([input, given]) => input && given && !names.has(input.toLowerCase())).map(([input]) => input);
     });
   }
-  function networkColumns(headers) {
-    const lower = headers.map((h) => h.toLowerCase());
-    const columns = Object.fromEntries(Object.entries(NETWORK_COLUMNS).map(([field, names]) => [field, lower.indexOf(names.find((name) => lower.includes(name)))]).filter(([, at]) => at >= 0));
+  function armColumns(headers) {
+    const columns = placesOf(headers.map((h) => h.toLowerCase()), NETWORK_COLUMNS);
     const measures = Object.keys(NETWORK_INPUTS).filter((measure) => ["study", "treatment", ...NETWORK_INPUTS[measure]].every((field) => field in columns));
-    return measures.length ? { columns, measures } : null;
+    return measures.length ? { data: "arms", columns, measures } : null;
+  }
+  function arePersonTimes(names, columns, rows) {
+    const places = [columns.treat1, columns.treat2].filter((at) => ["t1", "t2"].includes(names[at]));
+    if (!places.length) return false;
+    const values = rows.flatMap((row) => places.map((at) => (row[at] ?? "").trim())).filter((value) => !/^(|na|nan|n\/a)$/i.test(value));
+    return names.includes("x1") || names.includes("x2") || values.length > 0 && values.every((value) => NUMBER2.test(value));
+  }
+  function comparisonColumns(headers, rows) {
+    const names = headers.map((h) => h.toLowerCase().replace(/[\s._]/g, ""));
+    const columns = placesOf(names, COMPARISON_COLUMNS), { plain: plain2, log } = placesOf(names, EFFECT_NAMES2);
+    const named = names.flatMap((name, at) => {
+      const measure = NETWORK_EFFECTS.find((m) => m.toLowerCase() === name);
+      return measure && names.indexOf(name) === at ? [{ measure, at }] : [];
+    });
+    const complete = ["study", "treat1", "treat2"].every((field) => field in columns) && (named.length || plain2 !== void 0 || log !== void 0) && ("se" in columns || "ci_lo" in columns && "ci_hi" in columns) && !arePersonTimes(names, columns, rows);
+    return complete ? { data: "effects", columns, named, plain: plain2, log } : null;
+  }
+  function networkColumns(headers, rows = []) {
+    return armColumns(headers) ?? comparisonColumns(headers, rows);
+  }
+  function networkFileContent(found, current2) {
+    const { data, columns } = found;
+    if (data === "arms") return { data, measure: found.measures.includes(current2) ? current2 : found.measures[0], columns, others: [], logarithms: false };
+    const { named, plain: plain2, log } = found;
+    const chosen = named.find((c) => c.measure === current2) ?? named[0];
+    const measure = chosen?.measure ?? current2, effect = chosen?.at ?? plain2 ?? log;
+    return {
+      data,
+      measure,
+      columns: { ...columns, effect },
+      others: [...named.map((c) => c.at), plain2, log].filter((at) => at !== void 0 && at !== effect),
+      logarithms: effect === log && NETWORK_RATIOS.includes(measure)
+    };
   }
   function headerDelimiter(text) {
     const counts = new Map(["	", ";", ",", "|"].map((d) => [d, 0]));
@@ -15629,7 +16130,7 @@ var App = (() => {
     const numRe = /^[+\-\u2212]?\d*([.,]\d+)?([eE][+\-\u2212]?\d+)?$/;
     const full = { dot: 0, comma: 0, weak: 0, values: 0 }, sparse = { ...full };
     let thousands = false;
-    const textColumn = textColumns(allRows[0], network);
+    const textColumn = textColumns(allRows[0], network, dataRows);
     for (let col = 0; col < colCount; col++) {
       if (textColumn[col]) continue;
       const cells = dataRows.map((r) => (r[col] ?? "").trim()).filter(Boolean);
@@ -15699,7 +16200,7 @@ var App = (() => {
     }
     const headers = allRows[0].cells;
     const colCount = headers.length;
-    const textColumn = textColumns(headers, opts.network);
+    const textColumn = textColumns(headers, opts.network, allRows.slice(1).map((row) => row.cells));
     const { decimal } = opts;
     const rows = allRows.slice(1).map(({ number, cells }) => {
       if (cells.slice(colCount).some((f) => f !== "")) {
@@ -15774,7 +16275,7 @@ var App = (() => {
       missing
     };
   }
-  var SUMMARY_COLUMNS, summaryColumn, unusedColumns, TEXT_COLUMNS, textColumns, NETWORK_COLUMNS, COMMA_THOUSANDS, DOT_THOUSANDS, THREE_AFTER_COMMA, EFFECT_COLUMNS;
+  var SUMMARY_COLUMNS, summaryColumn, unusedColumns, TEXT_COLUMNS, textColumns, NETWORK_COLUMNS, COMPARISON_COLUMNS, EFFECT_NAMES2, placeOf2, placesOf, NUMBER2, COMMA_THOUSANDS, DOT_THOUSANDS, THREE_AFTER_COMMA, EFFECT_COLUMNS;
   var init_csv = __esm({
     "js/io/csv.js"() {
       init_analysis();
@@ -15782,9 +16283,9 @@ var App = (() => {
       summaryColumn = (field, group) => group.key ? `${SUMMARY_COLUMNS[field]}_${group.key}` : SUMMARY_COLUMNS[field];
       unusedColumns = (profile) => (profile.groups ?? []).filter((group) => group.notUsed).map((group) => group[group.notUsed]);
       TEXT_COLUMNS = /* @__PURE__ */ new Set(["study", "group", "cluster", "study_id", "outcome_id", "outcome", "counts1", "counts2"]);
-      textColumns = (headers, network) => {
-        const { study, treatment } = network && networkColumns(headers)?.columns || {};
-        return headers.map((h, i) => TEXT_COLUMNS.has(h.toLowerCase()) || i === study || i === treatment);
+      textColumns = (headers, network, rows) => {
+        const { study, treatment, treat1, treat2 } = network && networkColumns(headers, rows)?.columns || {};
+        return headers.map((h, i) => TEXT_COLUMNS.has(h.toLowerCase()) || [study, treatment, treat1, treat2].includes(i));
       };
       NETWORK_COLUMNS = {
         study: ["study", "study_id", "studlab"],
@@ -15795,6 +16296,19 @@ var App = (() => {
         sd: ["sd"],
         time: ["time", "person_time", "person-time"]
       };
+      COMPARISON_COLUMNS = {
+        study: ["study", "studyid", "studlab"],
+        treat1: ["treat1", "treatment1", "t1"],
+        treat2: ["treat2", "treatment2", "t2"],
+        ci_lo: ["cilo", "cilow", "cilower", "lower", "lowerci"],
+        ci_hi: ["cihi", "cihigh", "ciupper", "upper", "upperci"],
+        se: ["sete", "se"]
+        // seTE first: for a ratio it is certainly the SE of the logarithm
+      };
+      EFFECT_NAMES2 = { plain: ["effect"], log: ["te", "yi"] };
+      placeOf2 = (names, list) => names.indexOf(list.find((name) => names.includes(name)));
+      placesOf = (names, table2) => Object.fromEntries(Object.entries(table2).map(([field, list]) => [field, placeOf2(names, list)]).filter(([, at]) => at >= 0));
+      NUMBER2 = /^[+\-\u2212]?(\d+([.,]\d*)?|[.,]\d+)([eE][+\-\u2212]?\d+)?$/;
       COMMA_THOUSANDS = /^[+\-\u2212]?[1-9]\d{0,2},\d{3}$/;
       DOT_THOUSANDS = /^[+\-\u2212]?[1-9]\d{0,2}\.\d{3}$/;
       THREE_AFTER_COMMA = /^[+\-\u2212]?\d*,\d{3}$/;
@@ -15892,8 +16406,8 @@ var App = (() => {
   function detectSide(studies, method, center) {
     const { beta: [, slope], se: [, error] } = metaRegression(studies.map(({ yi: yi2, vi }) => ({ yi: yi2, vi, mods: { se: Math.sqrt(vi) } })), [{ key: "se", type: "continuous" }], method);
     if (isFinite(slope)) return slope < -1e-10 * error ? "right" : "left";
-    const above = studies.filter((s) => s.yi > center).length, below = studies.filter((s) => s.yi < center).length;
-    return above >= below ? "left" : "right";
+    const above2 = studies.filter((s) => s.yi > center).length, below = studies.filter((s) => s.yi < center).length;
+    return above2 >= below ? "left" : "right";
   }
   function trimFill(studies, method = "DL", estimator = "L0", maxIter = 100) {
     const noResult2 = (reason, side2 = null, iters = 0) => ({ filled: [], side: side2, convergence: { converged: false, iters, maxIters: maxIter, reason, source: "trimFill_" + estimator } });
@@ -16355,8 +16869,9 @@ var App = (() => {
       qqLabels
     };
   }
-  function runNetworkHeadless(rows, measure, { method = "REML", ciMethod = "normal", alpha = 0.05, smallIsGood = null, reference, excluded = [], messages = [], notRanked = "", reportMessages } = {}) {
-    const arms = networkArms(rows, measure);
+  function runNetworkHeadless(rows, measure, { data = "arms", method = "REML", ciMethod = "normal", alpha = 0.05, smallIsGood = null, reference, comparisons = "reference", excluded = [], messages = [], notRanked = "", reportMessages } = {}) {
+    if (data !== "arms" && data !== "effects") return { error: `The data of a network must be "arms" or "effects" (got "${data}").` };
+    const arms = (data === "effects" ? networkContrasts : networkArms)(rows, measure);
     if (arms.error) return { error: arms.error };
     const res = networkMeta(arms.studies, { method, ciMethod, alpha });
     if (res.error) return { error: res.error };
@@ -16364,6 +16879,7 @@ var App = (() => {
     if (position < 0) return { error: `The reference "${reference}" is not one of the treatments of the studies that are used.` };
     return {
       mode: "network",
+      data,
       measure,
       method,
       ciMethod,
@@ -16373,6 +16889,7 @@ var App = (() => {
       arms,
       res,
       inconsistency: networkInconsistency(res),
+      funnel: networkFunnel(res, { comparisons, reference: position }),
       ranking: smallIsGood === null ? null : networkRanking(res, smallIsGood),
       notRanked,
       excluded,
@@ -16867,15 +17384,15 @@ ${noteBlock}
       [args, effectProfiles[args.measure]],
       { pageSize: 30, currentPage: 0, ...args.forestPage, theme: args.plotTheme ?? "default" }
     );
-    const after = { summary: [[liveSVG("networkGraph")], figure.graph], estimates: [forestSVGs, figure.forest] };
+    const figures = { summary: [[liveSVG("networkGraph")], figure.graph], estimates: [forestSVGs, figure.forest], funnel: [[liveSVG("networkFunnelPlot")], figure.funnel] };
     let _tblN = 0, _figN = 0;
     const body = [
       convWarn(tables.find((t) => t.id === "summary").convergence),
       ...shown.messages.map((message) => `<p class="report-warning">\u26A0 ${typed(message)}</p>`),
       ...tables.map((t) => {
-        const [svgs, [title, note]] = after[t.id] ?? [[], ["", ""]], plot = svgs.filter(Boolean);
-        return `<section>${networkTableHTML(t, t.rows.length ? ++_tblN : 0)}</section>` + (plot.length ? `
-<section>${buildFigureAPA(++_figN, title, plot, esc(note))}</section>` : "");
+        const [svgs, [title, note]] = figures[t.id] ?? [[], ["", ""]], plot = svgs.filter(Boolean);
+        const parts = [`<section>${networkTableHTML(t, t.rows.length ? ++_tblN : 0)}</section>`, ...plot.length ? [`<section>${buildFigureAPA(++_figN, title, plot, esc(note))}</section>`] : []];
+        return (t.id === "funnel" ? parts.reverse() : parts).join("\n");
       }),
       sectionReferences(networkCitations(args))
     ].filter(Boolean).join("\n");
@@ -18188,13 +18705,14 @@ ${linkRels}
       { plain: true, plainHeaders: league, keep, largest: league ? 20 : 24, longWord: TABLE_W / 4 }
     );
   }
-  function networkBodyChunks(args, linkMgr, { graph = [], forest = [] } = {}) {
+  function networkBodyChunks(args, linkMgr, { graph = [], forest = [], funnel = [] } = {}) {
     const shown = networkReportArgs(args), tables = networkReportTables(args), figure = networkFigureTexts(args);
-    const after = { summary: [graph, figure.graph], estimates: [forest, figure.forest] };
+    const figures = { summary: [graph, figure.graph], estimates: [forest, figure.forest], funnel: [funnel, figure.funnel] };
     let _tblN = 0, _figN = 0;
     const chunks = tables.flatMap((t) => {
-      const [images, [title, note]] = after[t.id] ?? [[], ["", ""]];
-      return [...networkTableDocx(t, t.rows.length ? ++_tblN : 0), para(""), ...images.length ? [...apaFigureDocx(++_figN, title, images, note), para("")] : []];
+      const [images, [title, note]] = figures[t.id] ?? [[], ["", ""]];
+      const parts = [[...networkTableDocx(t, t.rows.length ? ++_tblN : 0), para("")], images.length ? [...apaFigureDocx(++_figN, title, images, note), para("")] : []];
+      return (t.id === "funnel" ? parts.reverse() : parts).flat();
     });
     return [
       para(bold("Network Meta-Analysis Report"), "Heading1"),
@@ -18207,14 +18725,14 @@ ${linkRels}
     ].filter(Boolean);
   }
   async function buildNetworkDocx({ exportScale = 3, ...args }) {
-    const graph = liveSVG("networkGraph");
+    const graph = liveSVG("networkGraph"), funnel = liveSVG("networkFunnelPlot");
     const forest = collectPagedSVGs(
       "networkForestPlot",
       drawNetworkForest,
       [args, effectProfiles[args.measure]],
       { pageSize: 30, currentPage: 0, ...args.forestPage, theme: args.plotTheme ?? "default" }
     );
-    const pngs = await Promise.all([graph, ...forest].map((svg) => svgStringToPng(svg, exportScale)));
+    const pngs = await Promise.all([graph, funnel, ...forest].map((svg) => svgStringToPng(svg, exportScale)));
     let imgCounter = 0;
     const images = pngs.map((png) => {
       if (!png?.blob) return null;
@@ -18222,7 +18740,7 @@ ${linkRels}
       return { ...png, rId: `rId${imgCounter}`, idx: imgCounter };
     });
     const linkMgr = new HyperlinkManager();
-    const bodyChunks = networkBodyChunks(args, linkMgr, { graph: images.slice(0, 1).filter(Boolean), forest: images.slice(1).filter(Boolean) });
+    const bodyChunks = networkBodyChunks(args, linkMgr, { graph: images.slice(0, 1).filter(Boolean), funnel: images.slice(1, 2).filter(Boolean), forest: images.slice(2).filter(Boolean) });
     const zip = new window.JSZip();
     zip.file("[Content_Types].xml", contentTypesXML(imgCounter));
     zip.file("_rels/.rels", rootRelsXML());
@@ -18399,7 +18917,7 @@ ${linkRels}
         // ------------------------------------------------------------------ //
         "input.csv": {
           title: "Import / Export CSV",
-          body: "Import CSV: load study data from a comma- or tab-separated file. The app chooses the effect type that fits the column names (e.g. m1, sd1, n1, m2, sd2, n2 for MD; a, b, c, d for OR); you can change it in the preview. A Study column with the study names is optional but recommended; a Group column assigns studies to subgroups, a Cluster column to clusters. Every other named column becomes a moderator. The preview shows how the columns were matched before you import. For Network mode, switch to it first: the file needs one row per study arm, with the columns study and treatment, and events and n, or mean, sd and n, or events and time. Importing replaces the studies and moderators and removes the old results; the settings stay as they are. It can be undone. UTF-8, UTF-16 and Windows-1252 files can be read. The preview says what is not imported and why a file cannot be imported. Export CSV: download the current data table as a CSV file. It holds only the data, in the columns of the present effect type or measure: to keep the settings, the type of each moderator and the values that a change of effect type has set aside, save a session."
+          body: "Import CSV: load study data from a comma- or tab-separated file. The app chooses the effect type that fits the column names (e.g. m1, sd1, n1, m2, sd2, n2 for MD; a, b, c, d for OR); you can change it in the preview. A Study column with the study names is optional but recommended; a Group column assigns studies to subgroups, a Cluster column to clusters. Every other named column becomes a moderator. The preview shows how the columns were matched before you import. For Network mode, switch to it first: the file needs one row per study arm, with the columns study and treatment, and events and n, or mean, sd and n, or events and time; or one row per comparison, with the columns study, treat1 and treat2, a column with the effect of treatment 1 against treatment 2, and se or both ci_lo and ci_hi (also read: treatment1 and treatment2; t1 and t2, unless they hold numbers or the file has x1 or x2, as for rates; lower and upper, or lower CI and upper CI; seTE, which counts before se). A column of the effect named after the measure (hr, or, rr, rd, md, smd or irr) sets the measure; with a column named effect the measure of the menu stays. Give ratios and their CI as ratios, and se as that of the logarithm. Columns named te or yi are read only for differences (RD, MD, SMD), because for ratios they hold logarithms. Importing replaces the studies and moderators and removes the old results; the settings stay as they are. It can be undone. UTF-8, UTF-16 and Windows-1252 files can be read. The preview says what is not imported and why a file cannot be imported. Export CSV: download the current data table as a CSV file. It holds only the data, in the columns of the present effect type or measure (for reported effects the column of the effect has the name of the measure, such as hr): to keep the settings, the type of each moderator and the values that a change of effect type has set aside, save a session."
         },
         "input.session": {
           title: "Save / Load Session",
@@ -19062,7 +19580,11 @@ Power is averaged over the estimated distribution of true effects, a normal dist
         // ------------------------------------------------------------------ //
         "net.measure": {
           title: "Measure (network)",
-          body: "What the treatments are compared with. The columns of the table follow it, with one row for each arm of a study.\n\nOdds ratio, risk ratio and risk difference: events and n. Mean difference and standardized mean difference: mean, SD and n. Rate ratio: events and person-time.\n\nWrite the name of a study the same way in all its rows, and the name of a treatment the same way in all studies. What you typed in a column that the new measure lacks is kept, and comes back with a measure that has it."
+          body: "What the treatments are compared with. The columns of the table follow it.\n\nWith one row for each arm of a study: events and n for the odds ratio, risk ratio and risk difference; mean, SD and n for the mean difference and the standardized mean difference; events and person-time for the rate ratio. The hazard ratio needs reported effects, one row per comparison: see Data.\n\nWrite the name of a study the same way in all its rows, and the name of a treatment the same way in all studies. What you typed in a column that the new measure lacks is kept, and comes back with a measure that has it."
+        },
+        "net.data": {
+          title: "Data (network)",
+          body: "What the studies report. Study arms: one row for each arm, with its numbers. Reported effects: one row for each comparison, with the effect of treatment 1 against treatment 2 and its 95% CI or its SE. If a study reports the numbers of its arms, study arms are the better choice.\n\nType ratios (HR, OR, RR, IRR) and their CI as ratios. Their SE is that of the logarithm. If both a CI and an SE are typed, the SE is used, and the study is left out if the two differ by more than 10%. The CI must be a 95% CI, whatever CI width is set for the results.\n\nA study with three treatments needs all three comparisons, one with four needs six. Hazard ratios are always reported effects. Each kind of data keeps its own rows when you change this menu."
         },
         "net.method": {
           title: "\u03C4\xB2 estimator (network)",
@@ -19074,7 +19596,7 @@ Power is averaged over the estimated distribution of true effects, a normal dist
         },
         "net.reference": {
           title: "Reference treatment",
-          body: "The treatment that the others are compared with, often placebo or usual care. Until you choose one, it is the first treatment of the table. The choice changes only which comparisons are shown first: the results of each comparison stay the same."
+          body: "The treatment that the others are compared with, often placebo or usual care. Until you choose one, it is the first treatment of the table. The results of each comparison stay the same, whichever you choose. But the funnel plot and its test use, unless you choose All comparisons there, only the comparisons with this treatment: choose it before you look at them."
         },
         "net.direction": {
           title: "Which values are better",
@@ -19082,15 +19604,15 @@ Power is averaged over the estimated distribution of true effects, a normal dist
         },
         "net.summary": {
           title: "Network results",
-          body: "One model for all studies: each study compares some of the treatments, and one variance between studies, \u03C4\xB2, is shared by all comparisons. A design is the set of treatments that one study compares.\n\nQ tests heterogeneity and inconsistency together: whether the studies differ by more than chance. I\xB2 is the share of the variation of a typical study that comes from differences between studies."
+          body: "One model for all studies: each study compares some of the treatments, and one variance between studies, \u03C4\xB2, is shared by all comparisons. A design is the set of treatments that one study compares.\n\nQ tests heterogeneity and inconsistency together: whether the studies differ by more than chance. I\xB2 is the share of the variation of a typical study that comes from differences between studies.\n\nThe confidence intervals of \u03C4\xB2 and I\xB2 come from the Q statistic (the Q-profile method). They are the same for every estimator of \u03C4\xB2, so an estimate can lie outside its interval."
         },
         "net.estimates": {
           title: "Estimates against the reference",
-          body: "Each treatment compared with the reference treatment, from all the evidence, direct and indirect. Odds, risk and rate ratios are shown as ratios, so 1 means no difference; for differences 0 means no difference.\n\nThe prediction interval is where the effect in a new study is expected to lie. It is wider than the confidence interval if the studies differ from one another."
+          body: "Each treatment compared with the reference treatment, from all the evidence, direct and indirect. Odds, risk, rate and hazard ratios are shown as ratios, so 1 means no difference; for differences 0 means no difference.\n\nThe prediction interval is where the effect in a new study is expected to lie. It is wider than the confidence interval if the studies differ from one another."
         },
         "net.graph": {
           title: "Network graph",
-          body: "Which treatments have been compared, and by how much evidence. Each circle is a treatment, and its area shows how many participants received it (for rate ratios: how many studies have it). A line joins two treatments that at least one study compares, and its width shows how many studies do.\n\nTwo treatments without a line are only compared indirectly, through the others. The circles stand in the order of the table, clockwise from the top. Point at a circle or a line for its numbers."
+          body: "Which treatments have been compared, and by how much evidence. Each circle is a treatment, and its area shows how many participants received it (for rate ratios and reported effects: how many studies have it). A line joins two treatments that at least one study compares, and its width shows how many studies do.\n\nTwo treatments without a line are only compared indirectly, through the others. The circles stand in the order of the table, clockwise from the top. Point at a circle or a line for its numbers."
         },
         "net.forest": {
           title: "Network forest plot",
@@ -19112,9 +19634,13 @@ Power is averaged over the estimated distribution of true effects, a normal dist
           title: "Direct and indirect evidence",
           body: "For each comparison with direct evidence: the direct estimate, from the studies that compare the two, the indirect estimate, from all other evidence, and the difference between them with its test.\n\nA small p-value says that the two disagree, so that the network estimate mixes evidence that does not fit together. With many comparisons some small p-values are expected by chance. Without independent indirect evidence there is no test."
         },
+        "net.funnel": {
+          title: "Comparison-adjusted funnel plot",
+          body: "Do small studies give other results than large ones? Each point is one comparison of two treatments in one study. Its effect is taken relative to the direct estimate of that comparison, so that all comparisons can share one plot. Without small-study effects the points lie evenly on both sides of the middle line.\n\nWith the reference: only comparisons with the reference treatment, as the effect of the other one against it. All comparisons: also the others, as the effect of the treatment that comes later in the table against the earlier one. The plot means something only if this direction does: a placebo or the old treatment as reference, or the treatments in order from the oldest to the newest.\n\nThe test below the plot is Egger's regression. Asymmetry or a small p-value does not prove publication bias: small studies can differ for other reasons, and by chance."
+        },
         "net.studies": {
           title: "Study data (network)",
-          body: "The arms of the studies that are used, as typed, and the effect of each arm against the first arm of its study, with its confidence interval. Studies and rows that are left out are listed below the table, with the reason."
+          body: "The data of the studies that are used, as typed. Studies and rows that are left out are listed below the table, with the reason.\n\nStudy arms: one row for each arm, also with its effect against the first arm of its study and the confidence interval of that effect.\n\nReported effects: one row for each comparison, with the effect of the treatment named first against the second, and the CI or SE that was typed. The last column is the confidence interval at the chosen CI width, calculated from the SE that the analysis uses: the typed one or, without one, that of the typed CI. A star marks a study of three treatments or more in which an effect differs from the one that is used by more than 0.15 SE: check its values."
         }
       };
     }
@@ -22574,10 +23100,11 @@ in the reports.</p>`,
               body: `<p>There are two kinds of file:</p>
 <ul>
   <li><strong>CSV</strong> \u2014 only the data in the table, to exchange with a spreadsheet or another program.</li>
-  <li><strong>Session</strong> (JSON) \u2014 everything: data, settings, moderators and risk-of-bias ratings, in both
+  <li><strong>Session</strong> (JSON) \u2014 everything: data, settings, moderators and risk-of-bias ratings, in all
   modes. Load it to go on where you stopped, or to give an analysis to someone else.</li>
 </ul>
-<p><strong>Import CSV:</strong> the first row must hold the column names. The app chooses the effect type that
+<p><strong>Import CSV:</strong> the first row must hold the column names. In Network mode, a file has one row per study arm or one per comparison
+(see <a href="#guide-network">Network Meta-Analysis</a>). In Standard mode the app chooses the effect type that
 fits these names (e.g. m1, sd1, n1, m2, sd2, n2 for MD). Columns named Study, Group and Cluster
 are recognised, and every other column with a name becomes a moderator. Before anything changes, a preview shows how the columns were
 matched. There you can choose another effect type. Columns for a median, SE or CI are the exception: see
@@ -22967,8 +23494,7 @@ indirect comparison is less precise than a direct one from studies of the same s
 
 <p><strong>Input layout:</strong> Switch to <em>Network</em> mode with the buttons at the top of the input panel. The
 table has one row for each arm of a study: the study, the treatment, and the numbers of that arm. The columns follow the
-measure: events and n (OR, RR, RD), mean, SD and n (MD, SMD), or events and person-time (rate ratio). There is no column
-for a ready effect or contrast.</p>
+measure: events and n (OR, RR, RD), mean, SD and n (MD, SMD), or events and person-time (rate ratio).</p>
 
 <ul>
   <li>Write the name of a study the same way in all its rows, and the name of a treatment the same way in all studies.
@@ -22983,23 +23509,53 @@ for a ready effect or contrast.</p>
   everybody has the event; with the RR and the rate ratio, a study without any event.</li>
 </ul>
 
-<p>A CSV file can be imported in this mode: one row per arm, with the columns study and treatment, and those of the
-measure. The studies must connect all treatments. If the network has separate parts, there are no results, and a
+<p><strong>Reported effects:</strong> if the studies report only effects, choose <em>Reported effects</em> under
+<em>Data</em>. This is the only way for hazard ratios. The table then has one row for each comparison: the study,
+treatment 1, treatment 2, the effect of treatment 1 against treatment 2, and its 95% CI or its SE. Ratios (HR, OR, RR,
+IRR) and their CIs are typed as ratios, and their SE is that of the logarithm. The SE is used if both are given.</p>
+
+<ul>
+  <li>A study with three treatments or more needs a row for every pair of them: three for three treatments, six for four.
+  The reported numbers then give the correlation of the comparisons, so nothing has to be assumed.</li>
+  <li>Left out, with the reason: a study in which a comparison is missing or cannot be read, an effect is outside its CI,
+  the SE and the CI differ by more than 10%, or the SEs contradict each other.</li>
+  <li>If the effects of a study with three treatments or more do not fit together by more than 0.15 SE, the study is used,
+  with a message that asks to check it.</li>
+</ul>
+
+<h4>CSV files</h4>
+<p>A CSV file can be imported in this mode. The first row holds the column names; other columns are not used, and the preview names them.
+The file replaces the rows of its own kind of data, and the rows of the other kind are kept. The preview names the measure, and says if <em>Data</em>
+changes, if rows that are not shown are replaced, and which measure to choose again for the rows of the other kind. The import can be undone.</p>
+<ul>
+  <li><strong>One row per arm:</strong> study, treatment, and the columns of the measure: events and n; mean, sd and n; or events and time.</li>
+  <li><strong>One row per comparison:</strong> study, treat1 and treat2 (or treatment1 and treatment2, or t1 and t2), a column with the effect of
+  treatment 1 against treatment 2, and se or seTE (with both, seTE is read), or both ci_lo and ci_hi (or lower and upper, or lower CI and upper CI).
+  Capitals, spaces, points and underscores in these names do not count. t1 and t2 are also the person-times of rates: they are not read as treatments
+  in a file with x1 or x2, or if they hold only numbers.</li>
+  <li><strong>The column of the effect:</strong> a name such as hr, or, rr, rd, md, smd or irr sets the measure. With a column named effect the measure
+  of the menu stays. Columns named te or yi are read only for differences (RD, MD, SMD): for ratios such columns hold logarithms, and the table needs
+  the ratio itself. If a file has several of these columns, the preview says which one is used.</li>
+</ul>
+<p><em>Export CSV</em> writes the table in the same form; for reported effects the column of the effect has the name of the measure.</p>
+
+<p>The studies must connect all treatments. If the network has separate parts, there are no results, and a
 message below the table names the parts.</p>
 
-<p><strong>Settings:</strong> the measure, the \u03C4\xB2 estimator (<a href="#guide-network-assumptions">one \u03C4\xB2 for all
+<p><strong>Settings:</strong> the measure, the kind of data, the \u03C4\xB2 estimator (<a href="#guide-network-assumptions">one \u03C4\xB2 for all
 comparisons</a>), the CI method and CI width, the reference treatment, and whether small or large values are better, which
 is needed only to <a href="#guide-network-ranking">rank the treatments</a>. See also
-<a href="#guide-network-results">reading the results</a> and <a href="#guide-network-inconsistency">direct and indirect
-evidence</a>.</p>
+<a href="#guide-network-results">reading the results</a>, <a href="#guide-network-inconsistency">direct and indirect
+evidence</a> and the <a href="#guide-network-funnel">funnel plot</a>.</p>
 
 <p><strong>The network graph</strong> shows which treatments have been compared: a circle for each treatment, with an
-area according to its participants (for rate ratios, its studies), and a line for each pair that at least one study
+area according to its participants (for rate ratios and reported effects, its studies), and a line for each pair that at least one study
 compares, with a width according to the number of studies.</p>
 
-<p><strong>Limits of this version:</strong> arm data only (no contrasts, hazard ratios or medians); random effects only,
-without a common-effect, Mantel-Haenszel or GLMM model; no network meta-regression or components; no funnel plot, net
-heat plot, contribution of studies, rank probabilities (SUCRA) or intervals for \u03C4\xB2.</p>`,
+<p><strong>Limits of this version:</strong> study arms and reported effects cannot be combined in one network, and medians
+cannot be used; random effects only,
+without a common-effect, Mantel-Haenszel or GLMM model; no network meta-regression or components; no net
+heat plot, contribution of studies or rank probabilities (SUCRA).</p>`,
               citations: [
                 "Dias, S., Welton, N. J., Caldwell, D. M., &amp; Ades, A. E. (2010). Checking consistency in mixed treatment comparison meta-analysis. <em>Statistics in Medicine, 29</em>(7\u20138), 932\u2013944.",
                 "R\xFCcker, G. (2012). Network meta-analysis, electrical networks and graph theory. <em>Research Synthesis Methods, 3</em>(4), 312\u2013324.",
@@ -23046,9 +23602,19 @@ compares), \u03C4\xB2, I\xB2 and Q. The degrees of freedom of Q are df = \u03A3(
 studies, less the number needed to describe the treatments. For example, three studies with two arms each and three
 treatments give df = 1. I\xB2 = \u03C4\xB2/(\u03C4\xB2 + typical variance within studies), in %, as elsewhere in the app.</p>
 
+<p><strong>Intervals of \u03C4\xB2 and I\xB2.</strong> They have the level chosen under CI width, and come from the Q-profile method, as in
+Standard mode (Viechtbauer, 2007). The interval of \u03C4\xB2 holds the values for which Q, calculated with that \u03C4\xB2 in the weights,
+lies between the two quantiles of the \u03C7\xB2 distribution with df degrees of freedom (for 95%, the 2.5% and the 97.5% quantile).
+The limits of I\xB2 are those of \u03C4\xB2 put into the formula above. The interval does not depend on the estimator of \u03C4\xB2, so the
+estimate of REML, ML or DL can lie outside it. If Q is already below the lower quantile with \u03C4\xB2 = 0, no value fits: the
+studies differ less than chance would make expected, and both limits are 0. If df = 0, or if
+the estimate of \u03C4\xB2 did not converge, there is no interval.</p>
+
 <p><strong>Estimates against the reference.</strong> Each row is one treatment against the reference, from all the evidence.
-Odds, risk and rate ratios are shown as ratios (1 = no difference), differences as differences (0 = no difference). The
-reference changes only which comparisons are shown first, not their results. The forest plot shows the same numbers, and the
+Odds, risk, rate and hazard ratios are shown as ratios (1 = no difference), differences as differences (0 = no difference). The
+results of each comparison are the same with any reference. But the <a href="#guide-network-funnel">funnel plot and its
+test</a> use, unless you choose <em>All comparisons</em> there, only the comparisons with the reference, so choose it before
+you look at them. The forest plot shows the same numbers, and the
 <strong>league table</strong> every treatment against every other: below the diagonal the network estimates, above it the
 direct ones, from the studies that compare the two. A comparison without direct evidence has only the network estimate,
 which is then entirely indirect.</p>
@@ -23062,10 +23628,24 @@ k \u2212 1 df otherwise.</p>
 
 <p><strong>No degrees of freedom.</strong> If df = 0, there is only as much evidence as it takes to estimate the effects.
 Then \u03C4\xB2 cannot be estimated and is taken as 0, which is not a finding: there is no I\xB2, no Q test and no prediction
-interval, and t intervals are then normal ones.</p>`,
+interval, and t intervals are then normal ones.</p>
+
+<p><strong>Study data.</strong> The last table has the numbers of the studies as they were typed, and names what was left out, with
+the reason. With study arms it also has the effect of each arm against the first arm of its study. With
+<strong>reported effects</strong> it has one row for each comparison: the effect, the CI or SE that the study reports, and the
+CI at the chosen width, calculated from the SE that the analysis uses. That is the reported SE or, without one, the SE
+of the reported 95% CI: (CI high \u2212 CI low) / (2 \xD7 1.96), for ratios with the logarithms of the limits. For example, a hazard
+ratio with a 95% CI from 0.60 to 0.90 has SE = (ln 0.90 \u2212 ln 0.60) / 3.92 = 0.103.</p>
+
+<p>The reported effects of a study with three treatments or more need not fit together exactly, for example because they were
+rounded. The analysis uses the effects that fit together and are closest to the reported ones: the effects are the differences
+between one value for each treatment, found by least squares. The SEs of all comparisons of the study give the correlation
+between them (R\xFCcker &amp; Schwarzer, 2014). A star in the table marks a study in which an effect differs from the one that is
+used by more than 0.15 SE: check its values.</p>`,
               citations: [
                 "Balduzzi, S., R\xFCcker, G., Nikolakopoulou, A., Papakonstantinou, T., Salanti, G., Efthimiou, O., &amp; Schwarzer, G. (2023). netmeta: An R package for network meta-analysis using frequentist methods. <em>Journal of Statistical Software, 106</em>(2), 1\u201340.",
-                "R\xFCcker, G., &amp; Schwarzer, G. (2014). Reduce dimension or reduce weights? Comparing two approaches to multi-arm studies in network meta-analysis. <em>Statistics in Medicine, 33</em>(25), 4353\u20134369."
+                "R\xFCcker, G., &amp; Schwarzer, G. (2014). Reduce dimension or reduce weights? Comparing two approaches to multi-arm studies in network meta-analysis. <em>Statistics in Medicine, 33</em>(25), 4353\u20134369.",
+                "Viechtbauer, W. (2007). Confidence intervals for the amount of heterogeneity in meta-analysis. <em>Statistics in Medicine, 26</em>(1), 37\u201352."
               ]
             },
             {
@@ -23138,6 +23718,63 @@ small (Krahn et al., 2013).</p>`,
                 "Krahn, U., Binder, H., &amp; K\xF6nig, J. (2013). A graphical tool for locating inconsistency in network meta-analyses. <em>BMC Medical Research Methodology, 13</em>, 35.",
                 "K\xF6nig, J., Krahn, U., &amp; Binder, H. (2013). Visualizing the flow of evidence in network meta-analysis and characterizing mixed treatment comparisons. <em>Statistics in Medicine, 32</em>(30), 5414\u20135429."
               ]
+            },
+            {
+              id: "guide-network-funnel",
+              title: "Network meta-analysis: funnel plot and small-study effects",
+              body: `<p>Small studies can give other results than large ones, for example because small studies without an effect were not
+published. In a network each comparison has an effect of its own, so an ordinary funnel plot would mix them. The
+<strong>comparison-adjusted funnel plot</strong> (Chaimani et al., 2013) shows every comparison of a study relative to the
+direct estimate of that comparison:</p>
+<pre>x = effect in the study \u2212 direct estimate of the comparison
+y = SE of the effect in the study</pre>
+<p>The direct estimate pools all studies that compare the two, with the \u03C4\xB2 of the network, as in the table of
+<a href="#guide-network-inconsistency">direct and indirect evidence</a>. For ratios, x is a difference of logarithms, and the axis
+shows the ratio of the two. For example, two studies of A against P give mean differences of \u22121.0 (SE 0.2) and \u22121.4 (SE 0.4). With
+\u03C4\xB2 = 0 the direct estimate is \u22121.08, and the two points are at 0.08 and \u22120.32.</p>
+
+<p>Without small-study effects the points lie evenly on both sides of the middle line. A study with three treatments or more has a
+point for each pair of them. The only study of a comparison is always exactly on the middle line, whatever it found, and is drawn
+smaller and paler. With more than 16 comparisons all look the same.</p>
+
+<p><strong>Choose the comparisons first.</strong> Every point needs a direction, and the plot means something only if that direction
+stands for an assumption about which treatments small studies favour (Chaimani et al., 2013).</p>
+<ul>
+  <li><strong>With the reference</strong> (default): only the comparisons with the reference treatment, as the effect of the other
+  treatment against it. This fits if the reference is a placebo, no treatment or the old treatment. Another one can be chosen
+  under <em>Reference</em>.</li>
+  <li><strong>All comparisons:</strong> each as the effect of the treatment that comes later in the table against the earlier
+  one. This fits if the treatments are in a meaningful order, such as from the oldest to the newest. The order is that in which
+  they first appear in the table, from the top, in the studies that are used: move rows to change it. With reported effects,
+  treatment 1 of a row comes before treatment 2. So a placebo that is always treatment 2 cannot come first by moving rows: turn
+  one row round and move it to the top. Swap its two treatments, change the sign of the effect and of both limits of its CI (for a
+  ratio: 1 divided by each), and swap the limits. The SE stays the same.</li>
+</ul>
+
+<p><strong>The test</strong> is Egger's regression (Egger et al., 1997) of these points, on the scale of the analysis (logarithms for
+ratios):</p>
+<pre>x / SE = intercept + slope \xB7 (1 / SE) + error</pre>
+<p>In the plot this is the line x = slope + intercept \xB7 SE. An intercept above 0 means that x is higher in small studies, one below 0 that
+it is lower. Whether higher is better depends on the outcome. The points of one study are not independent, so the SE of the intercept
+is a robust one, with a study as a cluster (CR2, with Satterthwaite df; Tipton, 2015). The R package netmeta counts
+every point as a study of its own, so its p-value differs.</p>
+
+<p><strong>No test</strong> is made, and the page says why, if there are fewer than 3 studies, if all points are on the middle line, if all
+SEs are equal or would be without one of the studies, or if all points are exactly on one line. There is none either if the p-value would be
+the same whatever the studies found, as when only one comparison has more than one study, and it has two.</p>
+
+<p><strong>How to read it.</strong></p>
+<ul>
+  <li>Asymmetry, or a small p-value, does not prove publication bias (Chaimani et al., 2013). Small studies can differ from large ones in
+  their patients, dose or quality, and chance can do it too.</li>
+  <li>With fewer than 10 studies the test often misses small-study effects, and with fewer than 4 df its p-value cannot be trusted.</li>
+  <li>A test that finds nothing does not show that there is no bias.</li>
+</ul>`,
+              citations: [
+                "Chaimani, A., Higgins, J. P. T., Mavridis, D., Spyridonos, P., &amp; Salanti, G. (2013). Graphical tools for network meta-analysis in STATA. <em>PLoS ONE, 8</em>(10), e76654.",
+                "Egger, M., Davey Smith, G., Schneider, M., & Minder, C. (1997). Bias in meta-analysis detected by a simple, graphical test. <em>BMJ, 315</em>(7109), 629\u2013634.",
+                "Tipton, E. (2015). Small sample adjustments for robust variance estimation with meta-regression. <em>Psychological Methods, 20</em>(3), 375\u2013393."
+              ]
             }
           ]
         }
@@ -23151,6 +23788,7 @@ small (Krahn et al., 2013).</p>`,
         "mv.rho": "guide-multivariate",
         "mv.slopes": "guide-multivariate",
         "net.measure": "guide-network",
+        "net.data": "guide-network",
         "net.method": "guide-network-assumptions",
         "net.ci": "guide-network-results",
         "net.reference": "guide-network-results",
@@ -23163,7 +23801,8 @@ small (Krahn et al., 2013).</p>`,
         "net.ranking": "guide-network-ranking",
         "net.tests": "guide-network-inconsistency",
         "net.split": "guide-network-inconsistency",
-        "net.studies": "guide-network",
+        "net.funnel": "guide-network-funnel",
+        "net.studies": "guide-network-results",
         "effect.SMD": "guide-smd",
         "effect.SMDH": "guide-smdh",
         "effect.SMD1": "guide-smd1",
@@ -23536,7 +24175,7 @@ small (Krahn et al., 2013).</p>`,
     } catch (_) {
     }
   }
-  function _stored(key) {
+  function _stored2(key) {
     try {
       return localStorage.getItem(key);
     } catch (_) {
@@ -23619,8 +24258,8 @@ small (Krahn et al., 2013).</p>`,
     }
   }
   function maybeStartTour() {
-    if (_stored(SEEN_KEY)) return;
-    if (_stored(DRAFT_KEY)) return;
+    if (_stored2(SEEN_KEY)) return;
+    if (_stored2(DRAFT_KEY)) return;
     const params = new URLSearchParams(location.search);
     if (params.has("tests")) return;
     const importPreview = document.getElementById("importPreview");
@@ -23630,7 +24269,7 @@ small (Krahn et al., 2013).</p>`,
     startTour({ force: false });
   }
   function startTour({ force = false } = {}) {
-    if (!force && _stored(SEEN_KEY)) return;
+    if (!force && _stored2(SEEN_KEY)) return;
     if (_block2) return;
     _prevFocus = document.activeElement;
     _createDOM();
@@ -29870,7 +30509,7 @@ small (Krahn et al., 2013).</p>`,
   });
 
   // js/tests/fixtures/fixture_network.mjs
-  var DOGLIOTTI2, ONE_STUDY, fixture_network_default;
+  var DOGLIOTTI2, ONE_STUDY, HAZARDS, fixture_network_default;
   var init_fixture_network = __esm({
     "js/tests/fixtures/fixture_network.mjs"() {
       DOGLIOTTI2 = [
@@ -29925,6 +30564,23 @@ small (Krahn et al., 2013).</p>`,
         { study: "Study 1", treatment: "B", mean: 0.181997, sd: 1.48, n: 44 },
         { study: "Study 1", treatment: "D", mean: 0.479283, sd: 0.659, n: 26 }
       ];
+      HAZARDS = [
+        { study: "Ang", treat1: "Drug A", treat2: "Placebo", effect: 0.72, ci_lo: 0.55, ci_hi: 0.94 },
+        { study: "Berg", treat1: "Drug B", treat2: "Placebo", effect: 0.58, ci_lo: 0.46, ci_hi: 0.73 },
+        { study: "Cho", treat1: "Drug A", treat2: "Drug B", effect: 0.9, se: 0.14 },
+        { study: "Diaz", treat1: "Drug A", treat2: "Placebo", effect: 0.68, ci_lo: 0.5, ci_hi: 0.92 },
+        { study: "Diaz", treat1: "Drug B", treat2: "Placebo", effect: 0.79, ci_lo: 0.59, ci_hi: 1.06 },
+        { study: "Diaz", treat1: "Drug A", treat2: "Drug B", effect: 0.86, ci_lo: 0.62, ci_hi: 1.19 },
+        { study: "Egan", treat1: "Drug B", treat2: "Placebo", effect: 0.85, ci_lo: 0.65, ci_hi: 1.11 },
+        // these three do not fit together: 0.85/0.6 = 1.42
+        { study: "Egan", treat1: "Drug C", treat2: "Placebo", effect: 0.6, ci_lo: 0.45, ci_hi: 0.8 },
+        { study: "Egan", treat1: "Drug B", treat2: "Drug C", effect: 1.3, ci_lo: 0.96, ci_hi: 1.76 },
+        { study: "Fox", treat1: "Drug C", treat2: "Placebo", effect: 0.66, ci_lo: 0.48, ci_hi: 0.91, se: 0.16 },
+        // both: the SE is used
+        { study: "Gold", treat1: "Drug B", treat2: "Placebo", effect: 0.8, ci_lo: 0.6, ci_hi: 1.07, se: 0.3 },
+        // left out: the CI gives 0.148
+        { study: "Ito", treat1: "Drug A", treat2: "Placebo", effect: 1.12, ci_lo: 0.87, ci_hi: 1.44 }
+      ];
       fixture_network_default = [
         {
           name: "network \u2014 Dogliotti 2014 (OR, t intervals, ranked, a study left out)",
@@ -29936,13 +30592,15 @@ small (Krahn et al., 2013).</p>`,
             ciMethod: "t",
             smallIsGood: true,
             reference: "Apixaban",
+            comparisons: "all",
             excluded: [{ label: "WASPO, 2007", reason: "no arm has events" }]
           },
           expected: [
             { section: "summary", cells: ["Studies", "19"] },
             { section: "summary", cells: ["Comparisons with direct evidence", "11 of 28"] },
-            { section: "summary", cells: ["\u03C4\xB2 (REML)", "0.023"] },
-            { section: "summary", cells: ["I\xB2", "22.5%"] },
+            // With the Q-profile intervals: `interval` of the file
+            { section: "summary", cells: ["\u03C4\xB2 (REML)", "0.023, 95% CI [0.000, 0.162]"] },
+            { section: "summary", cells: ["I\xB2", "22.5%, 95% CI [0.0%, 67.5%]"] },
             { section: "summary", cells: ["Q (heterogeneity and inconsistency)", "18.757 (df = 16), p = .281"] },
             { section: "summary", cells: ["Intervals", "95% CI, t-distribution (df = 16)"] },
             { section: "estimates", cells: ["Dabigatran 150mg vs Apixaban", "0", "0.803", "[0.482, 1.339]", ".377", "[0.439, 1.467]"] },
@@ -29960,9 +30618,54 @@ small (Krahn et al., 2013).</p>`,
             { section: "tests", cells: ["Between designs (inconsistency)", "5.592", "5", ".348"] },
             { section: "tests", cells: ["Between designs, allowing for heterogeneity within them", "3.118", "5", ".682"] },
             { section: "split", cells: ["VKAs vs Aspirin", "8", "0.588", "0.467", "0.543", "65.2%", "1.257", "[0.777, 2.033]", ".328"] },
+            // clubSandwich in R (CR2, Satterthwaite) for lm(x/SE ~ 1/SE); the interval is est ± qt(0.975, df) SE
+            { section: "funnel", cells: ["All", "-0.008", "[-0.597, 0.580]", "0.270", "-0.030", "12.0", ".976", "19", "27"] },
             { section: "studies", cells: ["AFASAK-I 1989", "Aspirin", "16", "336", "1.811", "[0.789, 4.158]"] }
           ],
-          says: [{ section: "studies", text: "Left out: WASPO, 2007 (no arm has events)." }, { section: "tests", text: "\u03C4\xB2 = 0.025 within designs" }]
+          says: [
+            { section: "studies", text: "Left out: WASPO, 2007 (no arm has events)." },
+            { section: "tests", text: "\u03C4\xB2 = 0.025 within designs" },
+            { section: "funnel", text: "the treatment that comes later in the data against the earlier one, below 0 lower ones." }
+          ]
+        },
+        {
+          name: "network \u2014 reported hazard ratios (two three-arm studies, one of them with a misfit, CIs and SEs, a study left out)",
+          mode: "network",
+          rawData: HAZARDS,
+          type: "HR",
+          opts: {
+            data: "effects",
+            method: "REML",
+            smallIsGood: true,
+            reference: "Placebo",
+            excluded: [{ label: "Gold", reason: "the SE and the 95% CI differ by more than 10%" }]
+          },
+          expected: [
+            { section: "summary", cells: ["Measure", "Hazard ratio (HR)"] },
+            { section: "summary", cells: ["Data", "Reported effects (11 comparisons from 7 studies)"] },
+            { section: "summary", cells: ["Comparisons with direct evidence", "5 of 6"] },
+            { section: "summary", cells: ["\u03C4\xB2 (REML)", "0.031, 95% CI [0.002, 0.203]"] },
+            { section: "summary", cells: ["I\xB2", "61.5%, 95% CI [9.3%, 91.2%]"] },
+            { section: "summary", cells: ["Q (heterogeneity and inconsistency)", "16.206 (df = 6), p = .013"] },
+            { section: "estimates", cells: ["Drug A vs Placebo", "3", "0.782", "[0.622, 0.985]", ".036", "[0.465, 1.316]"] },
+            { section: "estimates", cells: ["Drug C vs Placebo", "2", "0.623", "[0.457, 0.850]", ".003", "[0.348, 1.114]"] },
+            { section: "league", cells: ["Placebo", "0.623 [0.457, 0.850]", "0.771 [0.616, 0.965]", "0.782 [0.622, 0.985]", "Placebo"] },
+            { section: "ranking", cells: ["1", "Drug C", "0.923"] },
+            { section: "tests", cells: ["Between designs, allowing for heterogeneity within them", "1.807", "5", ".875"] },
+            { section: "split", cells: ["Drug A vs Placebo", "3", "0.828", "0.618", "0.782", "80.8%", "1.339", "[0.747, 2.400]", ".327"] },
+            { section: "studies", cells: ["Study", "Comparison", "Reported HR", "Reported SE or 95% CI", "Calculated 95% CI"] },
+            { section: "studies", cells: ["Ang", "Drug A vs Placebo", "0.72", "95% CI [0.55, 0.94]", "[0.551, 0.941]"] },
+            { section: "studies", cells: ["Cho", "Drug A vs Drug B", "0.9", "SE 0.14", "[0.684, 1.184]"] },
+            { section: "studies", cells: ["Diaz", "Drug A vs Drug B", "0.86", "95% CI [0.62, 1.19]", "[0.621, 1.191]"] },
+            { section: "studies", cells: ["Egan *", "Drug B vs Drug C", "1.3", "95% CI [0.96, 1.76]", "[0.960, 1.760]"] },
+            { section: "studies", cells: ["Fox", "Drug C vs Placebo", "0.66", "SE 0.16, 95% CI [0.48, 0.91]", "[0.482, 0.903]"] }
+          ],
+          says: [
+            { section: "studies", text: "Where both an SE and a CI are reported, the SE is used." },
+            { section: "studies", text: "the analysis uses the effects that fit together and are closest to the reported ones" },
+            { section: "studies", text: "* In this study a reported effect differs by more than 0.15 SE from the one that is used: Egan, up to 0.210 SE." },
+            { section: "studies", text: "Left out: Gold (the SE and the 95% CI differ by more than 10%)." }
+          ]
         },
         {
           name: "network \u2014 one study with four arms (MD, no degrees of freedom, not ranked)",
@@ -29972,6 +30675,7 @@ small (Krahn et al., 2013).</p>`,
           opts: { method: "REML", reference: "A" },
           expected: [
             { section: "summary", cells: ["\u03C4\xB2 (REML)", "\u2014 (cannot be estimated)"] },
+            { section: "summary", cells: ["I\xB2", "\u2014"] },
             { section: "summary", cells: ["Ranking", "none"] },
             { section: "estimates", cells: ["B vs A", "1", "0.071", "[-0.487, 0.629]", ".802", "\u2014"] },
             { section: "estimates", cells: ["C vs A", "1", "0.532", "[-0.474, 1.539]", ".300", "\u2014"] },
@@ -29980,6 +30684,7 @@ small (Krahn et al., 2013).</p>`,
             { section: "tests", cells: ["Total", "\u2014", "0", "\u2014"] }
           ],
           says: [
+            { section: "funnel", text: "Comparisons with A: there is no test, because it needs at least 3 studies, and only 1 has a point in this plot." },
             { section: "summary", text: "The network has no degrees of freedom left" },
             { section: "ranking", text: "The treatments are not ranked, because it was not said whether small or large values are better." }
           ]
@@ -37515,7 +38220,7 @@ small (Krahn et al., 2013).</p>`,
           const unescape = (s) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
           const tidy = (s) => unescape(s).replace(/\s+/g, " ").trim();
           const read = {
-            HTML: (xml) => [...xml.matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map((r) => [...r[1].matchAll(/<td>([\s\S]*?)<\/td>/g)].map((c) => tidy(c[1].replace(/<[^>]+>/g, "")))),
+            HTML: (xml) => [...xml.matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map((r) => [...r[1].matchAll(/<t[dh]>([\s\S]*?)<\/t[dh]>/g)].map((c) => tidy(c[1].replace(/<[^>]+>/g, "")))),
             DOCX: (xml) => [...xml.matchAll(/<w:tr>([\s\S]*?)<\/w:tr>/g)].map((r) => [...r[1].matchAll(/<w:tc>([\s\S]*?)<\/w:tc>/g)].map((c) => tidy([...c[1].matchAll(/<w:t[^>]*>([^<]*)<\/w:t>/g)].map((t) => t[1]).join(""))))
           };
           const report = (section) => {
@@ -38560,6 +39265,7 @@ small (Krahn et al., 2013).</p>`,
     "mv.forest": "Forest plots",
     // Network
     "net.measure": "Measure",
+    "net.data": "Data",
     "net.method": "\u03C4\xB2 estimator",
     "net.ci": "CI method",
     "net.reference": "Reference treatment",
@@ -38572,6 +39278,7 @@ small (Krahn et al., 2013).</p>`,
     "net.ranking": "P-scores",
     "net.tests": "Heterogeneity and inconsistency",
     "net.split": "Direct and indirect evidence",
+    "net.funnel": "Comparison-adjusted funnel plot",
     "net.studies": "Study data"
   };
 
@@ -39603,6 +40310,8 @@ small (Krahn et al., 2013).</p>`,
     onPreviewChanged: () => {
     },
     // the file in the import preview, or how it is read, has changed
+    networkImportNotes: () => [],
+    // what a file for the Network table changes besides the rows that are shown, as texts
     importTarget: () => "standard",
     // the mode whose table the file in the preview goes into
     undoable: (_text, action) => action()
@@ -40230,10 +40939,7 @@ small (Krahn et al., 2013).</p>`,
     });
     return { headerMap, modCols };
   }
-  function networkFileMeasure({ measures }) {
-    const current2 = document.getElementById("netMeasure").value;
-    return measures.includes(current2) ? current2 : measures[0];
-  }
+  var networkFile = (found) => networkFileContent(found, document.getElementById("netMeasure").value);
   function findMVHeaders(headers) {
     const find = (...names) => names.map((n) => headers.find((h) => h.toLowerCase() === n)).find((h) => h !== void 0);
     const mv = { studyCol: find("study_id", "study"), outcomeCol: find("outcome_id", "outcome"), yiCol: find("yi"), viCol: find("vi") };
@@ -40275,12 +40981,19 @@ small (Krahn et al., 2013).</p>`,
     if (unnamed.length)
       notes.push(`Not imported, because ${unnamed.length === 1 ? "it has" : "they have"} no column name: column ${unnamed.join(", ")}.`);
     if (target === "network") {
-      const used = Object.values(network.columns), others = headers.filter((h, i) => h && !used.includes(i));
-      if (others.length) notes.push(`Not imported, because Network mode does not use ${others.length === 1 ? "it" : "them"}: ${others.map(oneLine).join(", ")}.`);
+      const content = networkFile(network), { columns, others, measure } = content;
+      if (content.logarithms) problems.push(msgLogColumn(oneLine(headers[columns.effect]), measure));
+      else {
+        if (others.length)
+          notes.push(`The file has more than one column with an effect: \u201C${oneLine(headers[columns.effect])}\u201D is used, and not ${others.map((i) => `\u201C${oneLine(headers[i])}\u201D`).join(" or ")}.`);
+        notes.push(..._cb.networkImportNotes(content));
+      }
+      const used = [...Object.values(columns), ...others], unread = headers.filter((h, i) => h && !used.includes(i));
+      if (unread.length) notes.push(`Not imported, because Network mode does not use ${unread.length === 1 ? "it" : "them"}: ${unread.map(oneLine).join(", ")}.`);
       return { problems, notes };
     }
     if (currentMode() === "network")
-      notes.push("This file does not fit the Network table, so it goes into the Standard table. Network mode needs one row per arm, with the columns study, treatment, and events and n, or mean, sd and n, or events and time.");
+      notes.push("This file does not fit the Network table, so it goes into the Standard table. Network mode needs one row per arm, with the columns study, treatment, and events and n, or mean, sd and n, or events and time; or one row per comparison, with the columns study, treat1, treat2, the effect (such as hr, md or effect), and se or both ci_lo and ci_hi.");
     const { summary, confidence } = classifyColumns(headers, rows, type);
     if (target === "standard") {
       if (summary.length)
@@ -40308,7 +41021,7 @@ small (Krahn et al., 2013).</p>`,
     }
     const { headers, rows } = _pendingImport.parsed;
     const cls = classifyColumns(headers, rows, type);
-    const network = _cb.importTarget() === "network" ? _pendingImport.network : null;
+    const network = _cb.importTarget() === "network" ? networkFile(_pendingImport.network) : null;
     document.querySelector(".preview-type-label").style.display = network ? "none" : "";
     const confEl = document.getElementById("previewConfidence");
     const isAutoDetected = _pendingImport.tied && type === _pendingImport.detectedType;
@@ -40321,8 +41034,9 @@ small (Krahn et al., 2013).</p>`,
       partial: "\u26A0 partial match",
       none: "\u2717 no columns matched"
     };
-    confEl.textContent = network ? `\u2713 fits the Network table, measure ${networkFileMeasure(network)}` : confText[displayConf];
-    confEl.className = `badge-pill conf-${network ? "full" : displayConf}`;
+    const networkText = network?.logarithms ? `\u2717 not read as ${network.measure}` : network && `\u2713 fits the Network table, measure ${network.measure}`;
+    confEl.textContent = network ? networkText : confText[displayConf];
+    confEl.className = `badge-pill conf-${network ? network.logarithms ? "none" : "full" : displayConf}`;
     const lowerMatched = new Set([...cls.matched, ...cls.summary].map((c) => c.toLowerCase()));
     const lowerStructural = new Set(cls.structural.map((c) => c.toLowerCase()));
     const used = network && Object.values(network.columns);
@@ -40355,11 +41069,19 @@ small (Krahn et al., 2013).</p>`,
     });
     tbl += "</tbody></table>";
     document.getElementById("previewTable").innerHTML = tbl;
-    const { problems, notes } = previewMessages(type);
-    document.getElementById("previewProblems").innerHTML = [...problems, ...notes].map((m) => `<div>\u26A0 ${escapeHTML(m)}</div>`).join("");
-    document.getElementById("previewProblems").style.display = problems.length || notes.length ? "" : "none";
-    document.getElementById("previewImport").disabled = problems.length > 0;
+    _showPreviewMessages(type);
     _cb.onPreviewChanged();
+  }
+  var _previewMessages = "";
+  function _showPreviewMessages(type) {
+    const { problems, notes } = previewMessages(type), box = document.getElementById("previewProblems");
+    const html = [...problems, ...notes].map((m) => `<div>\u26A0 ${escapeHTML(m)}</div>`).join("");
+    if (html !== _previewMessages) box.innerHTML = _previewMessages = html;
+    box.style.display = html ? "" : "none";
+    document.getElementById("previewImport").disabled = problems.length > 0;
+  }
+  function refreshPreviewNotes() {
+    if (_pendingImport) _showPreviewMessages(document.getElementById("previewEffectType").value);
   }
   async function previewCSV(file) {
     const warningDiv = document.getElementById("csvWarning");
@@ -40401,7 +41123,7 @@ small (Krahn et al., 2013).</p>`,
       tied: detection.tied,
       tiedTypes: detection.tiedTypes ?? [],
       mvHeaders: findMVHeaders(parsed.headers),
-      network: networkColumns(parsed.headers)
+      network: networkColumns(parsed.headers, parsed.rows)
     };
     document.getElementById("previewDelimSep").value = fmt2.delimiter;
     document.getElementById("previewDecimalSep").value = fmt2.decimal;
@@ -40432,7 +41154,7 @@ small (Krahn et al., 2013).</p>`,
     _pendingImport.tied = detection.tied;
     _pendingImport.tiedTypes = detection.tiedTypes ?? [];
     _pendingImport.mvHeaders = findMVHeaders(parsed.headers);
-    _pendingImport.network = networkColumns(parsed.headers);
+    _pendingImport.network = networkColumns(parsed.headers, parsed.rows);
     document.getElementById("previewEffectType").value = detection.type;
     refreshPreviewUI(detection.type);
   }
@@ -41710,8 +42432,39 @@ small (Krahn et al., 2013).</p>`,
     ["Moulin (2006)", "benfluorex", -0.82, 1.028, 161],
     ["Moulin (2006)", "placebo", 0.19, 1.374, 156]
   ];
+  var SENN_COMPARISONS = [
+    ["DeFronzo1995", "Metformin", "Placebo", -1.9, 0.1414],
+    ["Lewin2007", "Metformin", "Placebo", -0.82, 0.0992],
+    ["Willms1999", "Metformin", "Acarbose", -0.2, 0.3579],
+    ["Davidson2007", "Rosiglitazone", "Placebo", -1.34, 0.1435],
+    ["Wolffenbuttel1999", "Rosiglitazone", "Placebo", -1.1, 0.1141],
+    ["Kipnes2001", "Pioglitazone", "Placebo", -1.3, 0.1268],
+    ["Kerenyi2004", "Rosiglitazone", "Placebo", -0.77, 0.1078],
+    ["Hanefeld2004", "Pioglitazone", "Metformin", 0.16, 0.0849],
+    ["Derosa2004", "Pioglitazone", "Rosiglitazone", 0.1, 0.1831],
+    ["Baksi2004", "Rosiglitazone", "Placebo", -1.3, 0.1014],
+    ["Rosenstock2008", "Rosiglitazone", "Placebo", -1.09, 0.2263],
+    ["Zhu2003", "Rosiglitazone", "Placebo", -1.5, 0.1624],
+    ["Yang2003", "Rosiglitazone", "Metformin", -0.14, 0.2239],
+    ["Vongthavaravat2002", "Rosiglitazone", "Sulfonylurea", -1.2, 0.1436],
+    ["Oyama2008", "Acarbose", "Sulfonylurea", -0.4, 0.1549],
+    ["Costa1997", "Acarbose", "Placebo", -0.8, 0.1432],
+    ["Hermansen2007", "Sitagliptin", "Placebo", -0.57, 0.1291],
+    ["Garber2008", "Vildagliptin", "Placebo", -0.7, 0.1273],
+    ["Alex1998", "Metformin", "Sulfonylurea", -0.37, 0.1184],
+    ["Johnston1994", "Miglitol", "Placebo", -0.74, 0.1839],
+    ["Johnston1998a", "Miglitol", "Placebo", -1.41, 0.2235],
+    ["Kim2007", "Rosiglitazone", "Metformin", 0, 0.2339],
+    ["Johnston1998b", "Miglitol", "Placebo", -0.68, 0.2828],
+    ["Gonzalez-Ortiz2004", "Metformin", "Placebo", -0.4, 0.4356],
+    ["Stucci1996", "Benfluorex", "Placebo", -0.23, 0.3467],
+    ["Moulin2006", "Benfluorex", "Placebo", -1.01, 0.1366],
+    ["Willms1999", "Metformin", "Placebo", -1.2, 0.3758],
+    ["Willms1999", "Acarbose", "Placebo", -1, 0.4669]
+  ];
   var table = (rows, names) => rows.map((row) => Object.fromEntries(names.map((name, i) => [name, row[i]])));
-  function networkExample(measure) {
+  function networkExample(measure, data = "arms") {
+    if (data === "effects") return measure === "MD" ? table(SENN_COMPARISONS, ["study", "treat1", "treat2", "effect", "se"]) : [];
     if (["OR", "RR", "RD"].includes(measure)) return table(DOGLIOTTI, ["study", "treatment", "events", "n"]);
     if (["MD", "SMD"].includes(measure)) return table(SENN, ["study", "treatment", "mean", "sd", "n"]);
     return [];
@@ -41720,16 +42473,65 @@ small (Krahn et al., 2013).</p>`,
   // js/ui/ui-network.js
   var el = (id) => document.getElementById(id);
   var column = (key, title) => ({ label: NETWORK_LABELS[key], title });
-  var COLUMNS = {
+  var ARM_COLUMNS = {
+    study: { label: "Study", title: "Name of the study: the same in the row of each of its arms" },
+    treatment: { label: "Treatment", title: "The treatment of this arm: written the same way in every study" },
     events: column("events", "Number of participants with the event (for rates: number of events)"),
     n: column("n", "Number of participants in this arm"),
     mean: column("mean", "Mean of the outcome in this arm"),
     sd: column("sd", "Standard deviation of the outcome in this arm"),
     time: column("time", "Total time that the participants of this arm were observed, such as person-years. The same unit in all studies")
   };
-  var LABELS = { study: "Study", treatment: "Treatment", ...Object.fromEntries(Object.entries(COLUMNS).map(([key, c]) => [key, c.label])) };
-  var FIELDS = ["study", "treatment", ...Object.keys(COLUMNS)];
+  var isRatio2 = (measure) => NETWORK_RATIOS.includes(measure);
+  var effectColumns = (measure) => {
+    const ratio = isRatio2(measure), limit = (side) => `${side} limit of the 95% CI${ratio ? ", as a ratio" : ""}. Leave both limits empty if the study reports an SE`;
+    return {
+      study: { label: "Study", title: "Name of the study: the same in the row of each of its comparisons" },
+      treat1: { label: "Treatment 1", title: "The effect is that of this treatment against treatment 2. Write a treatment the same way in every study" },
+      treat2: { label: "Treatment 2", title: "The treatment that treatment 1 is compared with" },
+      effect: { label: measure, title: `${NETWORK_MEASURES[measure].effect} of treatment 1 against treatment 2${ratio ? ", as a ratio and not as its logarithm" : ""}` },
+      ci_lo: { label: "CI low", title: limit("Lower") },
+      ci_hi: { label: "CI high", title: limit("Upper") },
+      se: { label: "SE", title: `Standard error of the ${ratio ? `logarithm of the ${measure}` : measure}. Leave it empty if the study reports a CI` }
+    };
+  };
+  var KINDS = {
+    arms: {
+      fields: Object.keys(ARM_COLUMNS),
+      columns: (measure) => ["study", "treatment", ...NETWORK_INPUTS[measure]],
+      heads: () => ARM_COLUMNS,
+      names: ["study", "treatment"],
+      treatments: ["treatment"],
+      has: (measure) => Object.hasOwn(NETWORK_INPUTS, measure),
+      read: networkArms,
+      list: "arms",
+      messages: _armMessages,
+      row: "arm",
+      add: "Add Arm",
+      table: "Study data, one row per study and treatment",
+      hint: EMPTY_HINT_NETWORK,
+      note: () => ""
+    },
+    effects: {
+      fields: Object.keys(effectColumns("HR")),
+      columns: () => KINDS.effects.fields,
+      heads: effectColumns,
+      names: ["study", "treat1", "treat2"],
+      treatments: ["treat1", "treat2"],
+      has: () => true,
+      read: networkContrasts,
+      list: "rows",
+      messages: _effectMessages,
+      row: "comparison",
+      add: "Add Comparison",
+      table: "Study data, one row per comparison",
+      hint: EMPTY_HINT_EFFECTS,
+      note: (measure) => `One row per comparison: the ${measure} of treatment 1 against treatment 2${isRatio2(measure) ? "" : " (1 minus 2)"}, with its 95% CI or its SE. ` + (isRatio2(measure) ? `Type the ${measure} and its CI as ratios; the SE is that of the logarithm of the ${measure}. ` : "") + "The CI must be a 95% CI, whatever CI width is set for the results. A study of three or more treatments needs a row for every pair of them."
+    }
+  };
+  var LOCKED = "Hazard ratios can only be analysed as reported effects, because the numbers of the arms do not give them. So Data cannot be changed for this measure.";
   var networkState = { last: null, page: 0, pageSize: 30 };
+  var _stored = { arms: [], effects: [] };
   var _deps;
   var _timer2;
   function initNetwork(deps) {
@@ -41754,11 +42556,12 @@ small (Krahn et al., 2013).</p>`,
       updateNetworkWarnings();
       _deps.markStale();
     });
-    el("netMeasure").addEventListener("change", () => {
+    for (const id of ["netMeasure", "netData"]) el(id).addEventListener("change", () => {
       commitPendingDelete();
-      const measure = el("netMeasure").value;
-      if (_deps.examples) populateNetworkExample(measure);
-      else fillNetworkTable(measure, _rows().map(_texts));
+      const measure = el("netMeasure").value, data = KINDS.arms.has(measure) ? el("netData").value : "effects", wasLocked = el("netData").disabled;
+      if (_deps.examples && (id === "netMeasure" || !_typedRows(data).length)) populateNetworkExample(measure, data);
+      else _show(data, measure, _rowsOf(data));
+      if (el("netData").disabled && !wasLocked) announce(LOCKED);
       refreshPreviewUI(el("previewEffectType").value);
       _deps.markStale();
     });
@@ -41772,31 +42575,66 @@ small (Krahn et al., 2013).</p>`,
       networkState.page = 0;
       if (networkState.last) _drawForest();
     });
-    fillNetworkTable(el("netMeasure").value, []);
+    el("netFunnelComparisons").addEventListener("change", () => {
+      updateNetworkFunnel();
+      _deps.scheduleSave();
+    });
+    clearNetwork();
   }
   var tableMeasure = () => el("netTable").dataset.measure;
-  var columnsOf = (measure) => ["study", "treatment", ...NETWORK_INPUTS[measure]];
+  var tableData = () => el("netTable").dataset.data;
+  var _kind = () => KINDS[tableData()];
   var _rows = () => [...el("netTableBody").rows].filter((row) => !row.classList.contains("row-pending-delete"));
   var _cell = (row, field) => row.querySelector(`input[data-field="${field}"]`);
   function _texts(row) {
     const texts = { ...row._kept };
     for (const input of row.querySelectorAll("input")) if (input.value !== "") texts[input.dataset.field] = input.value;
-    return Object.fromEntries(FIELDS.filter((field) => texts[field]).map((field) => [field, texts[field]]));
+    return Object.fromEntries(_kind().fields.filter((field) => texts[field]).map((field) => [field, texts[field]]));
   }
-  function fillNetworkTable(measure, rows) {
-    el("netTable").dataset.measure = measure;
-    el("netTableHead").innerHTML = `<th title="Name of the study: the same in the row of each of its arms">Study</th><th title="The treatment of this arm: written the same way in every study">Treatment</th>` + NETWORK_INPUTS[measure].map((key) => `<th title="${COLUMNS[key].title}">${COLUMNS[key].label}</th>`).join("") + `<th class="col-actions" title="Row controls: clear or delete the arm">Actions</th>`;
+  var _rowsOf = (data) => data === tableData() ? _rows().map(_texts) : _stored[data];
+  var _typedRows = (data) => _rowsOf(data).filter((texts) => Object.values(texts).some((text) => text.trim()));
+  var _pair = (texts, kind = _kind()) => kind.treatments.map((field) => texts[field]?.trim()).filter(Boolean).join(" vs ");
+  var _rowName = (texts) => [texts.study?.trim(), _pair(texts)].filter(Boolean).join(" / ");
+  var networkRowNaming = () => ({ idColumns: _kind().names.length, what: _kind().row });
+  function _show(data, measure, rows) {
+    const table2 = el("netTable"), kind = KINDS[data], heads = kind.heads(measure), locked = !KINDS.arms.has(measure);
+    if (table2.dataset.data && table2.dataset.data !== data) _stored[tableData()] = _rowsOf(tableData());
+    _stored[data] = [];
+    table2.dataset.measure = measure;
+    table2.dataset.data = data;
+    table2.setAttribute("aria-label", kind.table);
+    el("netTableHead").innerHTML = kind.columns(measure).map((field) => `<th title="${heads[field].title}">${heads[field].label}</th>`).join("") + `<th class="col-actions" title="Row controls: clear or delete the ${kind.row}">Actions</th>`;
     el("netTableBody").innerHTML = "";
     rows.forEach(addNetworkRow);
     if (!rows.length) addNetworkRow();
+    const menu = el("netData");
+    menu.value = data;
+    menu.disabled = locked;
+    menu.title = locked ? LOCKED : "";
+    if (locked) menu.setAttribute("aria-describedby", "netDataLock");
+    else menu.removeAttribute("aria-describedby");
+    for (const [id, text] of [["netDataLock", locked ? LOCKED : ""], ["netDataNote", kind.note(measure)]]) {
+      el(id).textContent = text;
+      el(id).hidden = !text;
+    }
+    el("netAddRow").textContent = kind.add;
     updateNetworkWarnings();
   }
+  function fillNetwork({ arms = [], effects = [] }) {
+    const measure = el("netMeasure").value, chosen = el("netData").value, data = KINDS[chosen].has(measure) ? chosen : "effects", rows = { arms, effects };
+    _show(data, measure, rows[data]);
+    for (const other of Object.keys(KINDS)) if (other !== data)
+      _stored[other] = rows[other].map((row) => Object.fromEntries(KINDS[other].fields.filter((field) => Object.hasOwn(row, field) && String(row[field] ?? "")).map((field) => [field, String(row[field])])));
+    updateNetworkWarnings();
+    if (data === chosen) return "";
+    return `Hazard ratios need reported effects, so ${_typedRows("arms").length ? "the study arms of this session are kept but not shown" : "Data is set to Reported effects"}.`;
+  }
   function addNetworkRow(values = {}) {
-    const row = document.createElement("tr"), columns = columnsOf(tableMeasure());
+    const row = document.createElement("tr"), kind = _kind(), columns = kind.columns(tableMeasure()), heads = kind.heads(tableMeasure());
     const textOf = (field) => Object.hasOwn(values, field) ? String(values[field] ?? "") : "";
-    row.innerHTML = columns.map((field) => `<td><input type="text" data-field="${field}"${field === "study" || field === "treatment" ? ` placeholder="${LABELS[field]}"` : ""}></td>`).join("") + `<td class="col-actions"><button class="remove-btn" aria-label="Remove arm">\u2716</button> <button class="clear-btn" aria-label="Clear row">\u{1F9F9}</button></td>`;
+    row.innerHTML = columns.map((field) => `<td><input type="text" data-field="${field}"${kind.names.includes(field) ? ` placeholder="${heads[field].label}"` : ""}></td>`).join("") + `<td class="col-actions"><button class="remove-btn" aria-label="Remove ${kind.row}">\u2716</button> <button class="clear-btn" aria-label="Clear row">\u{1F9F9}</button></td>`;
     row._kept = {};
-    for (const field of FIELDS) {
+    for (const field of kind.fields) {
       const input = columns.includes(field) ? _cell(row, field) : null, text = textOf(field);
       if (input) input.value = text;
       else if (text) row._kept[field] = text;
@@ -41816,9 +42654,13 @@ small (Krahn et al., 2013).</p>`,
   }
   function clearNetwork() {
     _commitPendingDelete();
-    fillNetworkTable(el("netMeasure").value, []);
+    fillNetwork({});
   }
-  var populateNetworkExample = (measure = el("netMeasure").value) => fillNetworkTable(measure, networkExample(measure));
+  function clearNetworkTable() {
+    _commitPendingDelete();
+    _show(tableData(), tableMeasure(), []);
+  }
+  var populateNetworkExample = (measure = el("netMeasure").value, data = "arms") => _show(data, measure, networkExample(measure, data));
   var _pending = null;
   function _commitPendingDelete() {
     if (!_pending) return;
@@ -41833,10 +42675,10 @@ small (Krahn et al., 2013).</p>`,
   function _removeRow(row) {
     if (row === _pending || _rows().length < 2) return;
     commitPendingDelete();
-    const { study, treatment } = _texts(row), had = row.contains(document.activeElement), spot = focusSpot();
+    const texts = _texts(row), had = row.contains(document.activeElement), spot = focusSpot();
     row.classList.add("row-pending-delete");
     _pending = row;
-    showUndoToast([study, treatment].map((name) => name?.trim()).filter(Boolean).join(" / "), () => {
+    showUndoToast(_rowName(texts), () => {
       row.classList.remove("row-pending-delete");
       row.removeAttribute("inert");
       _endPendingDelete();
@@ -41849,24 +42691,36 @@ small (Krahn et al., 2013).</p>`,
   }
   function gatherNetworkState() {
     return {
+      data: tableData(),
       measure: tableMeasure(),
       method: el("netMethod").value,
       ciMethod: el("netCiMethod").value,
       reference: el("netReference").value,
       direction: el("netDirection").value,
-      rows: _rows().map(_texts).filter((texts) => Object.values(texts).some((text) => text.trim()))
+      funnelComparisons: el("netFunnelComparisons").value,
+      rows: _typedRows("arms"),
+      effects: _typedRows("effects")
     };
   }
   function networkCSV() {
-    const headers = columnsOf(tableMeasure());
-    return { headers, rows: _rows().map((row) => headers.map((field) => _cell(row, field).value)).filter((values) => values.some(Boolean)) };
+    const columns = _kind().columns(tableMeasure());
+    const headers = columns.map((field) => field === "effect" ? tableMeasure().toLowerCase() : field);
+    return { headers, rows: _rows().map((row) => columns.map((field) => _cell(row, field).value)).filter((values) => values.some(Boolean)) };
+  }
+  function networkImportNotes({ data, measure }) {
+    const other = data === "arms" ? "effects" : "arms", changes = data !== tableData(), from = tableMeasure(), notes = [];
+    const NAMES2 = { arms: "study arms", effects: "reported effects" }, kept = _typedRows(other).length, replaced = changes ? _typedRows(data).length : 0;
+    if (changes) notes.push(`This file has one row per ${data === "arms" ? "study arm" : "comparison"}, so Data changes to ${data === "arms" ? "Study arms" : "Reported effects"}.${kept ? ` The ${NAMES2[other]} in the table are kept.` : ""}`);
+    if (kept && measure !== from && KINDS[other].has(from)) notes.push(`The measure changes from ${from} to ${measure}: choose ${from} again when you go back to the ${NAMES2[other]}.`);
+    if (replaced) notes.push(`The file replaces the ${replaced === 1 ? "row" : `${replaced} rows`} of ${NAMES2[data]} that ${replaced === 1 ? "is" : "are"} kept but not shown now.`);
+    return notes;
   }
   function commitImportNetwork(parsed, network) {
     _commitPendingDelete();
-    const measure = networkFileMeasure(network);
+    const { data, measure, columns } = networkFile(network);
     el("netMeasure").value = measure;
     const oneLine2 = (text) => (text ?? "").replace(/\s*(\r\n|\r|\n)\s*/g, " ");
-    fillNetworkTable(measure, parsed.rows.map((cells) => Object.fromEntries(Object.entries(network.columns).map(([field, at]) => [field, oneLine2(cells[at])]))));
+    _show(data, measure, parsed.rows.map((cells) => Object.fromEntries(Object.entries(columns).map(([field, at]) => [field, oneLine2(cells[at])]))));
   }
   var _shown = "";
   function _writeReferenceMenu(names, first) {
@@ -41917,8 +42771,62 @@ small (Krahn et al., 2013).</p>`,
     }
     return seen2.size === treatments.length;
   }
+  var _cellValue = (text) => {
+    const x = cellNumber(text);
+    return Number.isFinite(x) || isMissingText(text) ? x : text;
+  };
+  function _armMessages({ read, typed: typed2, problems, measure, warn, errors, excluded }) {
+    problems.forEach((problem, i) => {
+      if (!problem) return;
+      const { label } = typed2[i];
+      warn(msgExcluded(label, problem.page), msgArmLeftOut(label, problem.report));
+      excluded.push({ label, reason: problem.page, report: problem.report });
+    });
+    for (const { study, treatment } of read.duplicates) {
+      errors.push(msgArmTwice(study, treatment));
+      typed2.filter(({ texts }) => texts.study === study && texts.treatment === treatment).forEach(({ row }) => _mark(row, ["treatment"]));
+    }
+    for (const { study, reason } of read.leftOut) {
+      warn(msgStudyLeftOut(study, reason, measure));
+      excluded.push({ label: study, reason: studyLeftOutReason(reason, measure) });
+    }
+  }
+  var WRONG_CELLS = { outside_ci: ["effect", "ci_lo", "ci_hi"], se_differs: ["ci_lo", "ci_hi", "se"], extreme: ["effect", "ci_lo", "ci_hi", "se"] };
+  function _effectMessages({ read, typed: typed2, problems, measure, warn, errors, excluded }) {
+    typed2.forEach(({ row, texts, label }, i) => {
+      if (texts.study || !problems[i]) return;
+      warn(msgExcluded(label, problems[i].page), msgRowLeftOut(label, problems[i].report));
+      excluded.push({ label, reason: problems[i].page, report: problems[i].report });
+    });
+    for (const { study, treat1, treat2, rows } of read.duplicates) {
+      errors.push(msgPairTwice(study, treat1, treat2));
+      rows.forEach((i) => _mark(typed2[i].row, ["treat1", "treat2"]));
+    }
+    const bad = read.duplicates.length ? [...new Set(typed2.filter(({ texts }, i) => texts.study && problems[i]).map(({ texts }) => texts.study))].map((study) => ({ study, reason: "bad_row", rows: typed2.flatMap(({ texts }, i) => texts.study === study && problems[i] ? [i] : []) })) : [];
+    for (const out2 of [...read.leftOut, ...bad]) {
+      const { study, reason, rows = [] } = out2, alone = typed2.filter(({ texts }) => texts.study === study).length === 1;
+      if (reason === "bad_row") {
+        for (const i of rows) warn(msgBadComparison(typed2[i].label, problems[i].page, alone), msgBadComparison(typed2[i].label, problems[i].report, alone));
+        const all = (key) => rows.map((i) => {
+          const pair = _pair(typed2[i].texts);
+          return pair ? `${pair}: ${problems[i][key]}` : problems[i][key];
+        }).join("; ");
+        excluded.push({ label: study, reason: all("page"), report: all("report") });
+        continue;
+      }
+      const said = { ...out2, rows: rows.map((i) => ({ ...typed2[i].texts, seCI: read.rows[i].seCI, pair: _pair(typed2[i].texts) })) };
+      rows.forEach((i) => {
+        _mark(typed2[i].row, WRONG_CELLS[reason].filter((field) => !isMissingText(typed2[i].texts[field])));
+        typed2[i].row.classList.add("row-error");
+      });
+      warn(msgEffectsLeftOut(said, measure), msgEffectsLeftOut(said, measure, true));
+      excluded.push({ label: study, reason: effectsLeftOutReason(said, measure) });
+    }
+    if (read.misfits.length) warn(msgMisfits(read.studies.filter((s) => read.misfits.includes(s.study))));
+  }
+  var _mark = (row, fields) => fields.forEach((field) => _cell(row, field).classList.add("input-error"));
   function _prepare() {
-    const measure = tableMeasure(), columns = columnsOf(measure), errors = [], warnings = [], typed2 = [], excluded = [], reportWarnings = [];
+    const measure = tableMeasure(), data = tableData(), kind = _kind(), columns = kind.columns(measure), heads = kind.heads(measure), errors = [], warnings = [], typed2 = [], excluded = [], reportWarnings = [];
     const warn = (message, inReport = message) => {
       warnings.push(message);
       reportWarnings.push(inReport);
@@ -41927,36 +42835,29 @@ small (Krahn et al., 2013).</p>`,
       row.classList.remove("row-error");
       row.querySelectorAll("input").forEach((input) => input.classList.remove("input-error"));
       if (isEmptyRow(row)) return;
-      const texts = Object.fromEntries(columns.map((field) => [field, _cell(row, field).value.trim()])), { study, treatment } = texts;
-      typed2.push({ row, texts, label: !study ? `Row ${i + 1}` : treatment ? `${study} / ${treatment}` : study });
+      const texts = Object.fromEntries(columns.map((field) => [field, _cell(row, field).value.trim()]));
+      typed2.push({ row, texts, label: texts.study ? _rowName(texts) : `Row ${i + 1}` });
     });
-    const arms = networkArms(typed2.map(({ texts }) => Object.fromEntries(columns.map((field) => [field, field in COLUMNS ? cellNumber(texts[field]) : texts[field]]))), measure);
-    arms.arms.forEach(({ row: i, errors: wrong }) => {
-      const { row, texts, label } = typed2[i], wrongFields = columns.filter((field) => wrong[field]);
+    const arms = kind.read(typed2.map(({ texts }) => Object.fromEntries(columns.map((field) => [field, kind.names.includes(field) ? texts[field] : _cellValue(texts[field])]))), measure);
+    const problems = arms[kind.list].map(({ row: i, errors: wrong }) => {
+      const { row, texts } = typed2[i], wrongFields = columns.filter((field) => wrong[field]);
+      if (!wrongFields.length) return null;
       const problem = (forReport) => (field) => {
-        const text = texts[field], name = LABELS[field];
-        if (isMissingText(text)) return `${name} is missing`;
-        return field in COLUMNS && !Number.isFinite(cellNumber(text)) ? cellProblem(name, text, forReport) : wrong[field].replace(field, name);
+        const text = texts[field], name = heads[field].label;
+        if (kind.names.includes(field) ? !text : isMissingText(text)) return / is needed$/.test(wrong[field]) ? wrong[field] : `${name} is missing`;
+        return !kind.names.includes(field) && !Number.isFinite(cellNumber(text)) ? cellProblem(name, text, forReport) : wrong[field].replace(field, name);
       };
-      wrongFields.forEach((field) => _cell(row, field).classList.add("input-error"));
-      row.classList.toggle("row-error", wrongFields.length > 0);
-      if (!wrongFields.length) return;
-      const reason = describeProblems(wrongFields.map(problem(false))), inReport = describeProblems(wrongFields.map(problem(true)));
-      warn(msgExcluded(label, reason), msgArmLeftOut(label, inReport));
-      excluded.push({ label, reason, report: inReport });
+      _mark(row, wrongFields);
+      if (/below|is needed$/.test([wrong.ci_lo, wrong.se].join("|"))) _mark(row, ["ci_lo", "ci_hi", ...wrong.se ? ["se"] : []]);
+      row.classList.add("row-error");
+      const logs = data === "effects" && isRatio2(measure) && ["effect", "ci_lo", "ci_hi"].some((field) => / > 0$/.test(wrong[field])) ? ` (type the ${measure} and its CI as ratios, not as logarithms)` : "";
+      return { page: describeProblems(wrongFields.map(problem(false))) + logs, report: describeProblems(wrongFields.map(problem(true))) };
     });
-    for (const { study, treatment } of arms.duplicates) {
-      errors.push(msgArmTwice(study, treatment));
-      typed2.filter(({ texts }) => texts.study === study && texts.treatment === treatment).forEach(({ row }) => _cell(row, "treatment").classList.add("input-error"));
-    }
-    for (const { study, reason } of arms.leftOut) {
-      warn(msgStudyLeftOut(study, reason, measure));
-      excluded.push({ label: study, reason: studyLeftOutReason(reason, measure) });
-    }
+    kind.messages({ read: arms, typed: typed2, problems, measure, warn, errors, excluded });
     if (arms.studies.length && arms.treatmentsLeftOut.length) warn(msgTreatmentsLeftOut(arms.treatmentsLeftOut));
-    const namesOf = (field) => [...new Set(typed2.map(({ texts }) => texts[field]).filter(Boolean))], names = namesOf("treatment");
+    const namesOf = (fields) => [...new Set(typed2.flatMap(({ texts }) => fields.map((field) => texts[field])).filter(Boolean))], names = namesOf(kind.treatments);
     for (const list of _alike(names)) warn(msgAlike(list, "treatments"), msgAlike(list, "treatments", true));
-    for (const list of _alike(namesOf("study"))) warn(msgAlike(list, "studies"), msgAlike(list, "studies", true));
+    for (const list of _alike(namesOf(["study"]))) warn(msgAlike(list, "studies"), msgAlike(list, "studies", true));
     if (arms.zero.length) warn(msgZeroCells(arms.zero, measure));
     if (arms.clamped.length) warn(msgLowVariances(arms.clamped));
     if (typed2.length && arms.error && !arms.duplicates.length)
@@ -41971,11 +42872,17 @@ small (Krahn et al., 2013).</p>`,
     let reference = first;
     if (chosen && arms.treatments.includes(chosen)) reference = chosen;
     else if (chosen && arms.treatments.length) warn(msgNoReference(chosen, first, names.includes(chosen)), msgNoReference(chosen, first, names.includes(chosen), true));
-    return { measure, arms, reference, errors, warnings, excluded, reportWarnings, isEmpty: !typed2.length };
+    return { data, measure, arms, reference, errors, warnings, excluded, reportWarnings, isEmpty: !typed2.length };
   }
-  function _showMessages({ errors, warnings, isEmpty }) {
-    const kept = Object.keys(COLUMNS).filter((field) => _rows().some((row) => row._kept[field]));
-    renderWarningBlocks(el("netValidationWarnings"), { errors, warnings: [...warnings, ...kept.length ? [msgKept(kept.map((field) => LABELS[field]), [], "measure")] : []], hint: isEmpty ? EMPTY_HINT_NETWORK : "" });
+  function _showMessages({ errors, warnings, isEmpty: isEmpty2 }) {
+    const other = tableData() === "arms" ? "effects" : "arms", hidden = _typedRows(other).length;
+    const kind = _kind(), heads = kind.heads(tableMeasure()), kept = kind.fields.filter((field) => _rows().some((row) => row._kept[field]));
+    renderWarningBlocks(el("netValidationWarnings"), { errors, warnings: [
+      ...warnings,
+      ...kept.length ? [msgKept(kept.map((field) => heads[field].label), [], "measure")] : [],
+      ...hidden ? [msgRowsNotShown(hidden, other, el("netData").disabled)] : []
+    ], hint: isEmpty2 ? kind.hint : "" });
+    refreshPreviewNotes();
   }
   function updateNetworkWarnings() {
     clearTimeout(_timer2);
@@ -41983,21 +42890,22 @@ small (Krahn et al., 2013).</p>`,
   }
   function runNetworkAnalysis() {
     clearTimeout(_timer2);
-    const checked = _prepare(), { measure, arms, reference, errors, warnings, excluded, reportWarnings, isEmpty } = checked;
+    const checked = _prepare(), { data, measure, arms, reference, errors, warnings, excluded, reportWarnings, isEmpty: isEmpty2 } = checked;
     const failed = (problem) => {
       if (problem) errors.push(escapeHTML(problem));
       _showMessages(checked);
       return false;
     };
-    if (isEmpty || errors.length) return failed();
+    if (isEmpty2 || errors.length) return failed();
     const method = el("netMethod").value, ciMethod = el("netCiMethod").value, alpha = _deps.getCiAlpha();
     const smallIsGood = { small: true, large: false }[el("netDirection").value] ?? null;
-    let res, inconsistency, ranking;
+    let res, inconsistency, ranking, funnel;
     try {
       res = networkMeta(arms.studies, { method, ciMethod, alpha });
       if (res.error) return failed(res.error);
       inconsistency = networkInconsistency(res);
       ranking = smallIsGood === null ? null : networkRanking(res, smallIsGood);
+      funnel = networkFunnel(res, { comparisons: el("netFunnelComparisons").value, reference: res.treatments.indexOf(reference) });
     } catch (e) {
       return failed(`Error: ${e}`);
     }
@@ -42011,6 +42919,7 @@ small (Krahn et al., 2013).</p>`,
     const texts = (list) => [...list, ...res.noT ? [msgNoT()] : []].map(toText);
     networkState.last = _deps.appState.reportArgs = {
       mode: "network",
+      data,
       measure,
       method,
       ciMethod,
@@ -42021,6 +42930,7 @@ small (Krahn et al., 2013).</p>`,
       res,
       inconsistency,
       ranking,
+      funnel,
       notRanked: ranking ? "" : toText(msgNotRanked()),
       excluded,
       messages: texts(warnings),
@@ -42032,9 +42942,9 @@ small (Krahn et al., 2013).</p>`,
     _deps.onRunSuccess();
     return true;
   }
-  var AREAS = { summary: "networkSummary", estimates: "networkEstimates", league: "netLeague", ranking: "netRanking", tests: "netInconsistency", split: "netInconsistency", studies: "netStudies" };
+  var AREAS = { summary: "networkSummary", estimates: "networkEstimates", league: "netLeague", ranking: "netRanking", tests: "netInconsistency", split: "netInconsistency", funnel: "netFunnel", studies: "netStudies" };
   function clearNetworkResults() {
-    for (const id of [...new Set(Object.values(AREAS)), "networkGraph", "networkForestPlot", "netForestNav", "networkGraphNote", "networkForestNote"]) el(id).innerHTML = "";
+    for (const id of [...new Set(Object.values(AREAS)), "networkGraph", "networkForestPlot", "netForestNav", "networkGraphNote", "networkForestNote", "networkFunnelPlot", "networkFunnelNote"]) el(id).innerHTML = "";
     networkState.page = 0;
   }
   var _pageSize = () => {
@@ -42062,6 +42972,23 @@ small (Krahn et al., 2013).</p>`,
     if (!networkState.last) return;
     drawNetworkGraph(networkState.last, { theme: _deps.appState.plotTheme });
     _drawForest();
+    _drawFunnel();
+  }
+  function _drawFunnel() {
+    drawNetworkFunnel(networkState.last, { theme: _deps.appState.plotTheme });
+  }
+  var _funnelNote = (args) => {
+    el("networkFunnelNote").innerHTML = networkFunnelNotes(args).map(escapeHTML).join("<br>");
+  };
+  function updateNetworkFunnel() {
+    const { last } = networkState, comparisons = el("netFunnelComparisons").value, { appState: appState2 } = _deps;
+    if (!last || last.funnel.choice === comparisons) return;
+    const funnel = networkFunnel(last.res, { comparisons, reference: last.reference });
+    networkState.last = { ...last, funnel };
+    if (appState2.reportArgs?.mode === "network") appState2.reportArgs = { ...appState2.reportArgs, funnel };
+    el("netFunnel").innerHTML = _block(networkFunnelData(networkState.last));
+    _funnelNote(networkState.last);
+    _drawFunnel();
   }
   var rich = (text) => cellRich(text).map((r) => r.italic ? `<em>${escapeHTML(r.text)}</em>` : r.sub ? `<sub>${escapeHTML(r.text)}</sub>` : escapeHTML(r.text)).join("");
   function _table(t) {
@@ -42080,7 +43007,7 @@ small (Krahn et al., 2013).</p>`,
   </table></div>`;
   }
   var _block = (t) => `<h4 class="net-title">${escapeHTML(t.title)}${hBtn(t.help)}</h4>${t.rows.length ? _table(t) : ""}
-  <p class="reg-note">${t.id === "split" ? escapeHTML(t.note).replace(/ (?=[ᵃᵇᶜ] )/g, "<br>") : escapeHTML(t.note)}</p>`;
+  <p class="reg-note">${networkNoteLines(t).map(escapeHTML).join("<br>")}</p>`;
   function _summary(t) {
     const badge = t.convergence ? `<div class="convergence-warning">\u26A0 ${escapeHTML(t.convergence.text)}</div>` : "";
     return `<h3>${escapeHTML(t.title)}${hBtn(t.help)}</h3>${badge}
@@ -42095,6 +43022,7 @@ small (Krahn et al., 2013).</p>`,
     redrawNetworkPlots();
     el("networkGraphNote").textContent = networkGraphNote(args);
     el("networkForestNote").textContent = networkForestNote(args);
+    _funnelNote(args);
   }
 
   // js/ui/ui.js
@@ -42577,10 +43505,10 @@ small (Krahn et al., 2013).</p>`,
     return session;
   }
   function _autosaveHasData(session) {
-    if (session.studies?.length > 0 || session.network?.rows?.length > 0) return true;
+    if (session.studies?.length > 0 || session.network?.rows?.length > 0 || session.network?.effects?.length > 0) return true;
     return !!session.mv?.rows?.some((r) => [r.study_id, r.outcome_id, r.yi, r.vi, ...Object.values(r.mods ?? {})].some(Boolean));
   }
-  var _stored2 = null;
+  var _stored3 = null;
   var _filed = null;
   var _wrote = false;
   var _started = false;
@@ -42605,13 +43533,13 @@ small (Krahn et al., 2013).</p>`,
     _saveTimer = null;
     if (!_started) return;
     const session = _buildSession(), work2 = JSON.stringify(session);
-    if (work2 === _stored2 && !takeOver && (!_wrote || draftStillStored(session) || !_autosaveHasData(session))) return;
+    if (work2 === _stored3 && !takeOver && (!_wrote || draftStillStored(session) || !_autosaveHasData(session))) return;
     const result = saveDraft(session, { takeOver });
     if (result !== "saved") {
       _tellUnsaved(result);
       return;
     }
-    _stored2 = work2;
+    _stored3 = work2;
     _wrote = true;
     _toldUnsaved = "";
     document.getElementById("saveNotice").hidden = true;
@@ -42619,7 +43547,7 @@ small (Krahn et al., 2013).</p>`,
   function _workAtRisk() {
     const session = _buildSession(), work2 = JSON.stringify(session);
     if (!_started || !_autosaveHasData(session) || work2 === _filed) return false;
-    return work2 !== _stored2 || _wrote && !draftStillStored(session);
+    return work2 !== _stored3 || _wrote && !draftStillStored(session);
   }
   function _afterSaveNotice(action) {
     const had = document.getElementById("saveNotice").contains(document.activeElement);
@@ -42633,7 +43561,7 @@ small (Krahn et al., 2013).</p>`,
   window.addEventListener("storage", (e) => {
     if (e.key !== DRAFT_KEY || !_started) return;
     const session = _buildSession();
-    if ((_wrote || JSON.stringify(session) !== _stored2) && _autosaveHasData(session) && isOtherDraft(e.newValue, session)) _tellUnsaved("other");
+    if ((_wrote || JSON.stringify(session) !== _stored3) && _autosaveHasData(session) && isOtherDraft(e.newValue, session)) _tellUnsaved("other");
   });
   var _analysisRunning = false;
   window.addEventListener("beforeunload", (e) => {
@@ -43186,13 +44114,14 @@ small (Krahn et al., 2013).</p>`,
     network: {
       rows: () => document.querySelectorAll("#netTableBody tr"),
       validate: () => updateNetworkWarnings(),
-      clearTable: () => clearNetwork(),
+      clearTable: () => clearNetworkTable(),
       takesFile: (pending) => !!pending?.network,
       importName: "Import to Network Table",
       importFile: (pending) => {
-        commitImportNetwork(pending.parsed, pending.network);
         cancelImport();
+        commitImportNetwork(pending.parsed, pending.network);
       },
+      // closed first: its notes follow the table
       exportCSV: () => {
         const { headers, rows } = networkCSV();
         downloadBlob(serializeCSV(headers, rows), "network_meta_data.csv", "text/csv;charset=utf-8;");
@@ -43581,7 +44510,7 @@ small (Krahn et al., 2013).</p>`,
       return;
     }
     _discardPending = false;
-    resetControls([...MAIN_SETTINGS, ...ADVANCED_SETTINGS, ...MV_SETTINGS, "netMeasure", ...NETWORK_SETTINGS, "plotTheme"]);
+    resetControls([...MAIN_SETTINGS, ...ADVANCED_SETTINGS, ...MV_SETTINGS, "netMeasure", "netData", ...NETWORK_SETTINGS, "plotTheme"]);
     appState.plotTheme = "default";
     storeItem("fosma-plot-theme", null);
     document.getElementById("effectType").value = "SMD";
@@ -43611,7 +44540,7 @@ small (Krahn et al., 2013).</p>`,
     revalidateTable();
     clearResults();
     dropUndoOffer();
-    _stored2 = JSON.stringify(_buildSession());
+    _stored3 = JSON.stringify(_buildSession());
     _wrote = false;
   });
   function showConvergenceToast(sources) {
@@ -44024,7 +44953,7 @@ small (Krahn et al., 2013).</p>`,
     "fsnTrivial"
   ];
   var MV_SETTINGS = ["mvStruct", "mvMethod", "mvCiMethod", "mvSlopes", "mvRho"];
-  var NETWORK_SETTINGS = ["netMethod", "netCiMethod", "netReference", "netDirection"];
+  var NETWORK_SETTINGS = ["netMethod", "netCiMethod", "netReference", "netDirection", "netFunnelComparisons"];
   var CI_LEVELS = ["ciLevel", "mvCiLevel", "netCiLevel"];
   function _syncCiLevel(from = "ciLevel") {
     const { value } = document.getElementById(from);
@@ -44109,6 +45038,7 @@ small (Krahn et al., 2013).</p>`,
   }
   document.getElementById("resetNetwork").addEventListener("click", () => {
     resetControls([...NETWORK_SETTINGS, "ciLevel"]);
+    updateNetworkFunnel();
     updateNetworkWarnings();
     markStale();
   });
@@ -44175,9 +45105,10 @@ small (Krahn et al., 2013).</p>`,
   function applySession(session) {
     const { settings = {}, moderators: savedMods = [], scaleModerators: savedScaleMods = [], interactions: savedInteractions = [], studies: savedStudies = [], rob = {} } = session;
     commitPendingDelete();
-    resetControls([...MAIN_SETTINGS, ...ADVANCED_SETTINGS, ...MV_SETTINGS, "netMeasure", ...NETWORK_SETTINGS]);
+    resetControls([...MAIN_SETTINGS, ...ADVANCED_SETTINGS, ...MV_SETTINGS, "netMeasure", "netData", ...NETWORK_SETTINGS]);
     const s = settings;
     const unusable = [];
+    let otherData = "";
     const el2 = (id) => document.getElementById(id);
     const isText = (v) => typeof v === "string" || typeof v === "number" && isFinite(v);
     const choose2 = (id, value, label) => {
@@ -44314,7 +45245,9 @@ small (Krahn et al., 2013).</p>`,
       choose2("netMethod", network.method, "network \u03C4\xB2 method");
       choose2("netCiMethod", network.ciMethod, "network CI method");
       choose2("netDirection", network.direction, "network direction (which values are better)");
-      fillNetworkTable(el2("netMeasure").value, network.rows ?? []);
+      choose2("netData", network.data, "network data");
+      choose2("netFunnelComparisons", network.funnelComparisons, "comparisons of the funnel plot");
+      otherData = fillNetwork({ arms: network.rows, effects: network.effects });
       if (isText(network.reference)) setNetworkReference(String(network.reference));
       else if (network.reference !== void 0) unusable.push("network reference treatment");
     }
@@ -44324,7 +45257,7 @@ small (Krahn et al., 2013).</p>`,
     _checkAdvancedBadge();
     _checkMvBadge();
     readTypedSettings();
-    const settingsProblem = unusable.length ? `The session has values that cannot be used, so the defaults apply instead: ${unusable.join(", ")}.` : "";
+    const settingsProblem = [unusable.length && `The session has values that cannot be used, so the defaults apply instead: ${unusable.join(", ")}.`, otherData].filter(Boolean).join(" ");
     return { profile, savedStudies, settingsProblem };
   }
   async function loadSession(file) {
@@ -44513,6 +45446,7 @@ small (Krahn et al., 2013).</p>`,
       },
       undoable,
       onPreviewChanged: _nameImportButton,
+      networkImportNotes,
       importTarget: _importTarget
     });
     initConvert({ undoable, markStale, scheduleSave });
@@ -44533,6 +45467,7 @@ small (Krahn et al., 2013).</p>`,
     initNetwork({
       appState,
       markStale,
+      scheduleSave,
       getCiAlpha,
       showConvergenceToast,
       onRunSuccess: () => {
@@ -44544,9 +45479,9 @@ small (Krahn et al., 2013).</p>`,
       examples: USE_EXAMPLES
     });
     setTooltipElement(document.getElementById("tooltip"));
-    watchInputTable(document.getElementById("inputTable"), 1);
-    watchInputTable(document.getElementById("mvTable"), 2);
-    watchInputTable(document.getElementById("netTable"), 2, "arm");
+    watchInputTable(document.getElementById("inputTable"), { idColumns: 1 });
+    watchInputTable(document.getElementById("mvTable"), { idColumns: 2 });
+    watchInputTable(document.getElementById("netTable"), networkRowNaming);
     watchContent(document.getElementById("outputSection"));
     watchContent(document.getElementById("importPreview"));
     watchScrollBoxes();
@@ -44585,7 +45520,7 @@ small (Krahn et al., 2013).</p>`,
       if (i === 0) return;
       validateRow(row);
     });
-    _stored2 = JSON.stringify(_buildSession());
+    _stored3 = JSON.stringify(_buildSession());
     _started = true;
     if (draftProblem === "blocked") _tellUnsaved("failed");
     if (new URLSearchParams(window.location.search).has("tests")) {
