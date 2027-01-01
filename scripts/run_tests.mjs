@@ -6,7 +6,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
-import { availableParallelism } from "node:os";
+import { availableParallelism, freemem } from "node:os";
 
 // These run as processes of their own, side by side with the tests below, up to 10 at a time, the slowest first: the export tests, the comparison with
 // metafor, every analysis on extreme data, whether the offline version can be built, and the page tests, which each need their own page with the real index.html. A thread starts them, because this one is busy with the tests
@@ -19,7 +19,7 @@ const queue = ["run-crosscheck.mjs", "run-ui-plots.mjs", "run-ui-settings.mjs 3"
   "run-ui-tutorial.mjs", "run-texts.mjs", "run-convert.mjs", "run-network.mjs", "run-ui-network.mjs", "run-ui-network-effects.mjs", "run-ui-network-files.mjs 1", "run-ui-network-files.mjs 2",
   "../../../build-offline.mjs --check"];
 const processes = new Promise((resolve, reject) => {
-  const thread = new Worker(new URL("./run_ui_queue.mjs", import.meta.url), { workerData: { queue, atOnce: Math.min(10, Math.max(2, availableParallelism() - 1)) } });
+  const thread = new Worker(new URL("./run_ui_queue.mjs", import.meta.url), { workerData: { queue, atOnce: Math.max(2, Math.min(10, availableParallelism() - 1, Math.floor((freemem() / 2 ** 30 - 2) / 0.8))) } });
   thread.on("message", resolve); thread.on("error", reject);
 });
 
