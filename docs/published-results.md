@@ -1,6 +1,6 @@
 # Published meta-analyses reproduced by the app
 
-The app is run on the data of 39 published meta-analyses and compared with the results they report. It passes
+The app is run on the data of 41 published meta-analyses and compared with the results they report. It passes
 if its result rounds to the reported number. This runs in the test suite, or alone with
 `node js/tests/harness/run-published.mjs`.
 
@@ -10,8 +10,8 @@ if its result rounds to the reported number. This runs in the test suite, or alo
 | `js/tests/published_data.json` | study data from the R packages metadat, robumeta, clubSandwich, puniform and netmeta, typed from the paper, or from the authors' data file; written by `Rscript scripts/published.R` |
 | `js/tests/harness/run-published.mjs` | runs the app and compares |
 
-Every reported number is reproduced except the 84 under [Known differences](#known-differences). There the
-app must match an independent R value instead, so a known difference cannot hide a bug. Two of the 84 are a test
+Every reported number is reproduced except the 88 under [Known differences](#known-differences). There the
+app must match an independent R value instead, so a known difference cannot hide a bug. Two of the 88 are a test
 that the app does not give (location-scale model): they are not compared.
 
 For two publications the study data are printed with only two decimals, so the results cannot be reproduced to the digit.
@@ -65,6 +65,8 @@ The papers read so far are in `docs/references/` (maintainer's computer only; th
 | Rücker & Schwarzer 2015 (type 2 diabetes, data of Senn et al. 2013) | Table 2, p. 6; Table 3 (netmeta), p. 7; τ² and confidence intervals, Fig. 4, p. 5; numbers of studies and treatments, p. 2 | network meta-analysis: mean differences, from arm data and from the reported effects, DL, confidence intervals, P-scores |
 | Balduzzi et al. 2023 (Parkinson's disease, data of Stowe et al. 2010) | section 5.1, pp. 19, 22, 24, 25 | network meta-analysis: mean differences, a three-arm study, Q within and between designs, design-by-treatment test, direct against indirect evidence, P-scores |
 | Balduzzi et al. 2023 (COPD, data of Baker et al. 2009) | section 5.3, pp. 31, 34 | network meta-analysis: odds ratios, multi-arm studies, Q within and between designs, P-scores |
+| Riley et al. 2018 (thrombolytic drugs, data of Lu & Ades 2006) | Table 4, p. 15 (two-stage); study data: Table 3, p. 13 | network meta-analysis: odds ratios, three-arm studies, REML, contribution of each study to each estimate |
+| Krahn, Binder & König 2013 (type 2 diabetes, data of Senn et al. 2013) | Table 3, p. 12 | network meta-analysis: mean differences, from arm data, Q within each design |
 
 ## Known differences
 
@@ -107,6 +109,7 @@ The papers read so far are in `docs/references/` (maintainer's computer only; th
 | Shi 2023, Fig. 7b | mean of Chen's nonsurvivors; mean and SD of Du's nonsurvivors | 37.1; 30.2, 14.2 | 37.0; 30.1, 14.3 | `conv.fivenum()` gives the app's values. Probably slips in two correction terms of the log-normal formulas (Shi et al. 2020b, eqs. 20 and 22): without the 0.75·σ⁴/n term in the correction of the mean, and with σ⁴ divided by 1 + 3.93/n (the constant for all five values) instead of 1 + 19.2/n^1.2 for the SD, all eight printed log-normal means and SDs come out. A reconstruction, found by trying variants, not a proof. |
 | Shi 2023, Fig. 7b | CI of Chen's SMD | 0.30, 0.79 | 0.29, 0.78 | Follows from the means and SDs above: with the printed ones, and with the reconstructed ones, metafor's limits round to the paper's. |
 | Shi 2023, Fig. 7b | pooled SMD: random effects, fixed effect, τ² | 0.40, 0.46, 0.0527 | 0.39 (0.395), 0.45 (0.454), 0.0522 | Follows from the means and SDs above: with the reconstructed ones metafor gives 0.395, 0.455 and 0.0527; with the printed (rounded) ones 0.395, 0.455 and 0.0519. |
+| Riley et al. 2018, Table 4 | weight of study 2 in B, E and G against A; of study 21 in G against A (percent) | 0.02, 0.01, 0.23; 31.02 | 0.01, 0.00, 0.22; 31.03 | Unknown. The values are 0.0147, 0.0048, 0.2236 and 31.0271, also from equations 11 and 12 of the paper in R (`scripts/published.R`). The other 192 weights, the estimates, their SEs and τ² match. |
 
 ## Choices made
 

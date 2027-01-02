@@ -13,6 +13,8 @@
 //   networkMeta(studies, opts)       estimates of every treatment against every other, τ², I² and their intervals, Q; or the separate parts of the network
 //   networkComparison(res, a, b)     one comparison: estimate, SE, test, confidence and prediction interval
 //   networkInconsistency(res)        Q within and between designs, the random-effects test, and direct against indirect evidence for every comparison
+//   networkContributions(res)        the share of each study in the evidence for every comparison
+//   networkDesigns(res)              for each design: Q within it, and Q between designs without it
 //   networkRanking(res, smallIsGood) P-scores, from best to worst
 //   networkFunnel(res, opts)         points of the comparison-adjusted funnel plot, and the test of small-study effects
 //
@@ -44,6 +46,12 @@
 // its own. A comparison is split into its direct and its indirect evidence (König et al. 2013, section 3.4): the direct estimate pools the studies with both treatments. The
 // indirect one comes from the studies without both and from the contrasts of multi-arm studies with both that are independent of the difference between the two. It is the same as
 // "back-calculation" from the network estimate, 1/V_ind = 1/V_net − 1/V_dir, but keeps its digits if nearly all evidence is direct.
+//
+// Contributions of the studies
+// ----------------------------
+// The share of variance (Riley et al. 2018, eqs. 11 and 12): Var(θ̂) = Var(θ̂)·(Σ information of each study)·Var(θ̂), so for a comparison c the variance c′Var(θ̂)c is a sum with one part per
+// study. With g = Var(θ̂)c and the independent effects i of the study, that part is Σwᵢ(xᵢ′g)², wᵢ = 1/(vᵢ + τ²). The shares are never negative and add up to 1, and with two treatments they
+// are the usual weights wᵢ/Σw. They are not the contributions of CINeMA and of netmeta's netcontrib(), which follow the flow of evidence and depend on how it is split up.
 //
 // Funnel plot
 // -----------
@@ -415,7 +423,7 @@ const withZero = (row, j) => [...row.slice(0, j), 0, ...row.slice(j)];
 
 const METHODS = ["REML", "ML", "DL", "PM"], CI_METHODS = ["normal", "t"];
 const noNetwork = (error, more = {}) => ({
-  error, treatments: [], parts: [], k: NaN, effects: NaN, df: NaN, designs: [], direct: [], theta: [], vcov: [], est: [], se: [],
+  error, treatments: [], parts: [], k: NaN, effects: NaN, df: NaN, designs: [], direct: [], theta: [], vcov: [], est: [], se: [], cov: [],
   tau2: NaN, tau2Boundary: false, convergence: null, tauCI: [NaN, NaN], I2: NaN, I2CI: [NaN, NaN], typical: NaN, Q: NaN, Qp: NaN, crit: NaN, dist: null, noT: false, predCrit: NaN, method: null, ciMethod: null, alpha: NaN, blocks: [], ...more,
 });
 
@@ -434,6 +442,8 @@ const noNetwork = (error, more = {}) => ({
  *   est[a][b], se[a][b]    effect of a minus that of b (logarithms for HR, OR, RR and IRR), and its SE
  *   theta, vcov    the effects of all treatments minus that of the first one, and their covariance matrix (zeros for the first). Take the SE of a comparison from `se`: if the
  *                  first treatment has only imprecise studies, the same from vcov is a small difference of large numbers
+ *   cov[a][b]      only for a > b: the covariances of a minus b with every treatment minus b, in the regression in which all are compared with b. For networkContributions(); from vcov
+ *                  they would be small differences of large numbers, as the SEs
  *   tau2, tau2Boundary, convergence     as in meta(). If it did not converge, the numbers are those of the last step
  *   I2             τ²/(τ² + typical), in %, `typical` being the typical variance within studies
  *   tauCI, I2CI    [lower, upper] at the level 1 − alpha, as in meta(). tauCI is the Q-profile interval (Viechtbauer 2007) with the df of Q: it does not depend on the estimator, so
@@ -479,20 +489,20 @@ export function networkMeta(studies, { method = "REML", ciMethod = "normal", alp
   // ---- Estimates ----
   // One regression for each treatment, against which it gives the effects of all others. From a single one, the SE of a comparison of two others would be a difference
   // of variances, which can be far larger than the result
-  const w = v.map(x => 1 / (x + tau2)), est = matrix(t, t, () => 0), se = matrix(t, t, () => 0);
+  const w = v.map(x => 1 / (x + tau2)), est = matrix(t, t, () => 0), se = matrix(t, t, () => 0), cov = Array.from({ length: t }, () => []);
   let theta, vcov;
   for (let b = 0; b < t; b++) {
     const fit = regress(X.map(row => without(row, b)), y, w);
     if (!fit) return tooExtreme();
     const effect = withZero(fit.beta, b), variance = withZero(fit.vcov.map((row, i) => row[i]), b);
     if (b === 0) { theta = effect; vcov = [Array(t).fill(0), ...fit.vcov.map(row => [0, ...row])]; }
-    for (let a = b + 1; a < t; a++) { est[a][b] = effect[a]; est[b][a] = -effect[a]; se[a][b] = se[b][a] = Math.sqrt(variance[a]); }
+    for (let a = b + 1; a < t; a++) { est[a][b] = effect[a]; est[b][a] = -effect[a]; se[a][b] = se[b][a] = Math.sqrt(variance[a]); cov[a][b] = withZero(fit.vcov[a - 1], b); }
   }
   if (![tau2, Q, ...est.flat()].every(Number.isFinite) || !se.every((row, a) => row.every((x, b) => a === b || Number.isFinite(x) && x > 0))) return tooExtreme();
 
   const isT = ciMethod === "t" && df > 0;
   return {
-    treatments, parts, k, effects, df, designs, direct, theta, vcov, est, se,
+    treatments, parts, k, effects, df, designs, direct, theta, vcov, est, se, cov,
     tau2, tau2Boundary: tau2 === 0,
     convergence: { converged: found.converged, iters: found.iters, maxIters: found.maxIters, reason: found.converged ? null : "max_iters", source: "tau2_" + method },
     tauCI, I2: 100 * tau2 / (tau2 + typical), I2CI: tauCI.map(x => 100 * (x / (x + typical))), typical, Q, Qp: df > 0 ? 1 - chiSquareCDF(Q, df) : NaN,
@@ -516,6 +526,31 @@ export function networkComparison(res, a, b) {
   };
 }
 
+// ================= CONTRIBUTIONS OF THE STUDIES =================
+/**
+ * How much does each study contribute to each estimate? Its share of variance: see "Contributions of the studies" at the top.
+ * @param {Object} res - from networkMeta()
+ * @returns {{ error?: string, studies: string[], share: number[][][] }}
+ *   error            absent, or why there is no result: an error of res, or numbers that are too extreme. The arrays are then empty. Without convergence of τ² there are shares, as there
+ *                    are the other results: with the τ² of the last step
+ *   studies          their names, in the order of `studies` of networkMeta()
+ *   share[a][b][i]   the share of study i in the evidence for a minus b, which is that for b minus a (the same array): from 0 to 1, and together 1, but for rounding errors. Treatments as
+ *                    numbers. share[a][a]: NaN, there is nothing to estimate
+ */
+export function networkContributions(res) {
+  if (res.error) return { error: res.error, studies: [], share: [] };
+  const t = res.treatments.length, share = matrix(t, t, () => res.blocks.map(() => NaN));
+  // Root first, then the square: with effects as large as 1e150 the parts themselves would be out of range
+  const roots = res.blocks.map(({ v }) => v.map(x => 1 / Math.sqrt(x + res.tau2)));
+  for (let a = 0; a < t; a++) for (let b = 0; b < a; b++) {
+    const g = res.cov[a][b], se = res.se[a][b];
+    share[a][b] = share[b][a] = res.blocks.map(({ set, C }, s) => C.reduce((sum, x, i) => sum + (roots[s][i] * (x.reduce((d, c, j) => d + c * g[set[j]], 0) / se)) ** 2, 0));
+    // They add up to 1 by themselves. If not (SDs over some 16 decades), rounding errors are as large as the shares
+    if (!(Math.abs(share[a][b].reduce((sum, x) => sum + x, 0) - 1) < 1e-6)) return { error: "The contributions of the studies could not be calculated: the numbers are too extreme.", studies: [], share: [] };
+  }
+  return { studies: res.blocks.map(b => b.study), share };
+}
+
 // ================= INCONSISTENCY =================
 // Regression with weights of any size (see networkMeta()): the fitted values, Q, and the typical variance if there are more effects than columns; or null
 function fitted(X, y, w) {
@@ -523,32 +558,85 @@ function fitted(X, y, w) {
   return fit && { values: Z.map(row => dot(row, fit.beta)), Q: fit.Q, typical: y.length > Z[0].length ? typicalVariance(w, Z, fit.vcov, fit.free) : NaN };
 }
 
+const pOfQ = (Q, df) => df > 0 ? 1 - chiSquareCDF(Q, df) : NaN, total = list => list.reduce((s, x) => s + x, 0);
+
+// The data of each design: { blocks, treatments, X, y, v, df }, X and df being those of a model with effects of its own
+const designGroups = (blocks, designs) => designs.map(({ treatments, studies }) => {
+  const own = studies.map(i => blocks[i]), X = designMatrix(own, treatments.slice(1));
+  return { blocks: own, treatments, X, y: own.flatMap(b => b.y), v: own.flatMap(b => b.v), df: X.length - X[0].length };
+});
+// That model: for each design the fitted values, Q and the typical variance. With as many effects as parameters the fitted values are the effects themselves. null if it cannot be fitted
+function fitDesigns(groups, tau2) {
+  const own = groups.map(g => g.df ? fitted(g.X, g.y, g.v.map(x => 1 / (x + tau2))) : { values: g.y, Q: 0, typical: NaN });
+  return own.every(Boolean) ? own : null;
+}
+// Q between these designs, which connect these treatments; own: from fitDesigns(). Not as the difference of two values of Q, but Σw·(difference of the fitted values)², which is the same
+// and loses no digits. null if the network cannot be fitted
+function betweenDesigns(groups, own, treatments, tau2) {
+  const w = groups.flatMap(g => g.v.map(x => 1 / (x + tau2))), network = fitted(groups.flatMap(g => designMatrix(g.blocks, treatments.slice(1))), groups.flatMap(g => g.y), w), values = own.flatMap(f => f.values);
+  return network && total(w.map((w, i) => w * (values[i] - network.values[i]) ** 2));
+}
+
 // Q within and between designs, and the test between designs that allows for heterogeneity within them; or null if the numbers are too extreme
 function designTests({ blocks, designs, treatments, df }) {
-  const p = (Q, df) => df > 0 ? 1 - chiSquareCDF(Q, df) : NaN, sum = list => list.reduce((s, x) => s + x, 0), others = upTo(treatments.length).slice(1);
-  const groups = designs.map(d => {
-    const own = d.studies.map(i => blocks[i]), X = designMatrix(own, d.treatments.slice(1));
-    return { X, all: designMatrix(own, others), y: own.flatMap(b => b.y), v: own.flatMap(b => b.v), df: X.length - X[0].length };
-  });
-  const y = groups.flatMap(g => g.y), v = groups.flatMap(g => g.v), all = groups.flatMap(g => g.all), dfWithin = sum(groups.map(g => g.df)), dfBetween = df - dfWithin;
-  // Between: not as the difference of two values of Q, but Σw·(difference of the fitted values)², which is the same and loses no digits. With as many effects as parameters
-  // the fitted values of a design are the effects themselves
+  const groups = designGroups(blocks, designs), dfWithin = total(groups.map(g => g.df)), dfBetween = df - dfWithin;
   const at = tau2 => {
-    const weights = v => v.map(x => 1 / (x + tau2)), own = groups.map(g => g.df ? fitted(g.X, g.y, weights(g.v)) : { values: g.y, Q: 0 }), network = fitted(all, y, weights(v));
-    if (!network || own.some(f => !f)) return null;
-    const values = own.flatMap(f => f.values);
-    return { own, within: sum(own.map(f => f.Q)), between: dfBetween > 0 ? sum(weights(v).map((w, i) => w * (values[i] - network.values[i]) ** 2)) : 0 };
+    const own = fitDesigns(groups, tau2), between = own && betweenDesigns(groups, own, upTo(treatments.length), tau2);
+    return between === null ? null : { own, within: total(own.map(f => f.Q)), between: dfBetween > 0 ? between : 0 };
   };
   const fixed = at(0);
   if (!fixed) return null;
   // Method of moments: (Q − df)/Σw(1 − h), and Σw(1 − h) of a design is df/typical
-  const tau2 = dfWithin > 0 ? Math.max(0, (fixed.within - dfWithin) / sum(groups.map((g, i) => g.df ? g.df / fixed.own[i].typical : 0))) : 0, random = tau2 > 0 ? at(tau2) : fixed;
+  const tau2 = dfWithin > 0 ? Math.max(0, (fixed.within - dfWithin) / total(groups.map((g, i) => g.df ? g.df / fixed.own[i].typical : 0))) : 0, random = tau2 > 0 ? at(tau2) : fixed;
   if (!random || ![fixed.within, fixed.between, tau2, random.between].every(Number.isFinite)) return null;
   const between = dfBetween > 0 ? null : "one_design";
   return {
-    within: { Q: fixed.within, df: dfWithin, p: p(fixed.within, dfWithin), reason: dfWithin > 0 ? null : "one_study" },
-    between: { Q: fixed.between, df: dfBetween, p: p(fixed.between, dfBetween), reason: between },
-    random: { Q: random.between, df: dfBetween, p: p(random.between, dfBetween), tau2, reason: between },
+    within: { Q: fixed.within, df: dfWithin, p: pOfQ(fixed.within, dfWithin), reason: dfWithin > 0 ? null : "one_study" },
+    between: { Q: fixed.between, df: dfBetween, p: pOfQ(fixed.between, dfBetween), reason: between },
+    random: { Q: random.between, df: dfBetween, p: pOfQ(random.between, dfBetween), tau2, reason: between },
+  };
+}
+
+/**
+ * Which designs carry the heterogeneity and the inconsistency? For each design Q within it, and the Q between designs that is left without it (Krahn et al. 2013), both at τ² = 0, as
+ * `within` and `between` of networkInconsistency().
+ * @param {Object} res - from networkMeta()
+ * @returns {{ error?: string, designs: Object[] }} error: absent, or why there is no result: `designs` is then empty. Without convergence of τ² nothing changes. One element per design, in
+ *   the order of res.designs:
+ *   treatments, k    as in res.designs: its treatments, as numbers, and its studies
+ *   within           { Q, df, p, reason }: heterogeneity between its studies; these add up to `within` of networkInconsistency(). reason: null, or "one_study": then df = 0, Q = 0 and p is NaN
+ *   without          { Q, df, p, reason }: inconsistency between the other designs. If they no longer connect all treatments, Q and df are the sums over the parts. reason: null, or
+ *                      "nothing_left" the other designs have no inconsistency to test: df = 0, Q = 0 and p is NaN. All there is to test rests on this design
+ *                      "same_df"      Q and df are those with the design, which so says nothing about inconsistency. Also if there is none to test in the whole network. Q, df and p are NaN
+ *                      "only_design"  there are no other designs. Q, df and p are NaN
+ *                      "extreme"      the numbers are too extreme to calculate with. Q, df and p are NaN
+ *   lost             the treatments that are only in this design, as numbers
+ *   parts            the others, as numbers: those that the other designs connect together. One part if they still connect all; none for the only design
+ * netmeta's decomp.design() (Q.inc.detach) also leaves out the designs without which the network loses a treatment or falls apart although df changes; here these have a value.
+ */
+export function networkDesigns(res) {
+  if (res.error) return { error: res.error, designs: [] };
+  const groups = designGroups(res.blocks, res.designs), own = fitDesigns(groups, 0), none = { Q: NaN, df: NaN, p: NaN };
+  if (!own || !own.every(f => Number.isFinite(f.Q))) return { error: "Q of the designs could not be calculated: the numbers are too extreme.", designs: [] };
+  const dfBetween = (designs, parts) => total(designs.map(d => d.treatments.length - 1)) - total(parts.map(p => p.length - 1)), all = dfBetween(groups, [res.treatments]);
+  const withoutDesign = (rest, parts) => {
+    if (!rest.length) return { ...none, reason: "only_design" };
+    const df = dfBetween(rest.map(i => groups[i]), parts);
+    if (df === all) return { ...none, reason: "same_df" };
+    if (df === 0) return { Q: 0, df, p: NaN, reason: "nothing_left" };
+    // Each part is a network of its own. Without more effects than it takes to estimate its comparisons, its Q is 0
+    const Q = parts.map(part => {
+      const inside = rest.filter(i => part.includes(groups[i].treatments[0])), of = list => inside.map(i => list[i]);
+      return dfBetween(of(groups), [part]) ? betweenDesigns(of(groups), of(own), part, 0) ?? NaN : 0;
+    });
+    return Number.isFinite(total(Q)) ? { Q: total(Q), df, p: pOfQ(total(Q), df), reason: null } : { ...none, reason: "extreme" };
+  };
+  return {
+    designs: res.designs.map(({ treatments, k }, d) => {
+      const rest = upTo(groups.length).filter(i => i !== d), left = new Set(rest.flatMap(i => groups[i].treatments)), parts = partsOf(rest.map(i => groups[i].treatments), res.treatments.length).filter(p => left.has(p[0]));
+      const { Q } = own[d], { df } = groups[d];
+      return { treatments, k, within: { Q, df, p: pOfQ(Q, df), reason: df ? null : "one_study" }, without: withoutDesign(rest, parts), lost: treatments.filter(t => !left.has(t)), parts };
+    }),
   };
 }
 

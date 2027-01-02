@@ -615,12 +615,6 @@ export const PUBLISHED = [
       "P Salmeterol": "0.5162", "P Fluticasone": "0.3523", "P Formoterol": "0.1132", "P placebo": "0.0871",
     },
   },
-];
-
-// Typed, but NOT COMPARED: the app does not calculate these results yet. To compare one, move it to the end of PUBLISHED and give it a function with the same name in
-// ANALYSES (run-published.mjs), which returns a number for every name in `printed` and `differs`. The counts in README.md and docs/published-results.md go up by one each.
-// The study data are in published_data.json: `riley` and `senn`, both one row per arm; the R values for `differs` are in its `independent`.
-export const NOT_COMPARED_YET = [
   {
     id: "riley", covers: "network meta-analysis: contribution of each study, REML, odds ratios, three-arm studies",
     source: "Riley et al. 2018, Stat Methods Med Res 27:2885 (28 trials of thrombolytic drugs, data of Lu & Ades 2006)",

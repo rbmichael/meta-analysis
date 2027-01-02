@@ -13,7 +13,7 @@ import { pathToFileURL } from "node:url";
 import { PUBLISHED } from "../published.js";
 import { effectProfiles } from "../../core/profiles.js";
 import { convertGroup } from "../../core/convert.js";
-import { networkArms, networkContrasts, networkMeta, networkComparison, networkInconsistency, networkRanking, meta, metaMH, metaPeto, glmm, meta3level, rvePooled, henmiCopas, profileLikTau2, vcalc, mvMeta, beggTest, eggerTest, petPeeseTest, tesTest, pCurve, pUniform, veveaHedges, selectionLogLik, continuousNLL, betaSelModel, halfNormalSelModel, negexpSelModel, bfgs, SELECTION_PRESETS } from "../../stats/analysis.js";
+import { networkArms, networkContrasts, networkMeta, networkComparison, networkInconsistency, networkRanking, networkContributions, networkDesigns, meta, metaMH, metaPeto, glmm, meta3level, rvePooled, henmiCopas, profileLikTau2, vcalc, mvMeta, beggTest, eggerTest, petPeeseTest, tesTest, pCurve, pUniform, veveaHedges, selectionLogLik, continuousNLL, betaSelModel, halfNormalSelModel, negexpSelModel, bfgs, SELECTION_PRESETS } from "../../stats/analysis.js";
 import { metaRegression, lsModel } from "../../stats/regression.js";
 import { tCritical, chiSquareCDF, hedgesJ } from "../../core/utils.js";
 import { trimFill } from "../../stats/trimfill.js";
@@ -429,6 +429,22 @@ const ANALYSES = {
       Object.assign(out, { [t]: exp(c.est), [`${t} lower`]: exp(c.ciLow), [`${t} upper`]: exp(c.ciHigh), [`${t} z`]: c.stat, [`${t} p`]: c.pval, [`P ${t}`]: n.score(t) });
     }
     return { ...out, "P placebo": n.score("Placebo") };
+  },
+  riley: (_, rows) => {
+    const res = networkMeta(networkArms(rows("riley"), "OR").studies, { method: "REML" }), { studies, share } = networkContributions(res), at = name => res.treatments.indexOf(name), out = { "tau2": res.tau2 };
+    for (const t of res.treatments.filter(t => t !== "A")) {
+      const c = networkComparison(res, at(t), at("A"));
+      Object.assign(out, { [t]: c.est, [`SE ${t}`]: c.se, ...Object.fromEntries(studies.map((name, i) => [`${name} ${t}`, 100 * share[at(t)][at("A")][i]])) });
+    }
+    return out;
+  },
+  krahn: (_, rows) => {
+    const { res, summary } = network(rows("senn"), "MD", true), out = summary(), { designs } = networkDesigns(res);
+    for (const [label, ...names] of [["plac:benf", "placebo", "benfluorex"], ["plac:metf", "placebo", "metformin"], ["plac:migl", "placebo", "miglitol"], ["plac:rosi", "placebo", "rosiglitazone"], ["metf:rosi", "metformin", "rosiglitazone"]]) {
+      const { k, within } = designs.find(d => d.treatments.length === 2 && names.every(name => d.treatments.includes(res.treatments.indexOf(name))));
+      Object.assign(out, { [`studies ${label}`]: k, [`Q ${label}`]: within.Q, [`df ${label}`]: within.df, [`p ${label}`]: within.p });
+    }
+    return out;
   },
 };
 
