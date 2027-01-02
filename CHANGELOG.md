@@ -6,7 +6,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
-## [Unreleased]
+## [1.16.0] — 2027-01-02
 
 ### Added
 - **Study contributions** in Network mode: the share of each study in each estimate, as its share of the variance (Riley et al., 2018), in a table against the reference and in a CSV file of every comparison of two treatments. They are not the numbers of CINeMA or of netmeta's `netcontrib()`, which follow the flow of evidence.
