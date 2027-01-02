@@ -4072,6 +4072,11 @@ better.</p>
 P-score is (n − r)/(n − 1). SUCRA is the mean, over the ranks 1 to n − 1, of the probability of that rank or a better one,
 which is the same number.</p>
 
+<p>The <strong>rankogram</strong> below the table shows the same probabilities as a plot (Salanti et al., 2011): one panel for
+each treatment, in the order of the P-scores, with a bar for each rank and the same axis from 0 to 100% in every panel. One
+tall bar means that the rank is clear; several bars of similar height mean that it is uncertain. With more than 24 treatments
+the plot has pages, turned with the buttons below it, and the reports have every page.</p>
+
 <p><strong>How to read it.</strong></p>
 <ul>
   <li>Choose first whether small or large values are better. There is no default, and until you choose, the treatments are
@@ -4287,6 +4292,7 @@ export const HELP_TO_GUIDE = {
   "net.league":       "guide-network-results",
   "net.ranking":      "guide-network-ranking",
   "net.ranks":        "guide-network-ranking",
+  "net.rankogram":    "guide-network-ranking",
   "net.contributions": "guide-network-contributions",
   "net.leaveOneOut":  "guide-network-leave-one-out",
   "net.designs":      "guide-network-inconsistency",

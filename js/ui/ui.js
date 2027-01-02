@@ -1496,7 +1496,7 @@ async function _mvReportHTML(build) {
 }
 
 // The arguments of the last run, with the look and the page of the plots as they are now
-const _networkReportArgs = () => ({ ...appState.reportArgs, plotTheme: appState.plotTheme, forestPage: { pageSize: networkState.pageSize, currentPage: networkState.page } });
+const _networkReportArgs = () => ({ ...appState.reportArgs, plotTheme: appState.plotTheme, forestPage: { pageSize: networkState.pageSize, currentPage: networkState.page }, rankPage: { currentPage: networkState.rankPage } });
 
 async function _networkReportHTML(build) {
   const { buildNetworkReport, downloadHTML, openPrintPreview } = await getReport();

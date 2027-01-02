@@ -1973,6 +1973,17 @@ export function networkRanksData(args) {
   return { ...table, rows, note };
 }
 
+// The rankogram: the plot of the same probabilities (drawNetworkRanks() in plots.js). Without a direction, or without probabilities, there is none: no box, no figure
+export const networkHasRankPlot = ({ ranks }) => Boolean(ranks && !ranks.error);
+export const NETWORK_RANKS_TITLE = "Rankogram: probability of each rank";
+// Panels on a page and in a row; width and height of the bars of one panel, in px
+export const NETWORK_RANK_PANELS = { pageSize: 24, columns: 4, width: 160, height: 90 };
+export const networkRanksNote = ({ smallIsGood }) =>
+  "A rankogram shows the probability of each rank (Salanti et al., 2011): one panel for each treatment, sorted by P-score, the best first, with one bar for each rank, as high as its probability. "
+  + `All panels have the same axis, from 0 to 100%. Rank 1, on the left, is the best: ${smallIsGood ? "small" : "large"} values are better. `
+  + "The bars are the probabilities of the table of rank probabilities, before they are rounded. "
+  + "One tall bar means that the rank of the treatment is clear; several bars of similar height mean that it is uncertain.";
+
 // A share below this is a rounding error: a study that says nothing about a comparison can come out as 1e-20 of it instead of 0
 const NO_SHARE = 1e-15;
 // A share, from 0 to 1, in percent, and as shown: "<0.1%" if it is above 0 and would be 0.0%
@@ -2362,6 +2373,7 @@ export const networkNoteLines = table => !table.note ? [] : table.id === "split"
 export const networkFigureTexts = args => ({
   graph:  ["Network graph", networkGraphNote(args)],
   forest: [`Network estimates against ${args.res.treatments[args.reference]}`, networkForestNote(args)],
+  ranks: [NETWORK_RANKS_TITLE, networkHasRankPlot(args) ? networkRanksNote(args) : ""],
   funnel: [`Comparison-adjusted funnel plot, ${args.funnel.choice === "all" ? "all comparisons" : `comparisons with ${args.res.treatments[args.funnel.reference]}`}`, networkFunnelNotes(args, true).join(" ")],
 });
 /** The line below the title of a report */

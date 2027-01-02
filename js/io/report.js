@@ -30,14 +30,14 @@
 // ------------
 //   format.js    escHTML
 //   citations.js collectCitations(), networkCitations(), references()
-//   plots.js     drawForest(), drawNetworkForest()
+//   plots.js     drawForest(), drawNetworkForest(), drawNetworkRanks()
 //   io.js        downloadBlob()
 //   constants.js Z_95
 //   export.js    serializeSVG(), liveSVG(), collectPagedSVGs()
 
 import { escHTML } from "../core/format.js";
 import { effectProfiles } from "../core/profiles.js";
-import { drawForest, drawCumulativeForest, drawCaterpillarPlot, drawBlupPlot, drawRoBTrafficLight, drawNetworkForest } from "../plots/plots.js";
+import { drawForest, drawCumulativeForest, drawCaterpillarPlot, drawBlupPlot, drawRoBTrafficLight, drawNetworkForest, drawNetworkRanks } from "../plots/plots.js";
 import { downloadBlob } from "./io.js";
 import { adjustPvals } from "../stats/regression.js";
 import { serializeSVG, liveSVG, plotShown, collectPagedSVGs, hasLightColours } from "./export.js";
@@ -48,7 +48,7 @@ import { summaryData, pubBiasData, pCurveData, puniformData, selModelData,
          rveData, threeLevelData, sensitivityData, LOO_TOO_FEW, figureTexts, ciMethodName,
          poolingLabel, pooledK,
          bayesData, bayesSensitivityData, cellRich,
-         networkReportArgs, networkReportTables, networkReportLine, networkFigureTexts, networkCellLines, networkNoteLines, isLeagueDiagonal } from "./sections.js";
+         networkReportArgs, networkReportTables, networkReportLine, networkFigureTexts, networkHasRankPlot, networkCellLines, networkNoteLines, isLeagueDiagonal } from "./sections.js";
 
 // serializeSVG, liveSVG and collectPagedSVGs are imported from export.js.
 
@@ -813,19 +813,20 @@ export function networkTableHTML(t, tableNum) {
   return buildTableAPA(tableNum, t.title, headers, rows, note, { wide: t.nameHeaders || undefined, grouped: !!t.groups });
 }
 
-// args: appState.reportArgs after a run in Network mode, with plotTheme and forestPage ({ pageSize, currentPage }) of the plots
+// args: appState.reportArgs after a run in Network mode, with plotTheme, forestPage ({ pageSize, currentPage }) and rankPage ({ currentPage }) of the plots
 export function buildNetworkReport(args) {
   const shown = networkReportArgs(args), tables = networkReportTables(args), figure = networkFigureTexts(args);
   const forestSVGs = collectPagedSVGs("networkForestPlot", drawNetworkForest, [args, effectProfiles[args.measure]],
     { pageSize: 30, currentPage: 0, ...args.forestPage, theme: args.plotTheme ?? "default" });
-  const figures = { summary: [[liveSVG("networkGraph")], figure.graph], estimates: [forestSVGs, figure.forest], funnel: [[liveSVG("networkFunnelPlot")], figure.funnel] };
+  const rankSVGs = !networkHasRankPlot(args) ? [] : collectPagedSVGs("networkRankPlot", drawNetworkRanks, [args], { currentPage: 0, ...args.rankPage, theme: args.plotTheme ?? "default" });
+  const figures = { summary: [[liveSVG("networkGraph")], figure.graph], estimates: [forestSVGs, figure.forest], ranks: [rankSVGs, figure.ranks], funnel: [[liveSVG("networkFunnelPlot")], figure.funnel] };
   let _tblN = 0, _figN = 0;
 
   const body = [
     convWarn(tables.find(t => t.id === "summary").convergence),
     ...shown.messages.map(message => `<p class="report-warning">⚠ ${typed(message)}</p>`),
-    ...tables.map(t => {
-      const [svgs, [title, note]] = figures[t.id] ?? [[], ["", ""]], plot = svgs.filter(Boolean);
+    ...tables.map((t, i) => {
+      const [svgs, [title, note]] = (tables[i + 1]?.id !== t.id && figures[t.id]) || [[], ["", ""]], plot = svgs.filter(Boolean);   // after the last part of a table
       const parts = [`<section>${networkTableHTML(t, t.rows.length ? ++_tblN : 0)}</section>`, ...(plot.length ? [`<section>${buildFigureAPA(++_figN, title, plot, esc(note))}</section>`] : [])];
       return (t.id === "funnel" ? parts.reverse() : parts).join("\n");             // as on the page: the test of the funnel plot is below it
     }),

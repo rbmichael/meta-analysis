@@ -421,18 +421,26 @@ console.log("--- Leave-one-out and rank probabilities: what is said ---");
 {
   const loo = () => shownTable("netLeaveOneOut"), lines = () => ($("netLeaveOneOut").querySelector(".reg-note")?.innerHTML ?? "").split("<br>"), said = () => screenText("netLeaveOneOut");
   const ranks = () => $("netRanking").querySelectorAll("table").length === 2 ? shownTable("netRanking", 1) : { head: [], rows: [] };
+  // The rankogram: its panels as rows of the table, from what each point says, and whether anything of it is left
+  const panels = () => [...$("networkRankPlot").querySelectorAll(".rank-panel")].map(g => [g.querySelector(".net-name").textContent, ...[...g.querySelectorAll(".rank-hit")].map(h => h.getAttribute("aria-label").split(": ").pop())]);
+  const rankogram = () => $("netRankogram").style.display !== "none";
+  const likeTable = () => rankogram() && panels().length > 1 && JSON.stringify(panels()) === JSON.stringify(ranks().rows);
+  const noRankogram = () => !rankogram() && !$("networkRankPlot").childElementCount && !$("networkRankNote").textContent && !$("netRankNav").textContent;
   // The line of the notes for the mark on a row
   const noteOf = (row, words) => [...(loo().rows[row]?.[0].match(/\u00a0([ᵃᵇᶜᵈᵉᶠᵍ]+)$/)?.[1] ?? "")].some(letter => lines().some(line => line.startsWith(`${letter} `) && line.includes(words)));
   const dashes = row => loo().rows[row].slice(1).every(c => c === "—");
 
   await special("one study, four arms", "MD");
   chk("one study: no leave-one-out table, and the reason", !$("netLeaveOneOut").querySelector("table") && said().includes("There is only one study, so without it nothing is left to analyse."), said());
+  chk("  the rankogram of one study too: a panel for each treatment, in the order of the table, with its percentages", likeTable(), JSON.stringify(panels()));
   await special("one study, four arms", "MD", { better: "" });
+  chk("no direction: no rankogram, nothing left of the one before", noRankogram(), $("netRankogram").outerHTML.slice(0, 300));
   chk("no direction: no ranks and no empty block, and the reason once", $("netRanking").querySelectorAll("h4").length === 1 && $("netRanking").querySelectorAll("table").length === 0 && ranking().split("are not ranked").length === 2, ranking());
   chk("  the title of the P-scores says what they equal", ranking().includes("Ranking by P-score (equal to SUCRA)"), ranking());
   await special("two treatments", "OR");
   chk("two treatments: no test of inconsistency, said once for the column", said().includes("With only two treatments there is no indirect evidence and so no test of inconsistency: p inconsistency is —.") && loo().rows.every(r => r[3] === "—") && !lines().some(line => line.includes("no inconsistency left")), said());
   chk("  the ranks of two treatments: no more than the comparison", ranking().includes("With only two treatments the ranks say no more than the comparison itself.") && !ranking().includes("can mislead") && ranks().head.join() === "Treatment,Rank 1,Rank 2", ranking());
+  chk("  the rankogram is back with the direction, with two panels that say what the table says", likeTable() && panels().length === 2 && $("networkRankNote").textContent.includes("small values are better"), JSON.stringify(panels()));
   chk("  the probability of rank 1 is the P-score, in whole percent", shownTable("netRanking").rows.every(([, name, score]) => Math.abs(parseFloat(ranks().rows.find(r => r[0] === name)[1]) - 100 * score) <= 1.05), JSON.stringify(ranks()));
   await special("tree, one study each", "MD");
   chk("no degrees of freedom with all studies: said, with no value of τ²", lines()[0] === "With all studies there are no degrees of freedom, so τ² cannot be estimated.", lines()[0]);
@@ -455,10 +463,11 @@ console.log("--- Leave-one-out and rank probabilities: what is said ---");
     && lines().some(line => line.startsWith("ᵃ A treatment is in no other study, so the row is about the other treatments.") && line.includes("RE-LY 2009 (Dabigatran 110mg and Dabigatran 150mg)") && line.includes("ROCKET 2011 (Rivaroxaban)")), said());
 
   // A session brings back the data and the direction: the run then gives the same two tables
-  const both = () => $("netLeaveOneOut").innerHTML + $("netRanking").innerHTML, shownBefore = both(), saved = await session();
+  const both = () => $("netLeaveOneOut").innerHTML + $("netRanking").innerHTML + $("networkRankPlot").innerHTML + $("networkRankNote").textContent, shownBefore = both(), saved = await session();
   await special("two treatments", "OR", { better: "large" });
+  chk("  the note of the rankogram follows the direction", $("networkRankNote").textContent.includes("large values are better"), $("networkRankNote").textContent);
   await load(saved); await run();
-  chk("a session: the same leave-one-out table, P-scores and rank probabilities", both() === shownBefore && shownTable("netRanking", 1).rows.length === 8, both().slice(0, 300));
+  chk("a session: the same leave-one-out table, P-scores, rank probabilities and rankogram", both() === shownBefore && shownTable("netRanking", 1).rows.length === 8 && likeTable(), both().slice(0, 300));
 
   // Data of run-network-studies.mjs: τ² of the three studies does not converge, with a fourth one it does
   const rows = [["1", "A", 0.01, 5.1, 2], ["1", "B", 0.95, 0.067, 24], ["2", "B", -0.94, 0.007, 20], ["2", "C", 1.6, 0.027, 13], ["3", "A", 0.45, 29, 24], ["3", "B", -2.46, 0.016, 22]];
@@ -583,7 +592,7 @@ for (const [network, measure, key, label] of [["Dogliotti 2014", "OR", "n", "Par
 
 console.log("--- Empty results ---");
 fillNetwork("OR", three.slice(0, 1)); await run();
-chk("a run without results empties every table", AREAS.every(id => $(id).innerHTML === "") && ["netLeagueSection", "netRankingSection", "netContributionSection", "netLeaveOneOutSection", "netInconsistencySection", "netStudySection"].every(id => $(id).style.display === "none"));
+chk("a run without results empties every table and the rankogram", $("netRankogram").style.display === "none" && !$("networkRankPlot").childElementCount && AREAS.every(id => $(id).innerHTML === "") && ["netLeagueSection", "netRankingSection", "netContributionSection", "netLeaveOneOutSection", "netInconsistencySection", "netStudySection"].every(id => $(id).style.display === "none"));
 fillNetwork("OR", three); await run();
 chk("the sections are shown, closed", ["netLeagueSection", "netRankingSection", "netContributionSection", "netLeaveOneOutSection", "netInconsistencySection", "netStudySection"].every(id => $(id).style.display === "" && !$(id).open));
 chk("every table has a help button, and every button a name", $("netRanking").querySelector(".help-btn[data-help='net.ranking']") && AREAS.every(id => [...$(id).querySelectorAll(".net-title, h3")].every(h => h.querySelector(".help-btn[aria-label]"))));

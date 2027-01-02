@@ -27,8 +27,8 @@ import { NETWORK_INPUTS, NETWORK_RATIOS, networkArms, networkContrasts, networkC
 import { effectProfiles } from "../core/profiles.js";
 import { escapeHTML } from "../core/utils-html.js";
 import { downloadBlob, serializeCSV } from "../io/io.js";
-import { cellRich, NETWORK_LABELS, NETWORK_MEASURES, networkForestNote, networkFunnelData, networkFunnelNotes, networkGraphNote, networkNoteLines, networkTables } from "../io/sections.js";
-import { drawNetworkForest, drawNetworkFunnel, drawNetworkGraph } from "../plots/plots.js";
+import { cellRich, NETWORK_LABELS, NETWORK_MEASURES, networkForestNote, networkFunnelData, networkFunnelNotes, networkGraphNote, networkHasRankPlot, networkNoteLines, networkRanksNote, networkTables } from "../io/sections.js";
+import { drawNetworkForest, drawNetworkFunnel, drawNetworkGraph, drawNetworkRanks } from "../plots/plots.js";
 import { announce, focusSpot, renameRows, rescueFocus } from "./ui-a11y.js";
 import { showResultsOf } from "./ui-mode.js";
 import { makeNavRenderer } from "./ui-nav.js";
@@ -88,7 +88,7 @@ const KINDS = {
 // The measures that only reported effects have. Shown at the Data menu, which is then locked
 const LOCKED = "Hazard ratios can only be analysed as reported effects, because the numbers of the arms do not give them. So Data cannot be changed for this measure.";
 
-export const networkState = { last: null, page: 0, pageSize: 30 };
+export const networkState = { last: null, page: 0, pageSize: 30, rankPage: 0 };
 const _stored = { arms: [], effects: [] };      // of the kind that is not shown: its rows, { field: text }[]
 let _deps, _timer;
 
@@ -513,8 +513,9 @@ const AREAS = { summary: "networkSummary", estimates: "networkEstimates", league
   leaveOneOut: "netLeaveOneOut", tests: "netInconsistency", split: "netInconsistency", designs: "netInconsistency", funnel: "netFunnel", studies: "netStudies" };
 
 export function clearNetworkResults() {
-  for (const id of [...new Set(Object.values(AREAS)), "networkGraph", "networkForestPlot", "netForestNav", "networkGraphNote", "networkForestNote", "networkFunnelPlot", "networkFunnelNote"]) el(id).innerHTML = "";
-  networkState.page = 0;
+  for (const id of [...new Set(Object.values(AREAS)), "networkGraph", "networkForestPlot", "netForestNav", "networkGraphNote", "networkForestNote", "networkRankPlot", "netRankNav", "networkRankNote", "networkFunnelPlot", "networkFunnelNote"]) el(id).innerHTML = "";
+  el("netRankogram").style.display = "none";
+  networkState.page = networkState.rankPage = 0;
 }
 
 const _pageSize = () => { const raw = el("netForestPageSize").value; return raw === "all" ? Infinity : +raw; };
@@ -529,10 +530,26 @@ const _renderForestNav = makeNavRenderer({
 });
 function _drawForest() { _renderForestNav(_forestPage(networkState.page).totalPages); }
 
+// The rankogram, only with a direction. Its pages are turned with its buttons: ← and → turn the forest plot
+const _ranksPage = page => drawNetworkRanks(networkState.last, { page, theme: _deps.appState.plotTheme });
+const _renderRankNav = makeNavRenderer({
+  navId: "netRankNav", prevId: "netRankPrev", nextId: "netRankNext", plot: "rankogram",
+  note: t => `All ${t} treatments, on the same axis`,
+  getKAll: () => networkState.last?.res.treatments.length ?? "?",
+  getPage: () => networkState.rankPage,
+  setPage: page => { networkState.rankPage = page; },
+  redraw: _ranksPage,
+});
+function _drawRanks() {
+  el("netRankogram").style.display = networkHasRankPlot(networkState.last) ? "" : "none";
+  _renderRankNav(_ranksPage(networkState.rankPage).totalPages);
+}
+
 export function redrawNetworkPlots() {
   if (!networkState.last) return;
   drawNetworkGraph(networkState.last, { theme: _deps.appState.plotTheme });
   _drawForest();
+  _drawRanks();
   _drawFunnel();
 }
 
@@ -597,5 +614,6 @@ function _renderResults(args) {
   redrawNetworkPlots();
   el("networkGraphNote").textContent = networkGraphNote(args);
   el("networkForestNote").textContent = networkForestNote(args);
+  el("networkRankNote").textContent = networkHasRankPlot(args) ? networkRanksNote(args) : "";
   _funnelNote(args);
 }

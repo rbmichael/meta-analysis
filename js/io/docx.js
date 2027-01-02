@@ -9,7 +9,7 @@
 //
 // Dependencies
 // ------------
-//   plots.js     drawForest, drawCumulativeForest, drawCaterpillarPlot, drawNetworkForest
+//   plots.js     drawForest, drawCumulativeForest, drawCaterpillarPlot, drawNetworkForest, drawNetworkRanks
 //   export.js    serializeSVG, liveSVG, collectPagedSVGs
 //   constants.js Z_95
 //   citations.js collectCitations(), mvCitations(), networkCitations(), references()
@@ -18,7 +18,7 @@
 
 import { xmlSafe } from "../core/utils-html.js";
 import { effectProfiles } from "../core/profiles.js";
-import { drawForest, drawCumulativeForest, drawCaterpillarPlot, drawBlupPlot, drawRoBTrafficLight, drawNetworkForest } from "../plots/plots.js";
+import { drawForest, drawCumulativeForest, drawCaterpillarPlot, drawBlupPlot, drawRoBTrafficLight, drawNetworkForest, drawNetworkRanks } from "../plots/plots.js";
 import { serializeSVG, liveSVG, plotShown, collectPagedSVGs } from "./export.js";
 import { adjustPvals } from "../stats/regression.js";
 import { collectCitations, mvCitations, networkCitations, references } from "./citations.js";
@@ -30,7 +30,7 @@ import { summaryData, pubBiasData, pCurveData, puniformData, selModelData,
          bayesData, bayesSensitivityData, cellRich, convergenceBadge,
          mvPooledData, mvHeterogeneityData, mvCovarianceData, mvCorrelationData, mvTestsData,
          mvTables, mvFitLine, mvStudyData, textTwips,
-         networkReportArgs, networkReportTables, networkReportLine, networkFigureTexts, networkCellLines, networkNoteLines, isLeagueDiagonal } from "./sections.js";
+         networkReportArgs, networkReportTables, networkReportLine, networkFigureTexts, networkHasRankPlot, networkCellLines, networkNoteLines, isLeagueDiagonal } from "./sections.js";
 
 // serializeSVG, liveSVG and collectPagedSVGs are imported from export.js.
 
@@ -1128,13 +1128,13 @@ export function networkTableDocx(t, tableNum) {
     { plain: true, plainHeaders: named, keep, largest: t.partNote ? 20 : 24, longWord: TABLE_W / 4 });     // names are typed: one may have no spaces
 }
 
-// graph, forest, funnel: the images of the plots, from buildNetworkDocx()
-function networkBodyChunks(args, linkMgr, { graph = [], forest = [], funnel = [] } = {}) {
+// graph, forest, ranks, funnel: the images of the plots, from buildNetworkDocx()
+function networkBodyChunks(args, linkMgr, { graph = [], forest = [], ranks = [], funnel = [] } = {}) {
   const shown = networkReportArgs(args), tables = networkReportTables(args), figure = networkFigureTexts(args);
-  const figures = { summary: [graph, figure.graph], estimates: [forest, figure.forest], funnel: [funnel, figure.funnel] };
+  const figures = { summary: [graph, figure.graph], estimates: [forest, figure.forest], ranks: [ranks, figure.ranks], funnel: [funnel, figure.funnel] };
   let _tblN = 0, _figN = 0;
-  const chunks = tables.flatMap(t => {
-    const [images, [title, note]] = figures[t.id] ?? [[], ["", ""]];
+  const chunks = tables.flatMap((t, i) => {
+    const [images, [title, note]] = (tables[i + 1]?.id !== t.id && figures[t.id]) || [[], ["", ""]];   // after the last part of a table
     const parts = [[...networkTableDocx(t, t.rows.length ? ++_tblN : 0), para("")], images.length ? [...apaFigureDocx(++_figN, title, images, note), para("")] : []];
     return (t.id === "funnel" ? parts.reverse() : parts).flat();                    // as on the page: the test of the funnel plot is below it
   });
@@ -1152,13 +1152,14 @@ function networkBodyChunks(args, linkMgr, { graph = [], forest = [], funnel = []
 /** The body of the Word report without its plots, for tests: no zip, no canvas */
 export const buildNetworkDocxBodyXML = args => networkBodyChunks(args, new HyperlinkManager()).join("");
 
-// args: appState.reportArgs after a run in Network mode, with plotTheme and forestPage ({ pageSize, currentPage }) of the plots
+// args: appState.reportArgs after a run in Network mode, with plotTheme, forestPage ({ pageSize, currentPage }) and rankPage ({ currentPage }) of the plots
 export async function buildNetworkDocx({ exportScale = 3, ...args }) {
   // The plots are drawn and read before the first wait, in the light colours: see withLightColours()
   const graph = liveSVG("networkGraph"), funnel = liveSVG("networkFunnelPlot");
   const forest = collectPagedSVGs("networkForestPlot", drawNetworkForest, [args, effectProfiles[args.measure]],
     { pageSize: 30, currentPage: 0, ...args.forestPage, theme: args.plotTheme ?? "default" });
-  const pngs = await Promise.all([graph, funnel, ...forest].map(svg => svgStringToPng(svg, exportScale)));
+  const ranks = !networkHasRankPlot(args) ? [] : collectPagedSVGs("networkRankPlot", drawNetworkRanks, [args], { currentPage: 0, ...args.rankPage, theme: args.plotTheme ?? "default" });
+  const pngs = await Promise.all([graph, funnel, ...forest, ...ranks].map(svg => svgStringToPng(svg, exportScale)));
   let imgCounter = 0;
   const images = pngs.map(png => {
     if (!png?.blob) return null;
@@ -1167,7 +1168,8 @@ export async function buildNetworkDocx({ exportScale = 3, ...args }) {
   });
 
   const linkMgr = new HyperlinkManager();
-  const bodyChunks = networkBodyChunks(args, linkMgr, { graph: images.slice(0, 1).filter(Boolean), funnel: images.slice(1, 2).filter(Boolean), forest: images.slice(2).filter(Boolean) });
+  const drawn = (from, to) => images.slice(from, to).filter(Boolean), end = 2 + forest.length;
+  const bodyChunks = networkBodyChunks(args, linkMgr, { graph: drawn(0, 1), funnel: drawn(1, 2), forest: drawn(2, end), ranks: drawn(end) });
 
   const zip = new window.JSZip();
   zip.file("[Content_Types].xml", contentTypesXML(imgCounter));

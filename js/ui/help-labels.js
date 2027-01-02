@@ -117,6 +117,7 @@ export const HELP_LABELS = {
   "net.league":            "League table",
   "net.ranking":           "P-scores",
   "net.ranks":             "Rank probabilities",
+  "net.rankogram":         "Rankogram",
   "net.contributions":     "Study contributions",
   "net.leaveOneOut":       "Leave-one-out",
   "net.designs":           "Designs",

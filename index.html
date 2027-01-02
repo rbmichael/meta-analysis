@@ -781,7 +781,20 @@
         </details>
         <details class="results-section" id="netRankingSection" data-results-of="network" style="display:none">
           <summary class="results-section-header"><h3>Ranking</h3></summary>
-          <div class="results-section-body"><div id="netRanking"></div></div>
+          <div class="results-section-body">
+            <div id="netRanking"></div>
+            <div class="plot-block" id="netRankogram" style="display:none">
+              <h4 class="plot-label">Rankogram<button class="help-btn" data-help="net.rankogram" title="Help">?</button></h4>
+              <div class="plot-export">
+                <button class="export-btn" data-target="networkRankPlot" data-format="svg">SVG</button>
+                <button class="export-btn" data-target="networkRankPlot" data-format="png">PNG</button>
+                <button class="export-btn" data-target="networkRankPlot" data-format="tiff">TIFF</button>
+              </div>
+              <div class="plot-scroll"><svg id="networkRankPlot" role="img" aria-label="Rankogram" width="750" height="400"></svg></div>
+              <div id="netRankNav" class="forest-nav"></div>
+              <p class="plot-note" id="networkRankNote"></p>
+            </div>
+          </div>
         </details>
         <details class="results-section" id="netContributionSection" data-results-of="network" style="display:none">
           <summary class="results-section-header"><h3>Study contributions</h3></summary>
@@ -1578,12 +1591,12 @@
       <ul>
         <li><strong>Model</strong> — random effects, one τ² for all comparisons: REML (default), ML, DL (Jackson et al., 2013) or PM; normal or t intervals; prediction intervals</li>
         <li><strong>Results</strong> — every treatment against a reference, a league table of all pairs (network and direct estimates), and τ² and I² with Q-profile confidence intervals (Viechtbauer, 2007)</li>
-        <li><strong>Ranking</strong> — P-scores, which equal SUCRA (Rücker &amp; Schwarzer, 2015), and the probability of each rank, simulated with a fixed seed (Salanti et al., 2011)</li>
+        <li><strong>Ranking</strong> — P-scores, which equal SUCRA (Rücker &amp; Schwarzer, 2015), and the probability of each rank, simulated with a fixed seed, as a table and as a plot, the rankogram (Salanti et al., 2011)</li>
         <li><strong>Inconsistency</strong> — Q within and between designs (Krahn et al., 2013), also for each design (Q within it, and the inconsistency that is left without it), the test of the design-by-treatment interaction model (Higgins et al., 2012), and direct against indirect evidence for each comparison (Dias et al., 2010; König et al., 2013), with the reason where there is no test</li>
         <li><strong>Study contributions</strong> — the share of each study in each estimate (Riley et al., 2018), in a table against the reference and in a CSV file of every comparison</li>
         <li><strong>Leave-one-out</strong> — the analysis without each study: τ², I², the test of inconsistency and the comparison that changes most, with a note where a treatment is lost or the network falls apart</li>
         <li><strong>Small-study effects</strong> — comparison-adjusted funnel plot (Chaimani et al., 2013), for the comparisons with the reference or for all of them, with Egger’s test and a robust SE that allows for studies with several points; where a test could not say anything, the reason instead. The plot means something only if the direction of the comparisons stands for an assumption, and asymmetry does not prove publication bias</li>
-        <li><strong>Plots and reports</strong> — network graph, forest plot and funnel plot; all results in the HTML and Word reports and in print</li>
+        <li><strong>Plots and reports</strong> — network graph, forest plot, rankogram and funnel plot; all results in the HTML and Word reports and in print</li>
         <li><strong>Data</strong> — typed, or imported from a CSV file with one row per arm or per comparison, which can also be exported; saved in sessions and in the browser</li>
       </ul>
       <p>Study arms and reported effects cannot be combined in one network. There is no common-effect model and no network
@@ -1617,6 +1630,7 @@
             <tr><td>Bubble plots</td><td>Meta-regression fit per numeric moderator, bubbles sized by weight (with a GLMM, by precision, 1/v<sub>i</sub>).</td></tr>
             <tr><td>Network graph</td><td>Treatments on a circle in the order of the table: the area of a circle is its number of participants (or of studies, if there is no <em>n</em>), the width of a line the number of studies that compare the two. Network mode.</td></tr>
             <tr><td>Network forest plot</td><td>Network estimate of each treatment against the reference, with CI and prediction interval, sorted by P-score if a direction is chosen. Log axis for ratios. Paginated. Network mode.</td></tr>
+            <tr><td>Rankogram</td><td>The probability of each rank: one panel for each treatment in the order of the P-scores, a bar for each rank, the same axis from 0 to 100%. Only if it is chosen which values are better. Paginated. Network mode.</td></tr>
             <tr><td>Comparison-adjusted funnel plot</td><td>Each comparison of a study against the direct estimate of that comparison, by SE, with the line of the test of small-study effects. Comparisons with the reference, or all. Network mode.</td></tr>
             <tr><td>GOSH plot</td><td>Graphical display of study heterogeneity: I² and μ̂ for every non-empty subset of studies. Reveals influential studies and heterogeneity patterns invisible to leave-one-out. All subsets for k ≤ 15, a random sample for k = 16 to 30.</td></tr>
             <tr><td>Profile likelihood (τ²)</td><td>Profile log-likelihood curve for τ² with a CI from likelihood-ratio inversion (LRT). Available for ML and REML only. x-axis toggles between τ² and τ.</td></tr>

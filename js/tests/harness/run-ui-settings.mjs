@@ -375,6 +375,16 @@ if (!PART || PART === "3") {
     chk("plotTheme: every plot of the report is drawn with it", paged.length === themed.length && paged.every((svg, i) => svg.outerHTML !== themed[i].outerHTML));
     choose("plotTheme", "default");
     choose("netForestPageSize", "30");
+    // With a direction there is the rankogram too, in the same style
+    const rankogram = list => list.filter(svg => svg.textContent.includes("Rankogram"));
+    choose("netDirection", "small"); await run();
+    const plain = rankogram(await plots());
+    choose("plotTheme", "bw");
+    const black = await plots();
+    chk("netDirection and plotTheme: the rankogram is in the report, drawn with the style", black.length === 4 && plain.length === 1 && rankogram(black).length === 1 && rankogram(black)[0].outerHTML !== plain[0].outerHTML
+      && rankogram(black)[0].querySelector("rect").getAttribute("fill") === "#ffffff", `${black.length} plots, ${plain.length} rankograms`);
+    choose("plotTheme", "default"); choose("netDirection", ""); await run();
+    chk("netDirection: without one no rankogram in the report, whatever was drawn before", !rankogram(await plots()).length);
     // The comparisons of the funnel plot: at once on the screen, and in both reports
     const funnel = () => `${$("networkFunnelPlot").textContent} ${screenText("networkFunnelNote")} ${screenText("netFunnel")}`, old = [funnel(), ...(await reports()).map(r => r[1])];
     choose("netFunnelComparisons", "all");

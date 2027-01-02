@@ -1763,6 +1763,14 @@ export const HELP = {
            "of the differences. The mean rank of a treatment carries the same information as its P-score.",
   },
 
+  "net.rankogram": {
+    title: "Rankogram",
+    body:  "The rank probabilities as a plot: one panel for each treatment, in the order of the P-scores, with a bar for each rank from the best (rank 1, on the left) to the worst. " +
+           "Every panel has the same axis, from 0 to 100% (Salanti et al., 2011).\n\n" +
+           "One tall bar means that the rank of the treatment is clear; several bars of similar height mean that it is uncertain. Point at a bar, or go to it with the arrow keys, " +
+           "to read its probability.",
+  },
+
   "net.leaveOneOut": {
     title: "Leave-one-out (network)",
     body:  "The analysis without each study in turn, with the same settings: τ², I², the test of inconsistency, and the comparison whose estimate moves " +

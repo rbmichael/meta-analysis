@@ -110,9 +110,10 @@
 //   drawRadialPlot(studies, m, profile, options)
 //     options: { containerId }  default "#radialPlot"
 //
-//   drawNetworkGraph(args, options), drawNetworkForest(args, profile, options), drawNetworkFunnel(args, options)
+//   drawNetworkGraph(args, options), drawNetworkForest(args, profile, options), drawNetworkRanks(args, options), drawNetworkFunnel(args, options)
 //     Network mode; args: appState.reportArgs of its run. The graph: treatments on a circle, area by participants (or studies, if their numbers are not known), lines by studies.
 //     The forest plot: every treatment against the reference, with options: { page, pageSize }. Returns { totalPages }.
+//     The rankogram of args.ranks: one panel for each treatment with a bar for each rank, with options: { page, pageSize }. Returns { totalPages }.
 //     The comparison-adjusted funnel plot of args.funnel: every comparison of a study against the direct estimate of that comparison.
 //
 // All plots use CSS custom properties (var(--fg), var(--accent), etc.) so
@@ -133,8 +134,8 @@ import { chiSquareCDF, normalCritical, normalQuantile, modValue } from "../core/
 import { Z_95 } from "../core/constants.js";
 import { PLOT_THEMES, ROB_COLORS, ROB_BORDERS, BW_DASHES } from "./plotThemes.js";
 import { networkComparison, rcsBasis, studyWeights, validStudies } from "../stats/analysis.js";
-import { fmt, fmtCount, fmtEst, fmtInterval, fmtLevel, fmtP_APA, fmtPct, fmtSE, fmtWeight } from "../core/format.js";
-import { GLMM_MARKER_NOTE, ESTIMATE_MARK, forestEstimateNote, estimatedPointName, hasEstimates, sdScaleNote, ciMethodName, seName, NETWORK_MEASURES, networkHasN, networkEstimatesData, networkFunnelChoice, networkOrder, networkSizes, networkTotal, networkValue, NETWORK_FUNNEL_LOOKS } from "../io/sections.js";
+import { fmt, fmtCount, fmtEst, fmtInterval, fmtLevel, fmtP_APA, fmtPct, fmtSE, fmtWeight, fmtWholePct } from "../core/format.js";
+import { GLMM_MARKER_NOTE, ESTIMATE_MARK, forestEstimateNote, estimatedPointName, hasEstimates, sdScaleNote, ciMethodName, seName, NETWORK_MEASURES, NETWORK_RANK_PANELS, NETWORK_RANKS_TITLE, networkHasN, networkHasRankPlot, networkEstimatesData, networkFunnelChoice, networkOrder, networkSizes, networkTotal, networkValue, NETWORK_FUNNEL_LOOKS } from "../io/sections.js";
 import { escapeHTML } from "../core/utils-html.js";
 import { textWidth, fitText, wrapText, nameColumn, effectDomain, cutDomain, effectTicks, tickLabel, placeLabels } from "./plotHelpers.js";
 
@@ -4862,6 +4863,75 @@ export function drawNetworkForest(args, profile, options = {}) {
   styleAxis(axisG, T.border, T.fgMuted, T.axisFontSize, family, T.axisLineWidth);
   const about = `${M.ratio ? " (log scale)" : ""}${svg.select(".open-end.cut").empty() ? "" : "; arrow = limit beyond the possible values"}`;
   centred(end + 44, `${M.effect}, treatment vs `, ref, about, FONT_SIZE.axisLabel, false).attr("class", "axis-title");
+  return { totalPages };
+}
+
+// drawNetworkRanks(args, options) — #networkRankPlot
+//
+// args.ranks (networkRanks() in network.js): one panel for each treatment, in the order of the ranking, 4 in a row, with a bar for each rank whose height is its probability, from 0 at the
+// bottom to 100% in every panel. Nothing is enlarged: a bar that is too small to be seen stays so, and the whole column of a rank is its point, with the tooltip. Names are whole, in lines.
+// The axis of the probabilities is written once in each row. A page holds NETWORK_RANK_PANELS.pageSize panels; all pages are as wide as each other. Without ranks the <svg> is left empty.
+
+// The ranks that are written below the bars of a panel, each `band` px wide: every one if there is room, otherwise every 2nd, 5th, 10th..., always the first and the last
+function rankTicks(t, band, px, family) {
+  const half = r => textWidth(String(r), px, { family }) / 2, room = (a, b) => (b - a) * band >= half(a) + half(b) + 3;
+  for (const step of [1, 2, 5, 10, 20, 50]) {
+    const inner = d3.range(step, t, step).filter(r => r > 1);
+    while (step > 1 && inner.length && !room(inner.at(-1), t)) inner.pop();          // the last but one gives way to the last
+    const list = [1, ...inner, t];
+    if (list.every((r, i) => !i || room(list[i - 1], r))) return list;
+  }
+  return [1, t];
+}
+
+export function drawNetworkRanks(args, options = {}) {
+  if (!networkHasRankPlot(args)) { clearAndSelectSVG("#networkRankPlot"); return { totalPages: 1 }; }
+  const T = PLOT_THEMES[options.theme] ?? PLOT_THEMES["default"], { res, ranks } = args, t = res.treatments.length, family = T.fontFamily;
+  const svg = initSvg("#networkRankPlot", "Rankogram", T);
+  const { page, totalPages, items } = paginate(networkOrder(args), { pageSize: NETWORK_RANK_PANELS.pageSize, ...options });
+
+  // ----------- LAYOUT -----------
+  const { width: PW, height: PH, columns } = NETWORK_RANK_PANELS, px = parseFloat(FONT_SIZE.axisLabel), small = parseFloat(FONT_SIZE.tickLabel);
+  const LINE_H = 13, GAP = 18, LEFT = 50, RIGHT = 12, cols = Math.min(columns, t), grid = cols * PW + (cols - 1) * GAP;
+  const names = items.map(a => wrapText(res.treatments[a], PW, px, { family }));
+  const title = `${NETWORK_RANKS_TITLE}${totalPages > 1 ? ` (page ${page + 1} of ${totalPages})` : ""}`;
+  const W = Math.ceil(Math.max(LEFT + grid + RIGHT, textWidth(title, parseFloat(FONT_SIZE.title), { bold: true, family }) + 24)), x0 = LEFT + (W - LEFT - grid - RIGHT) / 2;
+  // Where the bars of each row begin: below the most lines that a name of the row has
+  let y = 30;
+  const tops = d3.range(Math.ceil(items.length / cols)).map(r => {
+    const top = y + Math.max(...names.slice(r * cols, (r + 1) * cols).map(lines => lines.length)) * LINE_H + 6;
+    y = top + PH + 28;
+    return top;
+  });
+  const H = y + 14;
+  setSvgSize(svg, W, H);
+  svg.style("font-family", family);
+  if (T.bg && T.bg !== "transparent") svg.insert("rect", ":first-child").attr("width", W).attr("height", H).attr("fill", T.bg);
+  svg.append("desc").text(`${countOf(items.length, "panel", "panels")}, one for each treatment, each with ${t} ranks`);
+  const write = (at, yy, text, size) => svg.append("text").attr("x", at).attr("y", yy).attr("text-anchor", "middle").attr("fill", T.fgMuted).style("font-size", size).text(text);
+  write(W / 2, 18, title, FONT_SIZE.title).attr("fill", T.fg).style("font-weight", "600");
+
+  // ----------- PANELS -----------
+  const x = d3.scaleLinear().domain([0.5, t + 0.5]).range([0, PW]), yScale = d3.scaleLinear().domain([0, 1]).range([PH, 0]);
+  const band = PW / t, barW = Math.min(36, 0.8 * band), ticks = rankTicks(t, band, small, family);
+  items.forEach((a, i) => {
+    const name = res.treatments[a], left = x0 + (i % cols) * (PW + GAP), top = tops[Math.floor(i / cols)];
+    const g = svg.append("g").attr("class", "rank-panel").attr("transform", `translate(${left},${top})`);
+    writeLines(g.append("text").attr("class", "net-name").attr("text-anchor", "middle").attr("fill", T.fg).style("font-size", FONT_SIZE.axisLabel), names[i], PW / 2, -6 - names[i].length * LINE_H / 2, LINE_H, px, family);
+    for (const p of [0.25, 0.5, 0.75, 1]) g.append("line").attr("class", "rank-grid").attr("x1", 0).attr("x2", PW).attr("y1", yScale(p)).attr("y2", yScale(p)).attr("stroke", T.borderGrid);
+    ranks.ranks[a].forEach((p, r) => g.append("rect").attr("class", "rank-bar").attr("x", x(r + 1) - barW / 2).attr("y", yScale(p)).attr("width", barW).attr("height", PH - yScale(p)).attr("fill", T.accent));
+    const axes = [g.append("g").attr("transform", `translate(0,${PH})`).call(d3.axisBottom(x).tickValues(ticks).tickFormat(String).tickSizeOuter(0).tickSize(3))];
+    if (i % cols === 0) axes.push(g.append("g").call(d3.axisLeft(yScale).tickValues([0, 0.25, 0.5, 0.75, 1]).tickFormat(p => `${p * 100}%`).tickSize(3)));
+    for (const axis of axes) styleAxis(axis, T.border, T.fgMuted, FONT_SIZE.tickLabel, family);
+    // The point of a rank is its whole column, so that also a bar of no height can be pointed at
+    ranks.ranks[a].forEach((p, r) => g.append("rect").datum({ name, rank: r + 1, p }).attr("class", "rank-hit").attr("x", r * band).attr("y", 0).attr("width", band).attr("height", PH).attr("fill", "transparent"));
+  });
+  attachTooltip(svg.selectAll(".rank-hit"), d => `<b>${escapeHTML(d.name)}</b>, rank ${d.rank} of ${t}: ${escapeHTML(fmtWholePct(100 * d.p))}`);
+
+  // ----------- AXIS TITLES ----------- once for all panels
+  write(x0 + grid / 2, y - 2, "Rank", FONT_SIZE.axisLabel).attr("class", "axis-title");
+  const middle = (tops[0] + tops.at(-1) + PH) / 2;
+  write(-middle, 12, "Probability", FONT_SIZE.axisLabel).attr("class", "axis-title").attr("transform", "rotate(-90)");
   return { totalPages };
 }
 

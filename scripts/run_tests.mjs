@@ -211,7 +211,7 @@ runTests();
       onFail(`docx.js bodyChunks array missing call: ${name}()`);
   }
 
-  // Network mode: every table of sections.js is in networkTables(), and both reports print all of those, the two plots and the references
+  // Network mode: every table of sections.js is in networkTables(), and both reports print all of those, the plots and the references
   const sectionsSrc = readFileSync(join(ROOT, "js", "io", "sections.js"), "utf8").replace(/\r/g, "");
   const tablesBody = sectionsSrc.match(/export function networkTables\(args\) \{[\s\S]*?\n\}/)?.[0] ?? "";
   const networkData = [...sectionsSrc.matchAll(/^export function (network\w+Data)\(/gm)].map(m => m[1]);
@@ -224,9 +224,9 @@ runTests();
   };
   for (const [file, what, text, calls] of [
     ["report.js", "buildNetworkReport()", slice(reportSrc, "export function buildNetworkReport(", "export function buildReport("),
-      ["networkReportTables(", "networkTableHTML(", 'liveSVG("networkGraph")', 'liveSVG("networkFunnelPlot")', 'collectPagedSVGs("networkForestPlot", drawNetworkForest', "sectionReferences(networkCitations("]],
+      ["networkReportTables(", "networkTableHTML(", 'liveSVG("networkGraph")', 'liveSVG("networkFunnelPlot")', 'collectPagedSVGs("networkForestPlot", drawNetworkForest', 'collectPagedSVGs("networkRankPlot", drawNetworkRanks', "sectionReferences(networkCitations("]],
     ["docx.js", "the Word report of Network mode", slice(docxSrc, "function networkBodyChunks(", "docSectionXML — headless"),
-      ["networkReportTables(", "networkTableDocx(", 'liveSVG("networkGraph")', 'liveSVG("networkFunnelPlot")', 'collectPagedSVGs("networkForestPlot", drawNetworkForest', "docReferences(networkCitations("]],
+      ["networkReportTables(", "networkTableDocx(", 'liveSVG("networkGraph")', 'liveSVG("networkFunnelPlot")', 'collectPagedSVGs("networkForestPlot", drawNetworkForest', 'collectPagedSVGs("networkRankPlot", drawNetworkRanks', "docReferences(networkCitations("]],
   ])
     for (const call of calls)
       if (!text.includes(call)) onFail(`${file}: ${what} lacks ${call}`);

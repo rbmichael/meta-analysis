@@ -130,12 +130,12 @@ Studies with three treatments or more are used with the correlation of their com
 
 - **Model** — random effects, one τ² for all comparisons: REML (default), ML, DL (Jackson et al., 2013) or PM; normal or t intervals; prediction intervals
 - **Results** — every treatment against a reference, a league table of all pairs (network and direct estimates), and τ² and I² with Q-profile confidence intervals (Viechtbauer, 2007)
-- **Ranking** — P-scores, which equal SUCRA (Rücker & Schwarzer, 2015), and the probability of each rank, simulated with a fixed seed (Salanti et al., 2011)
+- **Ranking** — P-scores, which equal SUCRA (Rücker & Schwarzer, 2015), and the probability of each rank, simulated with a fixed seed, as a table and as a plot, the rankogram (Salanti et al., 2011)
 - **Inconsistency** — Q within and between designs (Krahn et al., 2013), also for each design (Q within it, and the inconsistency that is left without it), the test of the design-by-treatment interaction model (Higgins et al., 2012), and direct against indirect evidence for each comparison (Dias et al., 2010; König et al., 2013), with the reason where there is no test
 - **Study contributions** — the share of each study in each estimate (Riley et al., 2018), in a table against the reference and in a CSV file of every comparison
 - **Leave-one-out** — the analysis without each study: τ², I², the test of inconsistency and the comparison that changes most, with a note where a treatment is lost or the network falls apart
 - **Small-study effects** — comparison-adjusted funnel plot (Chaimani et al., 2013), for the comparisons with the reference or for all of them, with Egger's test and a robust SE that allows for studies with several points; where a test could not say anything, the reason instead. The plot means something only if the direction of the comparisons stands for an assumption, and asymmetry does not prove publication bias
-- **Plots and reports** — network graph, forest plot and funnel plot; all results in the HTML and Word reports and in print
+- **Plots and reports** — network graph, forest plot, rankogram and funnel plot; all results in the HTML and Word reports and in print
 - **Data** — typed, or imported from a CSV file with one row per arm or per comparison, which can also be exported; saved in sessions and in the browser; an example file with study arms is `comparisons/data/network_data.csv`
 
 Study arms and reported effects cannot be combined in one network. There is no common-effect model and no network meta-regression. The comparison rests on transitivity, which the app cannot test (see the guide). Checked against the R package netmeta and metafor's `rma.mv()`, and against published results (Balduzzi et al., 2023; Rücker & Schwarzer, 2015).
@@ -205,6 +205,7 @@ All plots export as SVG, PNG, or TIFF. Log-scale effect types label the axis in 
 | RoB summary | Stacked bar chart showing domain-level rating distributions. |
 | Network graph | Treatments on a circle in the order of the table: the area of a circle is its number of participants (or of studies, if there is no n), the width of a line the number of studies that compare the two. Network mode. |
 | Network forest plot | Network estimate of each treatment against the reference, with CI and prediction interval, sorted by P-score if a direction is chosen. Log axis for ratios. Paginated. Network mode. |
+| Rankogram | The probability of each rank: one panel for each treatment in the order of the P-scores, a bar for each rank, the same axis from 0 to 100%. Only if it is chosen which values are better. Paginated. Network mode. |
 | Comparison-adjusted funnel plot | Each comparison of a study against the direct estimate of that comparison, by SE, with the line of the test of small-study effects. Comparisons with the reference, or all. Network mode. |
 | GOSH plot | Fixed-effect μ̂ and I² for every non-empty subset of studies. All subsets for k ≤ 15, a random sample for k = 16 to 30. |
 | Profile likelihood (τ²) | Profile log-likelihood curve for τ² with a CI from likelihood-ratio inversion (LRT). x-axis toggles between τ² and τ. ML/REML only. |

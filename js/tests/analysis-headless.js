@@ -351,7 +351,7 @@ export function buildReportArgs(r, settings = {}) {
  * `arms`). reference: a name, by default the first treatment. comparisons: those of the funnel plot, see networkFunnel().
  * The page makes excluded, messages (lists) and notRanked (a text) from the table, and reportMessages, the words of the messages for the reports:
  * here they are empty unless they are given in the options.
- * plotsOnly: without leaveOneOut and ranks, which no plot shows and which take long with many studies or treatments; the tables cannot be made from such args.
+ * plotsOnly: without leaveOneOut and ranks, which take long with many studies or treatments; the tables cannot be made from such args. The rankogram needs the ranks (networkRanks()).
  */
 export function runNetworkHeadless(rows, measure, { data = "arms", method = "REML", ciMethod = "normal", alpha = 0.05, smallIsGood = null, reference, comparisons = "reference", excluded = [], messages = [], notRanked = "", reportMessages, plotsOnly = false } = {}) {
   if (data !== "arms" && data !== "effects") return { error: `The data of a network must be "arms" or "effects" (got "${data}").` };

@@ -542,7 +542,7 @@ async function checkPlotSheet(t) {
         const failed = sheet.drawSheet(Object.keys(sheet.DATA), [theme]);
         return { plots: document.querySelectorAll("#plotSheet svg").length, problems: [...failed, ...sheet.auditSheet()] };
       }, theme);
-      if (plots < 689) await t.fail("plots", `${theme}: only ${plots} plots were drawn`, page);
+      if (plots < 706) await t.fail("plots", `${theme}: only ${plots} plots were drawn`, page);
       for (const problem of problems.slice(0, 10)) await t.fail("plots", problem, page);
       if (problems.length > 10) await t.fail("plots", `${theme}: and ${problems.length - 10} more`);
     } catch (e) { await t.fail("plots", `${theme}: ${e.message}`, page); }
@@ -572,10 +572,10 @@ async function checkPNG(t) {
       const perMetre = { 1: 3780, 3: 11339 }[scale], want = ["image/png", 120 * scale, 50 * scale, "pHYs", perMetre, perMetre, 1].join();   // 96 and 288 dpi
       if (got !== want) await t.fail("png", `scale ${scale}: ${got}, not ${want}`, page);
     }
-    // The two plots of Network mode, through their own buttons: a picture of 3 times their size, with something in it
+    // The plots of Network mode, through their own buttons: a picture of 3 times their size, with something in it
     await fillNetwork(page);
     await page.run();
-    for (const id of ["networkGraph", "networkForestPlot", "networkFunnelPlot"]) {
+    for (const id of ["networkGraph", "networkForestPlot", "networkRankPlot", "networkFunnelPlot"]) {
       const got = await page.evaluate(async id => {
         let blob = null;
         URL.createObjectURL = b => { if (b.type === "image/png") blob = b; return "#"; };
@@ -1963,7 +1963,7 @@ function keyboard(t, page) {
 // point, the tooltip and the focus ring follow, and neither the page nor the forest plot moves
 // What has points, what has pages (with its menu of the page size and its bar), and in which the arrow keys are tried
 const STANDARD_PLOTS = { paged: "forestPlot", size: "forestPageSize", nav: "forestNav", needed: ["forestPlot", "funnelPlot", "caterpillarPlot"], walk: ["forestPlot", "caterpillarPlot"] };
-const NETWORK_PLOTS = { paged: "networkForestPlot", size: "netForestPageSize", nav: "netForestNav", needed: ["networkGraph", "networkForestPlot", "networkFunnelPlot"], walk: ["networkGraph", "networkForestPlot", "networkFunnelPlot"] };
+const NETWORK_PLOTS = { paged: "networkForestPlot", size: "netForestPageSize", nav: "netForestNav", needed: ["networkGraph", "networkForestPlot", "networkRankPlot", "networkFunnelPlot"], walk: ["networkGraph", "networkForestPlot", "networkRankPlot", "networkFunnelPlot"] };
 
 async function pointsByKeys(t, page, kb, { paged, size: sizeId, nav, needed, walk } = STANDARD_PLOTS) {
   await page.evaluate(colourTools);
@@ -2824,7 +2824,7 @@ async function checkTap(t) {
   await fillNetwork(page);
   await page.run();
   await page.openSections();
-  await points(["#networkGraph circle[tabindex]", "#networkForestPlot rect[tabindex]", "#networkFunnelPlot .funnel-point[tabindex]"]);
+  await points(["#networkGraph circle[tabindex]", "#networkForestPlot rect[tabindex]", "#networkRankPlot .rank-hit[tabindex]", "#networkFunnelPlot .funnel-point[tabindex]"]);
   await checkNoErrors(t, page, "console", "tap");
   await page.close();
 }
