@@ -934,7 +934,7 @@ export function networkRanking(res, smallIsGood) {
 }
 
 // All effects together as centre + factor·z, z independent and standard normal: the coefficients of the regression are drawn. With very unequal variances these are the comparisons of the
-// most precise studies (see fitNetwork()), so that every difference keeps its digits. Returns null unless every difference has the estimate and the SE of res,
+// most precise studies (see networkModel()), so that every difference keeps its digits. Returns null unless every difference has the estimate and the SE of res,
 // also after the rounding of the effects themselves, which are drawn first: at most 1% of the SE
 function jointDistribution({ blocks, tau2, treatments: { length: t }, est, se }) {
   const X = designMatrix(blocks, upTo(t).slice(1)), w = blocks.flatMap(b => b.v.map(v => 1 / (v + tau2))), { Z, T } = separateHeavy(X, w) ?? { Z: X, T: matrix(t - 1, t - 1, (i, j) => +(i === j)) };

@@ -378,6 +378,8 @@ chk("a tree: a study that says nothing about a comparison has 0.0%, not <0.1%", 
 chk("  and there is no inconsistency to locate", tests().includes("There is no inconsistency between the designs to test, so there is none to locate: the last three columns are —."), tests());
 await special("one study, four arms", "MD");
 chk("one study: nothing that the shares could depend on", contributions().includes("100%") && !contributions().includes("depend"), contributions());
+chk("one study: the notes say that the order of the names has no meaning, in the file and in a design", $("netContributions").textContent.includes("In the file the treatment that comes first in the data is named first; a share is the same either way.")
+  && tests().includes("A design is the set of treatments that one study compares; the order of their names has no meaning."), tests());
 chk("one study: all of every comparison", shownTable("netContributions").rows.length === 1 && shownTable("netContributions").rows[0].slice(1).every(c => c === "100.0%") && tests().includes("There is only one design, so there are no other designs to compare"), `${contributions()} ${tests()}`);
 await special("two treatments", "OR");
 chk("two treatments: the shares are the weights", contributions().includes("With only two treatments these are the ordinary weights of a random-effects meta-analysis.") && !contributions().includes("can count there too")

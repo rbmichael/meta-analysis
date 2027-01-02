@@ -173,13 +173,13 @@ console.log("--- Step 8: a network ---");
   // R 4.6.1, netmeta 3.9-0: the arms of the file without WASPO, 2007 as d;
   //   net <- netmeta(pairwise(treat = treatment, event = events, n = n, studlab = study, data = d, sm = "OR"), method.tau = "REML", reference.group = "VKAs")
   //   set.seed(1); rankogram(net, nsim = 2e6, common = FALSE, small.values = "desirable")$ranking.matrix.random
-  const RANKS = { "Dabigatran 150mg": [67.07, 21.64, 9.33, 1.62, 0.32, 0.02, 0, 0], Apixaban: [11.95, 30.88, 34.72, 17.24, 5.10, 0.10, 0, 0],
+  const RANKS = { "Dabigatran 150mg": [67.07, 21.64, 9.33, 1.62, 0.32, 0.02, 0, 0], Rivaroxaban: [19.62, 33.37, 26.87, 13.78, 6.02, 0.35, 0, 0], Apixaban: [11.95, 30.88, 34.72, 17.24, 5.10, 0.10, 0, 0],
     "Dabigatran 110mg": [1.35, 13.79, 23.29, 30.05, 28.54, 2.93, 0.06, 0], "Placebo/Control": [0, 0, 0, 0, 0, 0.12, 1.91, 97.97] };
-  const whole = x => `${Math.round(x)}%`, spread = RANKS["Dabigatran 110mg"].slice(1, 5), first = [whole(RANKS["Dabigatran 150mg"][0]), whole(RANKS.Apixaban[0])], last = whole(RANKS["Placebo/Control"][7]);
-  chk("the probabilities of the ranks are R's", words.includes(`Dabigatran 150mg is first with a probability of ${first[0]}, Apixaban with ${first[1]}`) && words.includes(`at the last rank, ${last}`)
+  const whole = x => `${Math.round(x)}%`, spread = RANKS["Dabigatran 110mg"].slice(1, 5), first = whole(RANKS["Dabigatran 150mg"][0]), last = whole(RANKS["Placebo/Control"][7]);
+  chk("the probabilities of the ranks are R's", words.includes(`Dabigatran 150mg is first with a probability of ${first}, and no other treatment with more than 20%`) && Object.entries(RANKS).every(([t, p]) => t === "Dabigatran 150mg" || p[0] < 20) && words.includes(`at the last rank, ${last}`)
     && spread.every(x => x > 10) && words.includes("spread over the second to the fifth rank"), `${first} ${last} ${spread}`);
-  chk("  and on screen", cellsOf("netRanking", "Dabigatran 150mg", 9)[1] === first[0] && cellsOf("netRanking", "Apixaban", 9)[1] === first[1] && cellsOf("netRanking", "Placebo/Control", 9)[8] === last,
-    ["Dabigatran 150mg", "Apixaban", "Placebo/Control"].map(t => cellsOf("netRanking", t, 9).join(" | ")).join("; "));
+  chk("  and on screen", cellsOf("netRanking", "Dabigatran 150mg", 9)[1] === first && ref.treatments.every(t => t === "Dabigatran 150mg" || parseFloat(cellsOf("netRanking", t, 9)[1].replace("<", "")) <= 20) && cellsOf("netRanking", "Placebo/Control", 9)[8] === last,
+    ["Dabigatran 150mg", "Rivaroxaban", "Placebo/Control"].map(t => cellsOf("netRanking", t, 9).join(" | ")).join("; "));
   chk("  and the rankogram is drawn", $("networkRankPlot").childElementCount > 0);
 }
 

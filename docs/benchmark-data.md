@@ -3918,7 +3918,7 @@ netmeta and metadat have no network of hazard ratios: those of the reference are
 **The same as netmeta, but not as Standard mode:**
 
 - The prediction interval uses the t-distribution with the df of Q, also with normal confidence intervals (netmeta's `method.predict = "V"`). Standard mode uses z with normal intervals and k − 1 df otherwise.
-- With t intervals, the tests of direct against indirect evidence and the P-scores use t too.
+- With t intervals, the tests of direct against indirect evidence and the P-scores use t too. So do the rank probabilities, unlike those of netmeta (see [Rank probabilities](#rank-probabilities)).
 - With df = 0, τ² is 0, there is no I² and no prediction interval, and t intervals are normal ones.
 - With the OR and RR, a study without events in any arm is left out (OR: also with events in everybody).
 
@@ -3949,7 +3949,7 @@ where i runs over the independent effects of the study (a study with several arm
 
 For each design (set of treatments of a study) the app gives Q within it, and the Q between designs of the network without its studies, both with τ² = 0 as in the tests for the whole network (Krahn et al., 2013). If the other designs fall into parts, Q and df are the sums over the parts. The last three columns are "—" if df does not change without the design, because it then says nothing about inconsistency (the Q does not change either), or if there is no other design. If no inconsistency is left to test without it, df is 0 and Q and p are "—".
 
-**Reference:** netmeta's `decomp.design()` (`Q.het.design` and `Q.inc.detach`), and `rma.mv()` and `lm()` on the data of the other designs. **Known difference:** `Q.inc.detach` leaves out every design without which the network splits or loses a treatment, also if df changes; the app shows a value there (reference from `rma.mv()`). **Tolerance:** Q 1e-9 (relative above 1), p 1e-9. The published example is the numbers of Table 3 of Krahn et al. (Senn 2013), typed into the app as arm data: these give the printed numbers, and the reported effects, whose SEs are rounded to 4 decimals, give Q = 96.99 instead of 96.98.
+**Reference:** netmeta's `decomp.design()` (`Q.het.design` and `Q.inc.detach`), and `rma.mv()` and `lm()` on the data of the other designs. **Known difference:** `Q.inc.detach` leaves out every design without which the network splits or loses a treatment, also if df changes; the app shows a value there (reference from `rma.mv()`). **Tolerance:** Q 1e-9 (relative above 1), p 1e-9. Table 3 of Krahn et al. (Senn 2013) is compared with the app's results from the arm data of `dat.senn2013`, which give the printed numbers; the reported effects, whose SEs are rounded to 4 decimals, give Q = 96.99 instead of 96.98.
 
 ### Leave-one-out
 
@@ -3963,7 +3963,7 @@ The repeated analyses give all estimates from one regression and the SE only of 
 
 The probability of each rank of each treatment (Salanti et al., 2011), from 100,000 draws of all effects together from N(θ̂, Var(θ̂)), or with t intervals from the multivariate t-distribution with the df of Q, with the same centre and scale matrix (mulberry32, fixed seed, so a repeated run gives the same numbers). A value can be about 0.3 points from the exact one (two SEs of a probability of 50%). The mean rank r of a treatment gives its P-score, (n − r)/(n − 1), which is SUCRA (Rücker & Schwarzer, 2015), so SUCRA is not simulated. If one SE is so much larger than another that rounding hides the difference between two treatments, there are no probabilities.
 
-**Reference:** exact probabilities from mvtnorm, as the sum over all orders of the treatments, for 29 networks of up to 5 treatments (normal and t); for Senn 2013 and Linde 2015, netmeta's `rankogram()` and `rmvt()` with 400,000 draws each. SUCRA from the probabilities in Table 1 of Salanti et al. is the printed one, and the mean rank gives the P-score. **Tolerance:** 5 SEs of the simulation (those of the app and of R, and at least one draw).
+**Reference:** exact probabilities from mvtnorm, as the sum over all orders of the treatments, for 29 networks of up to 5 treatments (normal and t); for Senn 2013 and Linde 2015, netmeta's `rankogram()` and `rmvt()` with 400,000 draws each. **Known difference:** netmeta's `rankogram()` always draws from the normal distribution; with t intervals the app uses t, so its probabilities differ. SUCRA from the probabilities in Table 1 of Salanti et al. is the printed one, and the mean rank gives the P-score. **Tolerance:** 5 SEs of the simulation (those of the app and of R, and at least one draw).
 
 ---
 

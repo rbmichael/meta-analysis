@@ -2013,7 +2013,7 @@ export function networkContributionData(args) {
     two ? "With only two treatments these are the ordinary weights of a random-effects meta-analysis."
       : res.k > 1 ? "A study that does not compare the two treatments of a column can count there too, through indirect evidence." : "",
     res.k > 1 ? "The shares depend on τ² and on the whole network." : "", "A large share does not show that a study is of good quality.",
-    forReport || two ? "" : `The CSV file has every comparison of two treatments, also those without ${ref}.`,
+    forReport || two ? "" : `The CSV file has every comparison of two treatments, also those without ${ref}. In the file the treatment that comes first in the data is named first; a share is the same either way.`,
   ].filter(Boolean).join(" ");
   return { ...table, rows, note, csv: { file: "network_contributions.csv", data: () => networkContributionCSV(args) } };
 }
@@ -2030,7 +2030,6 @@ const LOO_MARKS = {
   no_test:        "Without this study the numbers are too extreme for the test of inconsistency.",
   lost:           "A treatment is in no other study, so the row is about the other treatments. Study (treatments that only it has):",
 };
-const andList = names => names.length < 2 ? names.join() : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 
 /** What changes without each study, args.leaveOneOut (networkLeaveOneOut()) */
 export function networkLeaveOneOutData(args) {
@@ -2047,7 +2046,7 @@ export function networkLeaveOneOutData(args) {
   const rows = found.studies.map(({ study, df, tau2, I2, random, largest, lost, parts, reason }) => {
     const keys = reason ? [reason] : !df ? ["no_df"] : random.reason === "one_design" && !noTest ? ["one_design"] : random.reason === "extreme" ? ["no_test"] : [];
     // What the notes below name: the parts, or the treatments that the study takes with it
-    const gone = andList(lost.map(name));
+    const gone = listed(lost.map(name));
     if (reason === "parts") details.parts.push(`${study} (${parts.map((p, i) => `part ${i + 1}: ${p.map(name).join(", ")}`).join("; ")}${lost.length ? `; in no study: ${gone}` : ""})`);
     else if (!reason && lost.length) { keys.push("lost"); details.lost.push(`${study} (${gone})`); }
     const letters = keys.map(markOf).join(""), label = study + (letters ? `\u00a0${letters}` : "");
@@ -2172,7 +2171,7 @@ export function networkDesignData({ res, designs: found, inconsistency: inc }) {
     ];
   });
   const general = [
-    "A design is the set of treatments that one study compares. Q within: heterogeneity between the studies of a design. Q between without it: the inconsistency that is left among the other designs. Both are calculated with τ² = 0.",
+    "A design is the set of treatments that one study compares; the order of their names has no meaning. Q within: heterogeneity between the studies of a design. Q between without it: the inconsistency that is left among the other designs. Both are calculated with τ² = 0.",
     designs.some(d => d.within.reason) ? "A design with only one study has no heterogeneity within it to test." : "",
     !testable ? designs.length === 1 ? "There is only one design, so there are no other designs to compare: the last three columns are —."
         : "There is no inconsistency between the designs to test, so there is none to locate: the last three columns are —."
@@ -2366,7 +2365,7 @@ function tableParts(table) {
 export const isLeagueDiagonal = (table, row, column) => table.id === "league" && column > 0 && table.first + column - 1 === row;
 /** The lines of a cell of networkReportTables(): in the league table an interval goes below its estimate */
 export const networkCellLines = (table, text, row, column) => table.id === "league" && column && !isLeagueDiagonal(table, row, column) ? text.split(/ (?=\[[^[]*\]$)/) : [text];
-/** The lines of a note, on the screen and in the reports: in the split table each reason starts a line with its mark, and the test of the funnel plot and the study table of reported effects have noteLines */
+/** The lines of a note, on the screen and in the reports: in the split table each reason starts a line with its mark, and some other tables have noteLines */
 export const networkNoteLines = table => !table.note ? [] : table.id === "split" ? table.note.split(/ (?=[ᵃᵇᶜ] )/) : table.noteLines ?? [table.note];
 
 /** Title and note of each plot in the reports */

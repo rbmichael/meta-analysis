@@ -8,7 +8,7 @@
 //
 // Public API:
 //   networkState              last: the last run, as it was put in appState.reportArgs (its fields: runNetworkAnalysis()), or null;
-//                             page, pageSize: of the forest plot
+//                             page, pageSize: of the forest plot; rankPage: the page of the rankogram
 //   initNetwork(deps)         call once from init(); wires the event listeners
 //   gatherNetworkState()      the data and settings for a session
 //   fillNetwork({ arms, effects })  the rows of both kinds, for the choices in the menus. False if the measure does not have the chosen kind: the other one is then shown
