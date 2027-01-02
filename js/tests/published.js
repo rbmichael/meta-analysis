@@ -24,6 +24,16 @@ function matrixOf(names, table) {
   return out;
 }
 
+// A typed table with a study per row: { "Study 1 B": "81.14", ... }. A weight printed as 0 is one that rounds to 0.00, like all others with two decimals
+function weightsOf(names, table) {
+  const columns = names.split(" "), out = {};
+  for (const line of table.trim().split("\n")) {
+    const [study, ...values] = line.trim().split(/\s+/);
+    values.forEach((v, i) => { if (v !== "*") out[`Study ${study} ${columns[i]}`] = v === "0" ? "0.00" : v; });
+  }
+  return out;
+}
+
 export const PUBLISHED = [
   {
     id: "nissen", covers: "OR, Peto, rare events",
@@ -603,6 +613,77 @@ export const PUBLISHED = [
       "Q between": "17.66", "Q between df": "12", "Q between p": "0.1264",
       "P Tiotropium": "0.8719", "P Budesonide+Formoterol": "0.8539", "P Fluticasone+Salmeterol": "0.6856", "P Budesonide": "0.5199",
       "P Salmeterol": "0.5162", "P Fluticasone": "0.3523", "P Formoterol": "0.1132", "P placebo": "0.0871",
+    },
+  },
+];
+
+// Typed, but NOT COMPARED: the app does not calculate these results yet. To compare one, move it to the end of PUBLISHED and give it a function with the same name in
+// ANALYSES (run-published.mjs), which returns a number for every name in `printed` and `differs`. The counts in README.md and docs/published-results.md go up by one each.
+// The study data are in published_data.json: `riley` and `senn`, both one row per arm; the R values for `differs` are in its `independent`.
+export const NOT_COMPARED_YET = [
+  {
+    id: "riley", covers: "network meta-analysis: contribution of each study, REML, odds ratios, three-arm studies",
+    source: "Riley et al. 2018, Stat Methods Med Res 27:2885 (28 trials of thrombolytic drugs, data of Lu & Ades 2006)",
+    where: "Table 4, p. 15 of the version published online: two-stage columns; study data: Table 3, p. 13",
+    url: "https://doi.org/10.1177/0962280216688033",
+    // "Study 1 B": weight in percent of study 1 in the comparison of B with A. "B": its log odds ratio. Left out (*): the four under `differs`
+    printed: {
+      "tau2": "0.000231",
+      "B": "-0.161", "SE B": "0.046", "C": "0.002", "SE C": "0.032", "D": "-0.044", "SE D": "0.049", "E": "-0.156", "SE E": "0.080",
+      "F": "-0.113", "SE F": "0.062", "G": "-0.197", "SE G": "0.222", "H": "0.014", "SE H": "0.039",
+      ...weightsOf("B C D E F G H", `
+        1   81.14  0.01   97.70  26.67  18.44  0.53   0.01
+        2   *      58.05  0      *      0      *      90.34
+        3   0      0.35   0      0      0      0      0.06
+        4   0      0.14   0      0      0      0      0.02
+        5   0      0.15   0      0      0      0      0.02
+        6   0      39.18  0      0      0      0.15   6.33
+        7   0      0.25   0      0      0      0      0.04
+        8   0      0.43   0      0      0      0      0.07
+        9   0      0.33   0      0      0      0      0.05
+        10  0.05   0      0.55   0.02   0.01   0      0
+        11  10.58  0      0.99   3.48   46.54  0.07   0
+        12  0.13   0.07   0.01   0.04   0.03   19.36  0.01
+        13  0      0.03   0      0      0      0      0.18
+        14  0      0.05   0      0      0      0      0.29
+        15  0      0.03   0      0      0      0      0.18
+        16  0      0.14   0      0      0      0      0.86
+        17  0      0      0      67.13  0      0      0
+        18  5.82   0      0.54   1.91   33.80  0.04   0
+        19  0.12   0      0.01   0.04   0.68   0      0
+        20  0.11   0.03   0.01   0.04   0.03   6.72   0
+        21  0.51   0.12   0.05   0.17   0.12   *      0.02
+        22  0.77   0.09   0.07   0.25   0.17   0      0.56
+        23  0.49   0.06   0.05   0.16   0.11   0      0.35
+        24  0.08   0.09   0.01   0.03   0.02   12.07  0.01
+        25  0.11   0.12   0.01   0.04   0.03   17.24  0.02
+        26  0.08   0.09   0.01   0.03   0.02   12.55  0.01
+        27  0      0.14   0      0      0      0      0.36
+        28  0      0.07   0      0      0      0      0.19
+      `),
+    },
+    differs: {
+      "Study 2 B": { printed: "0.02", key: "Study 2 B" },
+      "Study 2 E": { printed: "0.01", key: "Study 2 E" },
+      "Study 2 G": { printed: "0.23", key: "Study 2 G" },
+      "Study 21 G": { printed: "31.02", key: "Study 21 G" },
+    },
+    note: "the cause is not known; the R values (0.0147, 0.0048, 0.2236 and 31.0271) differ from the printed ones by 0.005 to 0.007 points, and the other 192 weights round to what is printed",
+  },
+  {
+    id: "krahn", covers: "network meta-analysis: Q within each design",
+    source: "Krahn, Binder & König 2013, BMC Med Res Methodol 13:35 (treatments for type 2 diabetes, data of Senn et al. 2013)", where: "Table 3, p. 12",
+    url: "https://doi.org/10.1186/1471-2288-13-35",
+    // From `senn`, the arms: these are the printed numbers. The reported effects (`senn_effects`) have SEs rounded to 4 decimals, which gives 96.99 and 74.46 for Q and Q within.
+    // Names of the designs as printed: the first four letters of the treatments, here in lower case. The p-values of Q, Q within and plac:metf are printed as "< 0.001" and not typed.
+    // All other designs have one study. Page 11 names the designs that say nothing about inconsistency: plac:benf, plac:migl, plac:sita and plac:vild
+    printed: {
+      "studies": "26", "Q": "96.98", "Q df": "18", "Q between": "22.53", "Q between df": "7", "Q between p": "0.002", "Q within": "74.45", "Q within df": "11",
+      "Q plac:benf": "4.38", "studies plac:benf": "2", "df plac:benf": "1", "p plac:benf": "0.036",
+      "Q plac:metf": "42.16", "studies plac:metf": "3", "df plac:metf": "2",
+      "Q plac:migl": "6.45", "studies plac:migl": "3", "df plac:migl": "2", "p plac:migl": "0.040",
+      "Q plac:rosi": "21.27", "studies plac:rosi": "6", "df plac:rosi": "5", "p plac:rosi": "0.001",
+      "Q metf:rosi": "0.19", "studies metf:rosi": "2", "df metf:rosi": "1", "p metf:rosi": "0.665",
     },
   },
 ];

@@ -128,7 +128,12 @@ stowe <- do.call(rbind, lapply(1:3, function(i) { at <- function(v) dat.stowe201
   data.frame(study = dat.stowe2010$study, id = dat.stowe2010$id, treatment = at("t"), mean = at("y"), sd = at("sd"), n = at("n")) }))
 stowe <- stowe[order(stowe$id), ]; stowe <- stowe[stowe$treatment != "", names(stowe) != "id"]
 baker <- with(dat.baker2009, data.frame(study = paste(study, year), treatment, events = exac, n = total))
-stopifnot(nrow(senn) == 53, nrow(senn_effects) == 28, nrow(stowe) == 59, nrow(baker) == 94)
+# Riley et al. 2018, Table 3: deaths and patients per arm of 28 trials of thrombolytic drugs
+riley <- do.call(rbind, lapply(strsplit(c("ABD 1472 20173 652 10344 723 10328", "ACH 1455 13780 1418 13746 1448 13773", "AC 9 130 6 123", "AC 5 63 2 59", "AC 3 65 3 64", "AC 887 10396 929 10372",
+  "AC 7 85 4 86", "AC 12 147 7 143", "AC 10 135 5 135", "AD 4 107 6 109", "AF 285 2992 270 2994", "AG 10 203 7 198", "AH 3 58 2 52", "AH 3 86 6 89", "AH 3 58 2 58", "AH 13 182 11 188",
+  "BE 522 8488 523 8461", "BF 356 4921 757 10138", "BF 13 155 7 169", "BG 2 26 7 54", "BG 12 268 16 350", "BH 5 210 17 211", "BH 3 138 13 147", "CG 8 132 4 66", "CG 10 164 6 166", "CG 6 124 5 121",
+  "CH 13 164 10 161", "CH 7 93 5 90"), " "), function(x) { v <- matrix(as.numeric(x[-1]), 2); data.frame(treatment = strsplit(x[1], "")[[1]], events = v[1, ], n = v[2, ]) }) |> (\(l) Map(function(d, i) cbind(study = paste("Study", i), d), l, seq_along(l)))())
+stopifnot(nrow(riley) == 58, nrow(senn) == 53, nrow(senn_effects) == 28, nrow(stowe) == 59, nrow(baker) == 94)
 stopifnot(nrow(francis) == 18, nrow(carter) == 118, nrow(depletion) == 116, table(bangert$subject) == c(28, 9, 11))
 
 out <- list(
@@ -177,7 +182,7 @@ out <- list(
   bangert        = bangert,
   shi            = shi,
   luo_median     = luo_median, luo_reported = luo_reported, luo_range = luo_range,
-  senn           = senn, senn_effects = senn_effects, stowe = stowe, baker = baker
+  senn           = senn, senn_effects = senn_effects, stowe = stowe, baker = baker, riley = riley
 )
 
 # ---- Independent values for the known differences ----
@@ -229,7 +234,17 @@ m1 <- rbind(log1[1:2, ], five(1, "norm")[4, ]); m2 <- rbind(log2[1:2, ], five(2,
 g <- escalc("SMD", m1i = m1$mean, sd1i = m1$sd, n1i = shi$n1[used], m2i = m2$mean, sd2i = m2$sd, n2i = shi$n2[used])
 chen <- summary(g)[1, ]
 pooled <- rma(yi, vi, data = g, method = "DL")
+# Riley et al. 2018, Table 4: the weights of a network by their equations 10a, 11 and 12, with V and tau2 from rma.mv(). Log odds ratios of the other arms against the first of each study
+riley_weights <- local({
+  e <- do.call(rbind, lapply(split(riley, factor(riley$study, unique(riley$study))), function(d) { y <- escalc("PLO", xi = events, ni = n, data = d)
+    data.frame(study = d$study[1], a = d$treatment[-1], b = d$treatment[1], y = as.numeric(y$yi)[-1] - y$yi[1], v = y$vi[-1], v1 = y$vi[1]) }))
+  S <- diag(e$v) + outer(e$study, e$study, `==`) * e$v1; X <- outer(e$a, LETTERS[2:8], `==`) - outer(e$b, LETTERS[2:8], `==`)
+  r <- rma.mv(y, S, mods = X, intercept = FALSE, random = ~ a | study, struct = "CS", rho = .5, data = e, sparse = FALSE); V <- unname(vcov(r)); M <- S + r$tau2 * outer(e$study, e$study, `==`) * (diag(.5, nrow(e)) + .5)
+  w <- lapply(unique(e$study), function(s) { i <- e$study == s; W <- V %*% t(X[i, , drop = FALSE]) %*% solve(M[i, i], X[i, , drop = FALSE]) %*% V; setNames(100 * diag(W) / diag(V), paste(s, LETTERS[2:8])) })
+  as.list(unlist(w)[c("Study 2 B", "Study 2 E", "Study 2 G", "Study 21 G")])
+})
 independent <- list(
+  riley = riley_weights,
   shi = list(t_chen1 = log1$t[1], t_chen2 = log2$t[1], reject_chen2 = log2$reject[1], t_du1 = log1$t[2], t_du2 = log2$t[2], t_wang1 = log1$t[3],
     mean_chen1 = m1$mean[1], mean_du1 = m1$mean[2], sd_du1 = m1$sd[2], chen_lower = chen$ci.lb, chen_upper = chen$ci.ub,
     re = pooled$b[1], tau2 = pooled$tau2, fe = rma(yi, vi, data = g, method = "EE")$b[1]),
