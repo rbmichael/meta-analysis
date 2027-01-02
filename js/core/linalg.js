@@ -79,6 +79,7 @@ export function separateHeavy(X, w) {
 // wls() for such weights: β = T·γ. free: for the studies with the most weight [study, 1 − leverage, residual], which are also lost as differences: the residual is
 // (1 − h)·(y − its prediction without the study). logDetV: log|(X'WX)⁻¹|, which vcov no longer determines if two studies have nearly all the weight
 function unevenWls(X, y, w) {
+  if (X[0].length === 1) return unevenMean(X, y, w);
   const separate = separateHeavy(X, w);
   if (!separate) return null;
   const { Z, T, rows, logDetT } = separate;
@@ -93,6 +94,18 @@ function unevenWls(X, y, w) {
   });
   const half = T.map(row => times(fit.vcov, row));
   return { beta: times(T, fit.beta), vcov: half.map(h => times(T, h)), rankDeficient: false, free, logDetV: 2 * logDetT + logDet(fit.vcov) };
+}
+
+// The same for a single column, which needs no other columns: only the study with the most weight, and its 1 − leverage and residual
+function unevenMean(X, y, w) {
+  const weight = i => w[i] * X[i][0] ** 2;
+  let i = 0, least = Infinity;
+  w.forEach((x, r) => { if (weight(r) > weight(i)) i = r; least = Math.min(least, x); });
+  if (!(w[i] > UNEVEN * least && least > 0 && w[i] < Infinity)) return null;
+  const fit = evenWls(X, y, w, matInverse), without = evenWls(X, y, w.map((x, r) => r === i ? 0 : x), matInverse);
+  if (fit.rankDeficient || without.rankDeficient) return null;
+  const f = 1 / (1 + weight(i) * without.vcov[0][0]);
+  return { ...fit, free: [[i, f, f * (y[i] - X[i][0] * without.beta[0])]], logDetV: Math.log(fit.vcov[0][0]) };
 }
 
 function evenWls(X, y, w, invert) {

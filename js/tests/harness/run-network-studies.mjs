@@ -425,6 +425,14 @@ if (is("3")) claim("two treatments: leave-one-out of Standard mode", standardRow
 // ---- By hand ----
 const effect = (study, treat1, treat2, effect, se) => ({ study, treat1, treat2, effect, se }), fitEffects = (rows, opts) => { const { studies } = networkContrasts(rows, "MD"); return [networkMeta(studies, opts), studies]; };
 const reasons = d => d.designs.map(x => x.without.reason);
+
+// Two treatments, one study with an SE up to 1e12 times smaller than the others: nearly all the weight, so that 1 minus its leverage is lost as a difference. In large units, because a variance is at least 1e-8
+if (is("3")) for (const decades of [0, 3, 4, 6, 8, 10, 12]) for (let i = 0; i < 4; i++) {
+  const unit = 10 ** decades, rows = upTo(3 + i).map(s => effect(`S${s}`, "A", "B", unit * 4 * (random() - 0.5), s === i % 3 ? 1 : unit * (0.1 + 0.3 * random()))), [m, studies] = fitEffects(rows, { method: "DL" });
+  const where = `two treatments, SEs over ${decades} decades, ${i}`, { Q: exactQ, C } = exactFit(studies, m.treatments, 0n), c = C(), tau2 = atLeast0(over(exactQ - whole1(m.df), c)), typical = over(whole1(m.df), c);
+  near(`${where}: Q`, m.Q, number(exactQ), Q_UNEVEN * Math.max(1, number(exactQ))); near(`${where}: τ²`, m.tau2, number(tau2), 1e-9 * number(tau2 + typical / 1000n));
+  near(`${where}: I²`, m.I2, 100 * number(over(tau2, tau2 + typical)), I2); againstExactWithout(where, m, studies);
+}
 if (is("3")) {
   // A loop with one study for each comparison, τ² = 0: A − B has the variance v₁ directly and v₂ + v₃ over C. So the shares are V/v₁, and of the rest v₂/(v₂ + v₃) and v₃/(v₂ + v₃)
   const [v1, v2, v3] = [1, 4, 12], rows = [effect("1", "A", "B", 1, 1), effect("2", "A", "C", 2, 2), effect("3", "C", "B", 0, Math.sqrt(12))], [m, studies] = fitEffects(rows), r = whole("a loop", m, studies), V = 1 / (1 / v1 + 1 / (v2 + v3)), direct = V / v1;

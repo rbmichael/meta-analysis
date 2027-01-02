@@ -16,6 +16,9 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - **Reports and help:** all of these are in the HTML, Word and PDF reports, with their references; new guide topics and help texts, and a part of the [tutorial](docs/tutorial.md).
 - **Published results:** the app is now also checked against the study weights of a network in Riley et al. (2018) and the Q of each design in Krahn et al. (2013), which makes 41 published meta-analyses.
 
+### Fixed
+- **Network mode, two treatments:** the heterogeneity results (τ² of DerSimonian and Laird, I²) were wrong if the SE of one study was vastly smaller than all others, because of rounding: by a few millionths at a million times, by up to 7% in our tests at 100 million times. Ordinary data give the same results as before.
+
 ---
 
 ## [1.15.0] — 2027-01-02
