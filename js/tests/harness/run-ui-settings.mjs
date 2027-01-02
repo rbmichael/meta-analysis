@@ -343,8 +343,8 @@ if (!PART || PART === "3") {
     ["netMethod", "ML", "(ML)", "τ² (ML) |", "Viechtbauer, W. (2005)"], ["netMethod", "DL", "(DL)", "τ² (DL) |", "Jackson, D., White, I. R., & Riley, R. D. (2013)"], ["netMethod", "PM", "(PM)", "τ² (PM) |", "Paule, R. C., & Mandel, J. (1982)"],
     ["netCiMethod", "t", "t-distribution", "95% CI, t-distribution (df = 16)", "Follmann, D. A., & Proschan, M. A. (1999)"], ["netCiLevel", "90", "90% CI", "| 90% CI |", "| 90% prediction interval |"],
     ["netCiLevel", "99", "99% CI", "| 99% CI |", "| 99% prediction interval |"], ["netReference", "Placebo/Control", "Reference treatment: Placebo/Control", "Reference treatment | Placebo/Control", "Estimates against Placebo/Control", "Network estimates against Placebo/Control", "Comparison-adjusted funnel plot, comparisons with Placebo/Control"],
-    ["netDirection", "small", "small values are better", "Ranking | small values are better", "Ranking by P-score | Rank | Treatment | P-score | 1 | Dabigatran 150mg"],
-    ["netDirection", "large", "large values are better", "Ranking | large values are better", "Ranking by P-score | Rank | Treatment | P-score | 1 | Placebo/Control"]]) {
+    ["netDirection", "small", "small values are better", "Ranking | small values are better", "Ranking by P-score (equal to SUCRA) | Rank | Treatment | P-score | 1 | Dabigatran 150mg", "Rank 1 is the best: small values are better."],
+    ["netDirection", "large", "large values are better", "Ranking | large values are better", "Ranking by P-score (equal to SUCRA) | Rank | Treatment | P-score | 1 | Placebo/Control", "Rank 1 is the best: large values are better."]]) {
     for (const [other, start] of Object.entries(START)) choose(other, start);
     choose(id, value);
     await run();

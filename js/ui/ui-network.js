@@ -23,7 +23,7 @@
 //   networkCSV(), networkImportNotes(content), commitImportNetwork(parsed, network)
 // =============================================================================
 
-import { NETWORK_INPUTS, NETWORK_RATIOS, networkArms, networkContrasts, networkContributions, networkDesigns, networkFunnel, networkInconsistency, networkMeta, networkRanking } from "../stats/analysis.js";
+import { NETWORK_INPUTS, NETWORK_RATIOS, networkArms, networkContrasts, networkContributions, networkDesigns, networkFunnel, networkInconsistency, networkLeaveOneOut, networkMeta, networkRanking, networkRanks } from "../stats/analysis.js";
 import { effectProfiles } from "../core/profiles.js";
 import { escapeHTML } from "../core/utils-html.js";
 import { downloadBlob, serializeCSV } from "../io/io.js";
@@ -475,14 +475,17 @@ export function runNetworkAnalysis() {
 
   const method = el("netMethod").value, ciMethod = el("netCiMethod").value, alpha = _deps.getCiAlpha();
   const smallIsGood = { small: true, large: false }[el("netDirection").value] ?? null;
-  let res, inconsistency, contributions, designs, ranking, funnel;
+  let res, inconsistency, contributions, designs, leaveOneOut, ranking, ranks, funnel;
   try {
     res = networkMeta(arms.studies, { method, ciMethod, alpha });
     if (res.error) return failed(res.error);
     inconsistency = networkInconsistency(res);
     contributions = networkContributions(res);
     designs = networkDesigns(res);
+    // These two take a second with many studies: here, under the overlay of the run, and never again for a plot
+    leaveOneOut = networkLeaveOneOut(res, arms.studies);
     ranking = smallIsGood === null ? null : networkRanking(res, smallIsGood);
+    ranks = smallIsGood === null ? null : networkRanks(res, smallIsGood);
     funnel = networkFunnel(res, { comparisons: el("netFunnelComparisons").value, reference: res.treatments.indexOf(reference) });
   } catch (e) {
     return failed(`Error: ${e}`);
@@ -495,7 +498,7 @@ export function runNetworkAnalysis() {
   const texts = list => [...list, ...(res.noT ? [msgNoT()] : [])].map(toText);
   networkState.last = _deps.appState.reportArgs = {
     mode: "network", data, measure, method, ciMethod, alpha, smallIsGood, reference: res.treatments.indexOf(reference),
-    arms, res, inconsistency, contributions, designs, ranking, funnel, notRanked: ranking ? "" : toText(msgNotRanked()), excluded, messages: texts(warnings), reportMessages: texts(reportWarnings),
+    arms, res, inconsistency, contributions, designs, leaveOneOut, ranking, ranks, funnel, notRanked: ranking ? "" : toText(msgNotRanked()), excluded, messages: texts(warnings), reportMessages: texts(reportWarnings),
   };
   networkState.pageSize = _pageSize();                      // a browser may have put back an earlier choice when the page was loaded
   showResultsOf("network");
@@ -506,8 +509,8 @@ export function runNetworkAnalysis() {
 
 // ── Results ──────────────────────────────────────────────────────────────────
 // The tables of networkTables() (sections.js), each in its area of index.html
-const AREAS = { summary: "networkSummary", estimates: "networkEstimates", league: "netLeague", ranking: "netRanking", contributions: "netContributions",
-  tests: "netInconsistency", split: "netInconsistency", designs: "netInconsistency", funnel: "netFunnel", studies: "netStudies" };
+const AREAS = { summary: "networkSummary", estimates: "networkEstimates", league: "netLeague", ranking: "netRanking", ranks: "netRanking", contributions: "netContributions",
+  leaveOneOut: "netLeaveOneOut", tests: "netInconsistency", split: "netInconsistency", designs: "netInconsistency", funnel: "netFunnel", studies: "netStudies" };
 
 export function clearNetworkResults() {
   for (const id of [...new Set(Object.values(AREAS)), "networkGraph", "networkForestPlot", "netForestNav", "networkGraphNote", "networkForestNote", "networkFunnelPlot", "networkFunnelNote"]) el(id).innerHTML = "";

@@ -40,8 +40,8 @@ function extractWt(xml) {
 // ── The reports of Network mode ───────────────────────────────────────────────
 // Networks and R's numbers from crosscheck_network.json.
 const CROSSCHECK = () => JSON.parse(readFileSync(new URL('../crosscheck_network.json', import.meta.url), 'utf8'));
-const NETWORK_TITLES = ['Network meta-analysis: ', 'Estimates against ', 'League table', 'Ranking by P-score', 'Study contributions to the estimates against ',
-  'Heterogeneity and inconsistency', 'Direct and indirect evidence', 'Designs: heterogeneity and inconsistency', 'Test of small-study effects', 'Study data'];
+const NETWORK_TITLES = ['Network meta-analysis: ', 'Estimates against ', 'League table', 'Ranking by P-score (equal to SUCRA)', 'Probability of each rank', 'Study contributions to the estimates against ',
+  'Leave-one-out', 'Heterogeneity and inconsistency', 'Direct and indirect evidence', 'Designs: heterogeneity and inconsistency', 'Test of small-study effects', 'Study data'];
 
 async function networkReportTests(chk) {
   const json = CROSSCHECK();
@@ -162,10 +162,28 @@ async function networkReportTests(chk) {
     }) && from === screen.headers.length - 1);
     return parts.length;
   };
+  // The same for the rank probabilities, which have as many columns as there are treatments
+  const rankChecks = (name, r, args) => {
+    const screen = networkTables(args).find(t => t.id === 'ranks'), n = screen.headers.length - 1;
+    const parts = r.tables.filter(t => t.title.startsWith('Probability of each rank'));
+    const cells = new Map(parts.flatMap(t => t.rows.slice(1).flatMap(row => row.slice(1).map((cell, j) => [`${row[0]}|${t.rows[0][j + 1]}`, cell]))));
+    let from = 0;
+    chk(`network ${name} — ranks: each column once and in order, each part with every treatment, and the title of each part names its ranks`,
+      parts.length > 0 && same(parts.flatMap(t => t.rows[0].slice(1)), screen.headers.slice(1)) && parts.every(t => {
+        const to = from + t.rows[0].length - 1, want = parts.length === 1 ? 'Probability of each rank' : `Probability of each rank (${to - from === 1 ? `rank ${to}` : `ranks ${from + 1} to ${to}`} of ${n})`;
+        from = to;
+        return t.title === want && t.rows[0][0] === 'Treatment' && same(t.rows.slice(1).map(row => row[0]), screen.rows.map(row => row[0]));
+      }) && from === n);
+    chk(`network ${name} — ranks: the cells of the parts are those of the screen`, cells.size === n * n && screen.rows.every(row => row.slice(1).every((cell, j) => cells.get(`${row[0]}|${screen.headers[j + 1]}`) === cell)));
+    const later = 'A part of the table of rank probabilities: the note below its first part says how to read it.', count = `The table is in ${parts.length} parts, each with every row and some of the columns.`;
+    chk(`network ${name} — ranks: the note once, and a note of its own under every later part`, [r.page.body.textContent, extractWt(r.body)].every(text => text.split(later).length === parts.length
+      && text.split('The probability that a treatment has each rank').length === 2 && (parts.length === 1 || text.includes(count))));
+    return parts.length;
+  };
   const funnelTitle = ({ funnel, res }) => `Comparison-adjusted funnel plot, ${funnel.choice === 'all' ? 'all comparisons' : `comparisons with ${res.treatments[funnel.reference]}`}`;
   const headings = (name, r, ranked) => {
     const titles = [...r.page.querySelectorAll('.apa-table-subtitle')].map(p => p.textContent);
-    chk(`network ${name} — every table and the three plots, numbered in order`, NETWORK_TITLES.every(title => titles.some(t => t.startsWith(title)) && extractWt(r.body).includes(title))
+    chk(`network ${name} — every table and the three plots, numbered in order`, NETWORK_TITLES.every(title => title === 'Probability of each rank' && !ranked ? !titles.includes(title) && !extractWt(r.body).includes(title) : titles.some(t => t.startsWith(title)) && extractWt(r.body).includes(title))
       && same([...r.page.querySelectorAll('.apa-table-title')].map(p => p.textContent), r.tables.map((_, i) => `Table ${i + 1}`))
       && same([...r.page.querySelectorAll('.apa-figure-num')].map(p => p.textContent), ['Figure 1', 'Figure 2', 'Figure 3'])
       && same([...r.page.querySelectorAll('.apa-figure-title')].map(p => p.textContent), ['Network graph', r.page.querySelectorAll('.apa-figure-title')[1].textContent, funnelTitle(r.args)])
@@ -174,7 +192,7 @@ async function networkReportTests(chk) {
       && r.page.querySelectorAll('.apa-figure-title')[2].compareDocumentPosition([...r.page.querySelectorAll('.apa-table-subtitle')].find(p => p.textContent.startsWith('Direct and indirect'))) === 2
       && r.page.querySelectorAll('.apa-figure-title')[1].textContent.startsWith('Network estimates against ')
       && r.page.querySelector('h1').textContent === 'Network Meta-Analysis Report' && [...r.page.querySelectorAll('h2')].some(h => h.textContent === 'References')
-      && r.tables.some(t => t.title === 'Ranking by P-score') === ranked);
+      && r.tables.some(t => t.title === 'Ranking by P-score (equal to SUCRA)') === ranked && r.tables.some(t => t.title.startsWith('Probability of each rank')) === ranked);
   };
 
   // The whole Word file, without a zip or a canvas; drawn: the SVG of each image, in the order of the file
@@ -231,6 +249,9 @@ async function networkReportTests(chk) {
     bothAlike('Linde 2016', r);
     chk('network Linde 2016 — 22 treatments are in 3 or more parts', leagueChecks('Linde 2016', r, analysis, args, analysis.fits.REML) >= 3);
     chk('network Linde 2016 — 21 columns of contributions are in 3 or more parts', contributionChecks('Linde 2016', r, args) >= 3);
+    chk('network Linde 2016 — 22 columns of ranks are in 2 or more parts', rankChecks('Linde 2016', r, args) >= 2);
+    chk('network Linde 2016 — every study in the leave-one-out table of both reports, once, in one table', r.tables.filter(t => t.title === 'Leave-one-out').length === 1
+      && r.tables.find(t => t.title === 'Leave-one-out').rows.length === 94 && ['Salanti, G., Ades, A. E.', 'Graphical methods and numerical summaries for presenting results'].every(text => r.page.body.textContent.includes(text) && extractWt(r.body).includes(text)));
     const plots = [...r.page.querySelectorAll('svg')].map(svg => svg.textContent).join(' ');
     chk('network Linde 2016 — every page of the forest plot', r.page.querySelectorAll('svg').length === 5 && analysis.treatments.every(name => plots.includes(name)));
 
@@ -252,9 +273,9 @@ async function networkReportTests(chk) {
     const r = reports(network(rowsOf('Pagliaro 1992'), 'OR'));
     headings('Pagliaro, unranked', r, false);
     bothAlike('Pagliaro, unranked', r);
-    chk('network unranked — the ranking has a note and no table, and no paper of P-scores',
+    chk('network unranked — the ranking has a note and no table, no rank probabilities, and no paper of either',
       [r.page.body.textContent, extractWt(r.body)].every(text => text.includes('The treatments are not ranked, because it was not said whether small or large values are better.')
-        && !text.includes('then click Run') && !text.includes('Ranking treatments in frequentist')));
+        && !text.includes('then click Run') && !text.includes('Ranking treatments in frequentist') && !/rank probabilit|each rank|Salanti et al|Graphical methods and numerical summaries/i.test(text)));
     chk('network Pagliaro — three treatments: one league table', r.tables.filter(t => t.title === 'League table').length === 1);
     chk('network unranked — the order is that of the data, in the league table and the forest plot, in both reports', [r.page.body.textContent, extractWt(r.body)]
       .every(text => text.includes('The treatments are listed in the order of the data.') && !/order of the table/i.test(text)));

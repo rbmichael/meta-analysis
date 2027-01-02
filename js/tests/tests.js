@@ -15,7 +15,7 @@ import { getProfile } from "../core/profiles.js";
 import { parseCSV, detectCsvFormat, parseNumberWithDecimal } from "../io/csv.js";
 import { goshCompute, GOSH_MAX_ENUM_K, GOSH_MAX_K, GOSH_DEFAULT_MAX_SUBSETS } from "../stats/gosh.js";
 // ── Export-parity harness imports ────────────────────────────────────────────
-import { fmt, fmtBy, fmtEst, fmtSE, fmtVar, fmtSigned, fmtInterval, fmtPct, fmtReported, fmtWeight, fmtIC, fmtCount, fmtBF, fmtP, fmtP_APA, fmtLevel } from "../core/format.js";
+import { fmt, fmtBy, fmtEst, fmtSE, fmtVar, fmtSigned, fmtInterval, fmtPct, fmtReported, fmtWeight, fmtWholePct, fmtIC, fmtCount, fmtBF, fmtP, fmtP_APA, fmtLevel } from "../core/format.js";
 import { runAnalysisHeadless, computeStudies, buildReportArgs, runNetworkHeadless } from "./analysis-headless.js";
 import { summaryData, pubBiasData, regressionData, regressionFittedData, locationScaleData, locationScaleNote, influenceData, subgroupData, studyTableData, conversionData,
          selModelData, pCurveData, puniformData, rveData, threeLevelData, bayesData,
@@ -9903,6 +9903,7 @@ for (const [name, benchmarks, run] of [["P-CURVE", PCURVE_BENCHMARKS, pCurve], [
       [1e-7, sci("1", "⁻⁷")], [-1.25e-7, sci("-1.25", "⁻⁷")], [1e20, "100000000000000000000"], [1.5e21, sci("1.5", "²¹")], [NaN, "—"], [undefined, "—"], [Infinity, "—"]]],
     ["fmtPct", fmtPct, [[41.133, "41.1%"], [100, "100.0%"], [0, "0.0%"], [-0, "0.0%"], [-0.01, "0.0%"], [NaN, "—"], [null, "—"]]],
     ["fmtWeight", fmtWeight, [[12.34, "12.3%"], [0.06, "0.1%"], [0.004, "<0.1%"], [1e-9, "<0.1%"], [0, "0.0%"], [NaN, "—"], [undefined, "—"]]],
+    ["fmtWholePct", fmtWholePct, [[45.4, "45%"], [45.5, "46%"], [1, "1%"], [0.5, "1%"], [0.499, "<1%"], [0.001, "<1%"], [0, "<1%"], [99, "99%"], [99.499, "99%"], [99.5, ">99%"], [99.999, ">99%"], [100, ">99%"], [NaN, "—"], [undefined, "—"]]],
     ["fmtIC", fmtIC, [[80.212, "80.21"], [-0.001, "0.00"], [NaN, "—"]]],
     ["fmtCount", fmtCount, [[12.4, "12"], [0, "0"], [1234567, sci("1.23", "⁶")], [NaN, "—"]]],
     ["fmtBF", fmtBF, [[3.5, "3.500"], [999.4, "999.400"], [999.9999, sci("1.00", "³")], [1000, sci("1.00", "³")], [0.001, "0.001"], [0.0005, sci("5.00", "⁻⁴")], [Infinity, "∞"], [NaN, "—"]]],

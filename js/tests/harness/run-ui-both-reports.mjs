@@ -111,6 +111,7 @@ const WORKS = {
   NET: "Rücker, G. (2012)",
   NET_MULTIARM: "Rücker, G., & Schwarzer, G. (2014)",
   NET_RANK: "Rücker, G., & Schwarzer, G. (2015)",
+  NET_PROB: "Salanti, G., Ades, A. E., & Ioannidis, J. P. A. (2011)",
   NET_DL: "Jackson, D., White, I. R., & Riley, R. D. (2013)",
   NET_Q: "Krahn, U., Binder, H., & König, J. (2013)",
   NET_DESIGN: "Higgins, J. P. T., Jackson, D., Barrett, J. K., Lu, G., Ades, A. E., & White, I. R. (2012)",
@@ -409,12 +410,12 @@ const EVENTS = ["events", "n"], MEANS = ["mean", "sd", "n"];
 for (const [name, measure, rows, settings, works, ...said] of [
   // Loops and studies of three arms: every test is made. The study without events is left out
   ["with loops and studies of three arms", "OR", arms("Dogliotti 2014", EVENTS), { netDirection: "small" },
-    "NET RILEY NET_MULTIARM REML Q I2 QPROFILE PI NET_Q NET_DESIGN DL NET_DL NET_SPLIT NET_SHARE NET_RANK NET_FUNNEL EGGER CR2", "⚠ s20: no arm has events", "Ranking by P-score | Rank | Treatment | P-score"],
+    "NET RILEY NET_MULTIARM REML Q I2 QPROFILE PI NET_Q NET_DESIGN DL NET_DL NET_SPLIT NET_SHARE NET_RANK NET_PROB NET_FUNNEL EGGER CR2", "⚠ s20: no arm has events", "Ranking by P-score (equal to SUCRA) | Rank | Treatment | P-score", "Probability of each rank | Treatment | Rank 1 | Rank 2", "Leave-one-out | Without study | τ² | I² | p inconsistency"],
   ["the same, not ranked, DL and t intervals", "OR", arms("Dogliotti 2014", EVENTS), { netMethod: "DL", netCiMethod: "t", netDirection: "" },
     "NET RILEY NET_MULTIARM DL NET_DL Q I2 QPROFILE PI T NET_Q NET_DESIGN NET_SPLIT NET_SHARE NET_FUNNEL EGGER CR2", "The treatments are not ranked, because it was not said whether small or large values are better.", "95% CI, t-distribution (df = 16)"],
   // Two treatments: a test within the one design, nothing else to compare
   ["two treatments", "OR", arms("two treatments", EVENTS), { netMethod: "PM", netCiMethod: "normal", netDirection: "large" },
-    "NET RILEY PM Q I2 QPROFILE PI NET_Q NET_RANK NET_FUNNEL EGGER CR2", "The network has only two treatments, so this is an ordinary meta-analysis."],
+    "NET RILEY PM Q I2 QPROFILE PI NET_Q NET_RANK NET_PROB NET_FUNNEL EGGER CR2", "The network has only two treatments, so this is an ordinary meta-analysis."],
   // As many studies as treatments less one: no degrees of freedom, so no estimator, no test and no interval of prediction
   ["no degrees of freedom", "MD", arms("tree, one study each", MEANS), { netMethod: "REML", netDirection: "" }, "NET RILEY NET_FUNNEL", "The network has no degrees of freedom left"],
 ]) {
@@ -430,7 +431,7 @@ fillNetwork("OR", [["s1", "A", 4, 50], ["s1", "B", 9, 50], ["s2", "a ", 3, 40], 
 choose("netDirection", "small");
 await run();
 {
-  const both = await compare("network, messages", "NET RILEY REML Q I2 QPROFILE PI NET_Q NET_RANK NET_FUNNEL");
+  const both = await compare("network, messages", "NET RILEY REML Q I2 QPROFILE PI NET_Q NET_RANK NET_PROB NET_FUNNEL");
   const page = screenText("netValidationWarnings");
   chk("network, messages: the page says what to do", /This row is left out\./.test(page) && page.includes("If they are the same, write them the same way."), page);
   chk("network, messages: the reports say what happened", both.every(t => t.includes("⚠ s3 / C: Events: “five” is not a number. This arm is left out.")
@@ -445,7 +446,7 @@ const WHY = "the SE and the 95% CI of B vs P differ by more than 10%: the SE is 
 for (const [name, measure, rows, settings, works, said, not] of [
   // What the SEs of all pairs say about the covariance: Rücker & Schwarzer (2014), section 3.3.2. So a study of three treatments cites it, as with study arms
   ["hazard ratios, with two studies left out", "HR", HR, { netMethod: "REML", netDirection: "small", netReference: "P" },
-    "NET RILEY NET_MULTIARM REML Q I2 QPROFILE PI NET_Q NET_DESIGN DL NET_DL NET_SPLIT NET_SHARE NET_RANK NET_FUNNEL EGGER CR2",
+    "NET RILEY NET_MULTIARM REML Q I2 QPROFILE PI NET_Q NET_DESIGN DL NET_DL NET_SPLIT NET_SHARE NET_RANK NET_PROB NET_FUNNEL EGGER CR2",
     ["Data | Reported effects (11 comparisons from 7 studies)", "A study with three treatments or more counts in the line of each pair",
       `⚠ s7: ${WHY}. This study is left out. |`, `Left out: s7 (${WHY}); s9 (there is no row for C vs P, and a study needs a row for every pair of its treatments).`, "* In this study a reported effect differs by more than 0.15 SE from the one that is used: s5, up to 0.210 SE.",
       "s5 * | B vs C | 1.3 | 95% CI [0.96, 1.76] | [0.960, 1.760]", "s6 | C vs P | 0.66 | SE 0.16, 95% CI [0.48, 0.91] | [0.482, 0.903]", "a lower hazard of the event with the treatment than with P, above 1 a higher hazard"], ["clear one of the two"]],

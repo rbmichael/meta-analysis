@@ -6,7 +6,7 @@
 // Notes use plain text or <em>…</em> only (no <sub>, no HTML entities).
 // Rows are string[][] — renderers wrap cells in <td> or OOXML <w:r>.
 
-import { fmt, fmtBF, fmtBy, fmtCount, fmtEst, fmtIC, fmtInterval, fmtLevel, fmtP, fmtP_APA, fmtPct, fmtReported, fmtSE, fmtSigned, fmtVar, fmtWeight, negligibleVar } from "../core/format.js";
+import { fmt, fmtBF, fmtBy, fmtCount, fmtEst, fmtIC, fmtInterval, fmtLevel, fmtP, fmtP_APA, fmtPct, fmtReported, fmtSE, fmtSigned, fmtVar, fmtWeight, fmtWholePct, negligibleVar } from "../core/format.js";
 import { chiSquareCDF, normalCritical, normalQuantile, tCritical } from "../core/utils.js";
 import { Z_95 } from "../core/constants.js";
 import { isEstimate, SOURCES, SUMMARY_FIELDS } from "../core/convert.js";
@@ -1770,10 +1770,11 @@ export function mvStudyData(rows, alpha = 0.05) {
 // ---------------------------------------------------------------------------
 // `args` is appState.reportArgs after a run in Network mode. networkTables() has every result table, in the order of the screen and the reports:
 // { id, title, help (a key of HELP), headers, rows, note }, and for some: nameColumn (the column that names the row; else the first), textColumns, noteLines (see networkNoteLines()).
-// A table without rows has only its note. Titles, notes and cells are plain text: they can hold names of treatments and studies, which the user types, so
+// A table without rows has only its note. The function of a table returns null if there is nothing to show, not even a reason.
+// Titles, notes and cells are plain text: they can hold names of treatments and studies, which the user types, so
 // escape them as a whole. Only `headers` and the labels of the summary (the first cell of its rows and lines) may hold <em>…</em>, except the headers of
-// a table with nameHeaders (the league table and the contributions), which are names and so plain text too. Such a table has as many columns as the network
-// needs: partNote says how the reports split it. csv: { file, data() → { headers, rows } }, what the screen offers for download.
+// a table with nameHeaders (the league table and the contributions), which are names and so plain text too. Such a table, and that of the rank probabilities,
+// has as many columns as the network needs: partNote says how the reports split it (partMost, partOf: see tableParts()). csv: { file, data() → { headers, rows } }, what the screen offers for download.
 // A comparison "a vs b" is the effect of a relative to b; odds, risk, rate and hazard ratios are back-transformed.
 
 // Are the numbers of participants known? Not for rate ratios, whose arms have a time, nor if the data are reported effects, whose studies have no numbers of their arms
@@ -1933,7 +1934,7 @@ export function networkLeagueData(args) {
 
 export function networkRankingData(args) {
   const { res, ranking, smallIsGood, notRanked } = args;
-  const table = { id: "ranking", title: "Ranking by P-score", help: "net.ranking", headers: ["Rank", "Treatment", "P-score"], nameColumn: 1 };
+  const table = { id: "ranking", title: "Ranking by P-score (equal to SUCRA)", help: "net.ranking", headers: ["Rank", "Treatment", "P-score"], nameColumn: 1 };
   if (!ranking) return { ...table, rows: [], note: notRanked };
   let rank = 0, previous = NaN;
   const rows = ranking.ranking.map(({ treatment, score }, i) => {
@@ -1945,10 +1946,30 @@ export function networkRankingData(args) {
   const note = [
     `${betterSide(smallIsGood)}.`,
     "A P-score is the mean, over the other treatments, of the certainty that this one is better: near 1 if it is almost certainly better than all of them.",
-    "It shows neither the size nor the certainty of a difference: see the estimates and their intervals.",
+    "It equals SUCRA, the surface under the cumulative ranking curve, and needs no simulation (Rücker & Schwarzer, 2015).",
+    "A P-score shows neither the size nor the certainty of a difference: see the estimates and their intervals.",
     res.dist === "t" ? `The certainties use the t-distribution with df = ${res.df}.` : "",
     res.treatments.length === 2 ? "With only two treatments the ranking says no more than the comparison itself." : "",
   ].filter(Boolean).join(" ");
+  return { ...table, rows, note };
+}
+
+/** The probability of every rank for every treatment, args.ranks (networkRanks()); null without a direction, as the table of P-scores says why there is no ranking */
+export function networkRanksData(args) {
+  const { res, ranks, smallIsGood } = args;
+  if (!ranks) return null;
+  const table = { id: "ranks", title: "Probability of each rank", help: "net.ranks", headers: ["Treatment", ...res.treatments.map((_, i) => `Rank ${i + 1}`)],
+    partMost: 20, partOf: ["rank", "ranks"], partNote: "A part of the table of rank probabilities: the note below its first part says how to read it." };
+  if (ranks.error) return { ...table, rows: [], note: ranks.error };
+  const rows = networkOrder(args).map(a => [res.treatments[a], ...ranks.ranks[a].map(p => fmtWholePct(100 * p))]);
+  const note = [
+    `The probability that a treatment has each rank (Salanti et al., 2011). Rank 1 is the best: ${betterSide(smallIsGood).replace(/^./, c => c.toLowerCase())}.`,
+    `The probabilities are simulated: ${ranks.draws.toLocaleString("en-US")} draws of all the estimates together, from their ${res.dist === "t" ? `multivariate t-distribution with df = ${res.df}` : "normal distribution"}.`,
+    "The seed is fixed, so a repeated run gives the same numbers. Simulation can move a value by about 0.3 points.",
+    "The probabilities of a treatment over all ranks add up to 100%, as do those of a rank over all treatments (but for rounding). Simulation cannot show that a rank is certain or impossible, so the ends are shown as >99% and <1%.",
+    res.treatments.length === 2 ? "With only two treatments the ranks say no more than the comparison itself."
+      : "The probability of rank 1 alone can mislead: a treatment with an imprecise estimate can have a high probability of being best and also of being worst. The ranks say nothing about the size of the differences.",
+  ].join(" ");
   return { ...table, rows, note };
 }
 
@@ -1986,6 +2007,68 @@ export function networkContributionData(args) {
   return { ...table, rows, note, csv: { file: "network_contributions.csv", data: () => networkContributionCSV(args) } };
 }
 
+// A change of an estimate below this part of its SE is a rounding error: without the study nothing changes, and no comparison is named
+const NO_CHANGE = 1e-7;
+// Why a row of the leave-one-out table has no numbers, or not all of them: the reasons of networkLeaveOneOut(), and what a row without one can lack
+const LOO_MARKS = {
+  parts:          "Without this study the treatments fall into parts that no study connects, so there are no results. Study (the parts without it):",
+  no_convergence: "Without this study the estimate of τ² did not converge, so there are no results.",
+  extreme:        "Without this study the numbers are too extreme to calculate with.",
+  no_df:          "Without this study no degrees of freedom are left: τ² cannot be estimated, so the estimates are those with τ² = 0, and there is no I² and no test of inconsistency.",
+  one_design:     "Without this study there is no inconsistency left to test: no loop of different designs is left.",
+  no_test:        "Without this study the numbers are too extreme for the test of inconsistency.",
+  lost:           "A treatment is in no other study, so the row is about the other treatments. Study (treatments that only it has):",
+};
+const andList = names => names.length < 2 ? names.join() : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+
+/** What changes without each study, args.leaveOneOut (networkLeaveOneOut()) */
+export function networkLeaveOneOutData(args) {
+  const { measure, res, leaveOneOut: found, inconsistency: inc } = args, M = NETWORK_MEASURES[measure];
+  const table = { id: "leaveOneOut", title: "Leave-one-out", help: "net.leaveOneOut", textColumns: [4],
+    headers: ["Without study", "τ²", "<em>I</em>²", "<em>p</em> inconsistency", "Comparison that changes most", "With all studies", "Without it", "Change in SEs"] };
+  if (found.error) return { ...table, rows: [], note: found.error };
+  if (found.reason === "one_study") return { ...table, rows: [], note: "There is only one study, so without it nothing is left to analyse." };
+
+  // Removing a study adds no evidence: without a test of inconsistency with all studies there is none without one of them
+  const noTest = !inc.error && inc.random.reason === "one_design", swaps = swapsPair(args), name = i => res.treatments[i];
+  const marks = new Map(), details = { parts: [], lost: [] };
+  const markOf = key => { if (!marks.has(key)) marks.set(key, "ᵃᵇᶜᵈᵉᶠᵍ"[marks.size]); return marks.get(key); };
+  const rows = found.studies.map(({ study, df, tau2, I2, random, largest, lost, parts, reason }) => {
+    const keys = reason ? [reason] : !df ? ["no_df"] : random.reason === "one_design" && !noTest ? ["one_design"] : random.reason === "extreme" ? ["no_test"] : [];
+    // What the notes below name: the parts, or the treatments that the study takes with it
+    const gone = andList(lost.map(name));
+    if (reason === "parts") details.parts.push(`${study} (${parts.map((p, i) => `part ${i + 1}: ${p.map(name).join(", ")}`).join("; ")}${lost.length ? `; in no study: ${gone}` : ""})`);
+    else if (!reason && lost.length) { keys.push("lost"); details.lost.push(`${study} (${gone})`); }
+    const letters = keys.map(markOf).join(""), label = study + (letters ? `\u00a0${letters}` : "");
+    if (reason) return [label, ...Array(7).fill("—")];
+    // Without df nothing can be said about heterogeneity. The typical variance of the other studies: I² = τ²/(τ² + typical)
+    const first = [label, df ? fmtVar(tau2, I2 > 0 ? tau2 * (100 - I2) / I2 : res.typical) : "—", df ? fmtPct(I2) : "—", random.reason ? "—" : fmtP(random.p)];
+    const { a, b, from, to, seTo, change } = largest;
+    if (Math.abs(change) < NO_CHANGE) return [...first, "No estimate changes", "—", "—", fmt(0)];
+    const sign = swaps(a, b) ? -1 : 1, [one, other] = sign < 0 ? [b, a] : [a, b];
+    return [...first, `${name(one)} vs ${name(other)}`, netValue(M, sign * from, res.se[a][b]), netValue(M, sign * to, seTo), fmtSigned(sign * change)];
+  });
+
+  const full = [
+    !res.df ? "With all studies there are no degrees of freedom, so τ² cannot be estimated."
+      : `With all studies: τ² = ${fmtVar(res.tau2, res.typical)}, I² = ${fmtPct(res.I2)}${noTest || inc.error ? "" : `, p of inconsistency ${fmtP_APA(inc.random.p)}`}.`,
+    inc.error ? "The test of inconsistency with all studies could not be calculated." : "",
+    res.convergence.converged ? "" : "The values with all studies are those of the last step of the search for τ² (see the warning above), so a change can also come from that.",
+  ].filter(Boolean).join(" ");
+  const general = [
+    "Each row is the analysis without one study, with the same settings.",
+    !noTest ? "p inconsistency: the test of the design-by-treatment interaction model, which allows for heterogeneity within designs."
+      : res.treatments.length === 2 ? "With only two treatments there is no indirect evidence and so no test of inconsistency: p inconsistency is —."
+        : "The network has no loop of different designs, so inconsistency cannot be tested, with or without a study: p inconsistency is —.",
+    `Comparison that changes most: of all comparisons, the one whose ${netNoun(M)} moves by the most standard errors (SEs); of several that move equally, the first in the order of the data.`,
+    `Change in SEs: the ${netNoun(M)} without the study minus that with all studies, divided by the SE with all studies${M.ratio ? ", both on the log scale" : ""}.`,
+    "A large change is a reason to look at the study, not to leave it out.",
+  ].join(" ");
+  const line = key => [LOO_MARKS[key], ...details[key] ? [`${details[key].join("; ")}.`] : []].join(" ");
+  const noteLines = [full, general, ...[...marks].map(([key, mark]) => `${mark} ${line(key)}`)];
+  return { ...table, rows, note: noteLines.join(" "), noteLines };
+}
+
 export function networkTestsData(args) {
   const { res, inconsistency: inc } = args;
   const table = { id: "tests", title: "Heterogeneity and inconsistency", help: "net.tests", headers: ["Source", "<em>Q</em>", "<em>df</em>", "<em>p</em>"] };
@@ -2003,16 +2086,21 @@ export function networkTestsData(args) {
   return { ...table, rows: [total, row("Within designs (heterogeneity)", inc.within), row("Between designs (inconsistency)", inc.between), row("Between designs, allowing for heterogeneity within them", inc.random)], note };
 }
 
+// Is the comparison of the treatments a and b shown as b vs a? The reference stands second, otherwise the treatment that is listed first stands first
+function swapsPair(args) {
+  const place = new Map(networkOrder(args).map((t, i) => [t, i]));
+  return (a, b) => a === args.reference || (b !== args.reference && place.get(b) < place.get(a));
+}
+
 // Only the comparisons with direct evidence: a network of 22 treatments has 231 comparisons, and most have none
 export function networkSplitData(args) {
-  const { measure, alpha, reference, res, inconsistency: inc } = args, M = NETWORK_MEASURES[measure], level = fmtLevel(alpha);
+  const { measure, alpha, res, inconsistency: inc } = args, M = NETWORK_MEASURES[measure], level = fmtLevel(alpha);
   const table = { id: "split", title: "Direct and indirect evidence", help: "net.split",
     headers: ["Comparison", "Direct studies", "Direct", "Indirect", "Network", "Share direct", M.ratio ? "Ratio of ratios" : "Difference", `${level} CI`, "<em>p</em>"] };
   if (inc.error) return { ...table, rows: [], note: inc.error };
-  const place = new Map(networkOrder(args).map((t, i) => [t, i]));
-  // The reference second, otherwise the treatment listed first
+  const place = new Map(networkOrder(args).map((t, i) => [t, i])), swaps = swapsPair(args);
   const listed = inc.comparisons.filter(c => c.k).map(c => {
-    const swap = c.a === reference || (c.b !== reference && place.get(c.b) < place.get(c.a));
+    const swap = swaps(c.a, c.b);
     return { c, first: swap ? c.b : c.a, second: swap ? c.a : c.b, sign: swap ? -1 : 1 };
   }).sort((p, q) => place.get(p.first) - place.get(q.first) || place.get(p.second) - place.get(q.second));
 
@@ -2210,8 +2298,8 @@ export function networkStudyData(args) {
 
 // Every result table of Network mode. The screen and both reports take them from here
 export function networkTables(args) {
-  return [networkSummaryData, networkEstimatesData, networkLeagueData, networkRankingData, networkContributionData, networkTestsData, networkSplitData,
-    networkDesignData, networkFunnelData, networkStudyData].map(data => data(args));
+  return [networkSummaryData, networkEstimatesData, networkLeagueData, networkRankingData, networkRanksData, networkContributionData, networkLeaveOneOutData,
+    networkTestsData, networkSplitData, networkDesignData, networkFunnelData, networkStudyData].map(data => data(args)).filter(Boolean);
 }
 
 // ---- The reports of Network mode ----
@@ -2226,7 +2314,7 @@ export const networkReportArgs = args => ({
   ...args, messages: args.reportMessages ?? args.messages ?? [], notRanked: args.ranking ? "" : NOT_RANKED, forReport: true,
 });
 
-export const networkReportTables = args => networkTables({ ...networkReportArgs(args), messages: [] }).flatMap(t => t.nameHeaders ? tableParts(t) : [t]);
+export const networkReportTables = args => networkTables({ ...networkReportArgs(args), messages: [] }).flatMap(t => t.partNote ? tableParts(t) : [t]);
 
 /** Estimated width in twips of a text in 12 pt Times New Roman, for the column widths of Word and for the parts of a wide table */
 export const textTwips = (s, isBold) => [...s].reduce((w, c) =>
@@ -2235,17 +2323,18 @@ export const textTwips = (s, isBold) => [...s].reduce((w, c) =>
 const PAGE_TWIPS = 9360;                                     // the width of the text on a page in portrait: 6.5 inches in Word, about as much in print
 const PART_MOST = 8;                                         // columns of names in one part of a table
 
-// A table with names as headers (the league table, the contributions) as parts that a page can hold at 8 pt, each with every row, the first column, and up
-// to 8 of the other columns. first: the number of columns before those of a part
+// A table with as many columns as treatments or studies need (the league table, the contributions, the rank probabilities) as parts that a page can hold at
+// 8 pt, each with every row, the first column, and up to partMost (8, for columns of names) of the other columns. partOf: what these are called, one and
+// several. first: the number of columns before those of a part
 function tableParts(table) {
   if (!table.rows.length) return [table];
-  const n = table.headers.length - 1;
+  const n = table.headers.length - 1, [one, many] = table.partOf ?? ["column", "columns"];
   // The widest piece of the texts that is not broken over two lines: a word of a name, an estimate or an interval. A very long word is broken anyway
   const width = texts => Math.min(PAGE_TWIPS / 4, Math.max(...texts.flatMap(text => text.match(/\[[^\]]*\]|[^ ]+/g) ?? []).map(w => textTwips(w, true)))) * 2 / 3 + 160;   // 2/3: 8 pt, not 12; 160: the margins of a cell
   const names = width([table.headers[0], ...table.rows.map(row => row[0])]);
   const columns = table.headers.slice(1).map((name, j) => width([name, ...table.rows.map(row => row[j + 1])]));
   const fits = size => columns.every((_, i) => i % size || columns.slice(i, i + size).reduce((sum, w) => sum + w, names) <= PAGE_TWIPS);
-  let size = Math.min(PART_MOST, n);
+  let size = Math.min(table.partMost ?? PART_MOST, n);
   while (size > 1 && !fits(size)) size--;
   const parts = Math.ceil(n / size), even = Math.ceil(n / parts);
   if (fits(even)) size = even;                               // parts of about the same width, if that fits too
@@ -2253,7 +2342,7 @@ function tableParts(table) {
   return Array.from({ length: parts }, (_, p) => {
     const from = p * size, to = Math.min(n, from + size);
     return {
-      ...table, first: from, title: `${table.title} (${to - from === 1 ? `column ${to}` : `columns ${from + 1} to ${to}`} of ${n})`,
+      ...table, first: from, title: `${table.title} (${to - from === 1 ? `${one} ${to}` : `${many} ${from + 1} to ${to}`} of ${n})`,
       headers: [table.headers[0], ...table.headers.slice(1 + from, 1 + to)], rows: table.rows.map(row => [row[0], ...row.slice(1 + from, 1 + to)]),
       note: p ? table.partNote : `${table.note} The table is in ${parts} parts, each with every row and some of the columns.`,
       // Lines of a note (networkNoteLines()) are split up the same way

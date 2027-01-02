@@ -2344,7 +2344,7 @@ async function checkKeyboard(t, dir) {
       await net.waitFor("the run", () => !document.getElementById("run").disabled);
       await sleep(250);
       await kn.expect("Enter on Run in Network mode", "#outputSection .section-title");
-      for (const id of ["netLeagueSection", "netRankingSection", "netInconsistencySection", "netStudySection"]) {
+      for (const id of ["netLeagueSection", "netRankingSection", "netContributionSection", "netLeaveOneOutSection", "netInconsistencySection", "netStudySection"]) {
         const open = () => net.evaluate(id => document.getElementById(id).open, id);
         await kn.key(`#${id} > summary`);
         const first = await open();

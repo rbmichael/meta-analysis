@@ -776,7 +776,7 @@ const LEAST_INDIRECT = Math.sqrt(Number.EPSILON);
  *   error         absent, or why there is no result: all numbers are then NaN and `comparisons` is empty
  *   within        heterogeneity between studies of the same design: { Q, df, p, reason }, at τ² = 0. reason: null, or "one_study": no design has more studies than it takes to
  *                 estimate its effects, so df = 0, Q = 0 and p is NaN
- *   between       inconsistency between designs, the same at τ² = 0. reason "one_design": no comparison has evidence from more than one design, as in a tree
+ *   between       inconsistency between designs, the same at τ² = 0. reason "one_design": there is no loop of different designs, as in a tree
  *   random        the same with heterogeneity within designs (design-by-treatment interaction): { Q, df, p, tau2, reason }. tau2: of the model with effects of its own for each design,
  *                 by the method of moments (DL), whatever the estimator of res is. With within.df = 0 it cannot be estimated: then it is 0, and the test is the same as `between`
  *   comparisons   one for each pair of treatments a < b, as numbers: { a, b, k, est, se, direct, seDirect, indirect, seIndirect, diff, seDiff, stat, pval, share, reason }.

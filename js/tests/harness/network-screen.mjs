@@ -2,16 +2,17 @@
 // network-screen.mjs — the result tables of Network mode on the screen against the numbers of R, for run-ui-network.mjs and run-ui-network-effects.mjs
 //
 // Expected values are entries of js/tests/crosscheck_network.json: `analyses` (study arms) or `contrasts` (reported effects), which have the same fields.
-// Contributions of studies and designs: js/tests/crosscheck_network_studies.json, for the networks that it has.
+// Contributions of studies, designs, leave-one-out and rank probabilities: js/tests/crosscheck_network_studies.json, for the networks that it has.
 // =============================================================================
 import { readFileSync } from "node:fs";
 import { $, screenText, chk } from "./ui-test-env.mjs";
 import { networkState } from "../../ui/ui-network.js";
+import { networkRanks } from "../../stats/analysis.js";
 
-export const AREAS = ["networkSummary", "networkEstimates", "netLeague", "netRanking", "netContributions", "netInconsistency", "networkFunnelNote", "netFunnel", "netStudies"];
+export const AREAS = ["networkSummary", "networkEstimates", "netLeague", "netRanking", "netContributions", "netLeaveOneOut", "netInconsistency", "networkFunnelNote", "netFunnel", "netStudies"];
 export const STUDIES = JSON.parse(readFileSync(new URL("../crosscheck_network_studies.json", import.meta.url)));
 export const studiesOf = (ref, measure) => STUDIES.networks.find(n => n.network === (ref.network ?? ref.name) && n.measure === measure && n.from === (ref.network ? "analyses" : "contrasts"));
-export const checked = { contributions: 0, designs: 0 };          // how many screens had their numbers compared
+export const checked = { contributions: 0, designs: 0, leaveOneOut: 0, ranks: 0, simulated: 0 };          // how many screens had their numbers compared
 export const allText = () => AREAS.map(screenText).join(" ");
 // The n-th table of an area as texts
 export const shownTable = (id, n = 0) => {
@@ -93,6 +94,67 @@ function checkStudyTables(note, entry, ref, r, method, reference, order) {
     const lines = $("netInconsistency").querySelectorAll(".reg-note"), below = lines[lines.length - 1].innerHTML.split("<br>");
     if (letters.length !== said.length || !said.every((words, i) => below.some(line => line.startsWith(`${letters[i]} `) && line.includes(words)))) note(`design ${key(names)}, notes`, `${row[0]}: ${letters} for ${said}; ${below}`);
   }
+}
+
+// The leave-one-out table against R, which has the values of the full network too
+function checkLeaveOneOut(note, entry, ref, r, method, reference, order, back) {
+  const list = entry.leaveOneOut?.[method];
+  if (!list) return;
+  checked.leaveOneOut++;
+  const table = shownTable("netLeaveOneOut"), lines = ($("netLeaveOneOut").querySelector(".reg-note")?.innerHTML ?? "").split("<br>");
+  if (table.head.join() !== "Without study,τ²,I²,p inconsistency,Comparison that changes most,With all studies,Without it,Change in SEs") note("leave-one-out, header", table.head);
+  if (table.rows.length !== list.length) note("leave-one-out, rows", `${table.rows.length}, R ${list.length}`);
+  // The full network, above the notes
+  const full = lines[0], tau2 = full.match(/τ² = ([^,]+),/)?.[1], I2 = full.match(/I² = ([^,]+?%)/)?.[1], p = full.match(/p of inconsistency (?:= )?((?:&lt; |&gt; )?[\d.]+?)\.(?: |$)/)?.[1]?.replace("&lt;", "<").replace("&gt;", ">");
+  if (ref.df > 0 ? !agrees(tau2 ?? "", r.fit.tau2) || !agrees(I2 ?? "", r.fit.I2, 1) || (ref.Q.random.df ? !agrees(p ?? "", ref.Q.random.p) : p !== undefined) : !full.includes("no degrees of freedom")) note("leave-one-out, all studies", full);
+  list.forEach((x, s) => {
+    const row = table.rows[s];
+    if (!row) return;
+    const [label, ...cells] = row, study = label.replace(/\u00a0[ᵃᵇᶜᵈᵉᶠᵍ]+$/, ""), letters = [...(label.match(/\u00a0([ᵃᵇᶜᵈᵉᶠᵍ]+)$/)?.[1] ?? "")], where = `without ${study}`;
+    const marked = words => letters.some(letter => lines.some(line => line.startsWith(`${letter} `) && line.includes(words)));
+    if (study !== entry.studies[s]) note("leave-one-out, study", `${study}, R ${entry.studies[s]}`);
+    const gone = (x.lost ?? []).map(i => entry.treatments[i]);
+    if (x.parts) {
+      if (cells.some(c => c !== "—") || !marked("fall into parts") || !lines.some(line => line.includes(`${study} (part 1: `)) || !gone.every(name => lines.some(line => line.includes(name)))) note(where, `parts: ${row}`);
+      return;
+    }
+    const [t2, i2, pShown, comparison, before, after, change] = cells;
+    if (x.df > 0 ? !agrees(t2, x.tau2) || !agrees(i2, x.I2, 1) : t2 !== "—" || i2 !== "—" || !marked("no degrees of freedom")) note(`${where}, τ² and I²`, `${t2} ${i2}, R ${x.tau2} ${x.I2}`);
+    if (x.random.p === null ? pShown !== "—" : !agrees(pShown, x.random.p)) note(`${where}, p`, `${pShown}, R ${x.random.p}`);
+    if (gone.length ? !marked("in no other study") || !lines.some(line => line.includes(`${study} (`) && gone.every(name => line.includes(name))) : marked("in no other study")) note(`${where}, lost`, `${label}, R ${gone}`);
+    if (Math.abs(x.largest.change) < 1e-7) {
+      if ([comparison, before, after, change].join() !== "No estimate changes,—,—,0.000") note(`${where}, nothing changes`, [comparison, before, after, change]);
+      return;
+    }
+    const names = p => [ref.treatments[ref.pairs.a[p]], ref.treatments[ref.pairs.b[p]]], [one, other] = comparison.split(" vs ");
+    const [a, b] = names(x.largest.pair), sign = one === a && other === b ? 1 : one === b && other === a ? -1 : 0;
+    if (!sign) { note(`${where}, comparison`, `${comparison}, R ${a} and ${b}`); return; }
+    // The reference second, otherwise the treatment listed first
+    if (a === reference || b === reference ? other !== reference : order.indexOf(one) > order.indexOf(other)) note(`${where}, direction`, comparison);
+    if (!agrees(before, back(sign * x.largest.from)) || !agrees(after, back(sign * x.largest.to)) || !agrees(change.replace(/^\+/, ""), sign * x.largest.change)) note(`${where}, estimates`, `${before} ${after} ${change}, R ${sign * x.largest.from} ${sign * x.largest.to} ${sign * x.largest.change}`);
+    if ((sign * x.largest.change > 0) !== change.startsWith("+")) note(`${where}, sign`, change);
+  });
+}
+
+// A probability as the screen shows it: a whole percent, never 0% or 100%
+const wholePercent = p => Math.round(100 * p) < 1 ? "<1%" : Math.round(100 * p) > 99 ? ">99%" : `${Math.round(100 * p)}%`;
+// The rank probabilities: every cell as networkRanks() has it, and against R, whose ranks (with REML) are exact or from another simulation
+function checkRanks(note, entry, ref, method, t, better, order) {
+  const tables = $("netRanking").querySelectorAll("table").length;
+  if (!better) { if (tables > 1 || $("netRanking").querySelectorAll("h4").length !== 1) note("ranks", "there are some, without a direction"); return; }
+  const table = shownTable("netRanking", 1), { res } = networkState.last, own = networkRanks(res, better === "small").ranks;
+  if (table.head.join() !== ["Treatment", ...order.map((_, i) => `Rank ${i + 1}`)].join() || table.rows.map(x => x[0]).join() !== order.join()) { note("ranks, header or order", `${table.head} / ${table.rows.map(x => x[0])}`); return; }
+  checked.ranks++;
+  for (const [name, ...cells] of table.rows) cells.forEach((shown, i) => { if (shown !== wholePercent(own[res.treatments.indexOf(name)][i])) note(`rank ${i + 1} of ${name}`, `${shown}, the function ${own[res.treatments.indexOf(name)][i]}`); });
+  const R = method === "REML" ? entry?.ranks : null, want = R?.[res.dist === "t" ? "t" : "normal"];
+  if (!want) return;
+  checked.simulated++;
+  for (const [name, ...cells] of table.rows) cells.forEach((shown, i) => {
+    // R's ranks take small values as better
+    const p = want[entry.treatments.indexOf(name)][better === "small" ? i : order.length - 1 - i], slack = 500 * Math.sqrt(p * (1 - p) * (1 / 1e5 + (R.exact ? 0 : 1 / R.draws))) + 1e-3;
+    const ok = shown === "<1%" ? 100 * p < 0.5 + slack : shown === ">99%" ? 100 * p > 99.5 - slack : Math.abs(parseFloat(shown) - 100 * p) <= 0.5 + slack;
+    if (!ok) note(`rank ${i + 1} of ${name} in R`, `${shown}, R ${100 * p}`);
+  });
 }
 
 // Every table of the screen against R, except that of the studies: that is for checkStudies(note, settings). ref: the entry of crosscheck_network.json; settings: of the run; reference: a name. The file has the splits for REML and DL only: for the others, the
@@ -191,7 +253,11 @@ export function checkScreen(name, ref, measure, { method = "REML", level = 95, t
 
   checkStudies(note, { method, level });
   const entry = studiesOf(ref, measure);
-  if (entry) checkStudyTables(note, entry, ref, r, method, reference, order);
+  if (entry) {
+    checkStudyTables(note, entry, ref, r, method, reference, order);
+    checkLeaveOneOut(note, entry, ref, r, method, reference, order, back);
+  }
+  checkRanks(note, entry, ref, method, t, better, order);
 
   const words = AREAS.map(id => $(id).innerHTML.replace(/<[^>]*>/g, " ") + [...$(id).querySelectorAll("*")].map(e => [...e.attributes].map(x => x.value).join(" ")).join(" ")).join(" ");
   const bad = words.match(/undefined|\bNaN\b|\[object/)?.[0];

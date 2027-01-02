@@ -1125,7 +1125,7 @@ export function networkTableDocx(t, tableNum) {
   const whole = league || t.rows.length <= 25;
   const keep = new Set(t.rows.map((_, r) => r).filter(r => r < t.rows.length - 1 && (whole || (t.groups && !t.groups.includes(r + 1)))));
   return apaTableDocx(tableNum, t.title, t.headers, t.rows.map((row, r) => row.map((text, i) => cell(text, r, i))), notes,
-    { plain: true, plainHeaders: named, keep, largest: named ? 20 : 24, longWord: TABLE_W / 4 });     // names are typed: one may have no spaces
+    { plain: true, plainHeaders: named, keep, largest: t.partNote ? 20 : 24, longWord: TABLE_W / 4 });     // names are typed: one may have no spaces
 }
 
 // graph, forest, funnel: the images of the plots, from buildNetworkDocx()

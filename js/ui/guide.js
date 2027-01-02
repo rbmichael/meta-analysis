@@ -3945,7 +3945,7 @@ message below the table names the parts.</p>
 comparisons</a>), the CI method and CI width, the reference treatment, and whether small or large values are better, which
 is needed only to <a href="#guide-network-ranking">rank the treatments</a>. See also
 <a href="#guide-network-results">reading the results</a>, <a href="#guide-network-contributions">contributions of studies</a>,
-<a href="#guide-network-inconsistency">direct and indirect evidence</a> and the <a href="#guide-network-funnel">funnel plot</a>.</p>
+<a href="#guide-network-leave-one-out">leave-one-out</a>, <a href="#guide-network-inconsistency">direct and indirect evidence</a> and the <a href="#guide-network-funnel">funnel plot</a>.</p>
 
 <p><strong>The network graph</strong> shows which treatments have been compared: a circle for each treatment, with an
 area according to its participants (for rate ratios and reported effects, its studies), and a line for each pair that at least one study
@@ -3954,7 +3954,7 @@ compares, with a width according to the number of studies.</p>
 <p><strong>Limits of this version:</strong> study arms and reported effects cannot be combined in one network, and medians
 cannot be used; random effects only,
 without a common-effect, Mantel-Haenszel or GLMM model; no network meta-regression or components; no net
-heat plot or rank probabilities (SUCRA).</p>`,
+heat plot.</p>`,
         citations: [
           "Dias, S., Welton, N. J., Caldwell, D. M., &amp; Ades, A. E. (2010). Checking consistency in mixed treatment comparison meta-analysis. <em>Statistics in Medicine, 29</em>(7–8), 932–944.",
           "Rücker, G. (2012). Network meta-analysis, electrical networks and graph theory. <em>Research Synthesis Methods, 3</em>(4), 312–324.",
@@ -4019,7 +4019,7 @@ direct ones, from the studies that compare the two. A comparison without direct 
 which is then entirely indirect.</p>
 
 <p><strong>Intervals.</strong> Confidence intervals and p-values use the normal distribution, or, with the t-distribution
-setting, t with the df of Q, also for the tests of direct against indirect evidence and the P-scores. A
+setting, t with the df of Q, also for the tests of direct against indirect evidence, the P-scores and the rank probabilities. A
 <strong>prediction interval</strong> is where the effect in a new study is expected to lie:
 estimate ± t × √(SE² + τ²), with t from the t-distribution with the df of Q. This uses t also when the confidence
 intervals are normal. Standard mode differs: it uses z for the prediction interval with the normal CI method, and t with
@@ -4049,16 +4049,28 @@ used by more than 0.15 SE: check its values.</p>`,
       },
       {
         id: "guide-network-ranking",
-        title: "Network meta-analysis: ranking by P-score",
+        title: "Network meta-analysis: ranking the treatments",
         body: `<p>A <strong>P-score</strong> ranks the treatments (Rücker &amp; Schwarzer, 2015). For one treatment, take the
 certainty that it is better than each other one, which is one minus the one-sided p-value, and average these values. It
-lies between 0 (certainly the worst) and 1 (certainly the best), and the mean over all treatments is 0.5. It is a
-frequentist version of SUCRA.</p>
+lies between 0 (certainly the worst) and 1 (certainly the best), and the mean over all treatments is 0.5. It equals
+SUCRA, the surface under the cumulative ranking curve, and needs no simulation (Rücker &amp; Schwarzer, 2015).</p>
 
 <p>If small values are better, the certainty that A is better than B is Φ(−d/SE), with d the estimate of A minus B and Φ
 the normal distribution function. In the <a href="#guide-network">example</a> with A against C −1.0, B against C −0.6 and
 SE 0.2 each, the P-score of A is [Φ(1.0/0.2) + Φ(0.4/0.283)]/2 = 0.96, that of B 0.54 and that of C 0.001. With t intervals
 the t-distribution is used.</p>
+
+<h4>Rank probabilities</h4>
+<p>The table <em>Probability of each rank</em> gives, for each treatment, the probability that it is first (the best),
+second, and so on to last (Salanti et al., 2011). The app draws all effects together 100,000 times from the normal
+distribution of the estimates, or with t intervals from the multivariate t-distribution with the df of Q, ranks the
+treatments in each draw, and counts. The seed is fixed, so a repeated run gives the same numbers, and a value can be
+about 0.3 points from the exact one before it is rounded. Like the P-scores, the ranks are shown only once you have chosen which values are
+better.</p>
+
+<p>The mean rank of a treatment and its P-score carry the same information: with n treatments and mean rank r, the
+P-score is (n − r)/(n − 1). SUCRA is the mean, over the ranks 1 to n − 1, of the probability of that rank or a better one,
+which is the same number.</p>
 
 <p><strong>How to read it.</strong></p>
 <ul>
@@ -4068,9 +4080,13 @@ the t-distribution is used.</p>
   <li>Small differences between P-scores mean little. If all are near 0.5, the treatments look alike.</li>
   <li>P-scores follow the estimates closely and add little to the estimates with their intervals, which you should always
   report (Rücker &amp; Schwarzer, 2015).</li>
+  <li>The probability of being best alone can mislead: a treatment with few data or wide intervals can have a high
+  probability of being first, and also of being last. Look at all its ranks, and at the estimates.</li>
+  <li>Ranks say nothing about the size of the differences: the first and the second treatment can be almost equally good.</li>
 </ul>`,
         citations: [
           "Rücker, G., &amp; Schwarzer, G. (2015). Ranking treatments in frequentist network meta-analysis works without resampling methods. <em>BMC Medical Research Methodology, 15</em>, 58.",
+          "Salanti, G., Ades, A. E., &amp; Ioannidis, J. P. A. (2011). Graphical methods and numerical summaries for presenting results from multiple-treatment meta-analysis: An overview and tutorial. <em>Journal of Clinical Epidemiology, 64</em>(2), 163–171.",
         ],
       },
       {
@@ -4101,6 +4117,32 @@ the reference. The button above it saves every comparison of two treatments as a
 </ul>`,
         citations: [
           "Riley, R. D., Ensor, J., Jackson, D., &amp; Burke, D. L. (2018). Deriving percentage study weights in multi-parameter meta-analysis models: With application to meta-regression, network meta-analysis and one-stage individual participant data models. <em>Statistical Methods in Medical Research, 27</em>(10), 2885–2905.",
+        ],
+      },
+      {
+        id: "guide-network-leave-one-out",
+        title: "Network meta-analysis: leave-one-out",
+        body: `<p>The table <em>Leave-one-out</em> repeats the analysis without each study in turn, with the same settings: τ² is
+estimated again. Each row gives τ², I², the p-value of the test of inconsistency (that of the
+<a href="#guide-network-inconsistency">design-by-treatment interaction model</a>, Higgins et al., 2012) and, of all
+comparisons, the one whose estimate moves the most. The move is measured in standard errors of the analysis with all studies:</p>
+<pre>change = (estimate without the study − estimate with all studies) / SE with all studies</pre>
+<p>Ratios are compared on the log scale. The line below the table gives the values with all studies.</p>
+
+<p><strong>How to read it.</strong></p>
+<ul>
+  <li>A large change is a reason to look at the study: its data, its quality, and whether it is like the others
+  (<a href="#guide-network-assumptions">transitivity</a>). It is not a reason to leave it out.</li>
+  <li>With many studies, some of them are expected to move an estimate noticeably by chance.</li>
+  <li>Removing a study can also remove a treatment, or the only study of a design and with it a loop. The p-value of the
+  test is then about another set of comparisons, so a higher p-value does not show that the study caused the
+  inconsistency.</li>
+  <li>Without a study the network can fall into parts, or τ² can fail to converge: the row then has no numbers, and a note
+  says why.</li>
+  <li>Only the comparison that moves the most is named. A study can also move others.</li>
+</ul>`,
+        citations: [
+          "Higgins, J. P. T., Jackson, D., Barrett, J. K., Lu, G., Ades, A. E., &amp; White, I. R. (2012). Consistency and inconsistency in network meta-analysis: Concepts and models for multi-arm studies. <em>Research Synthesis Methods, 3</em>(2), 98–110.",
         ],
       },
       {
@@ -4244,7 +4286,9 @@ export const HELP_TO_GUIDE = {
   "net.forest":       "guide-network-results",
   "net.league":       "guide-network-results",
   "net.ranking":      "guide-network-ranking",
+  "net.ranks":        "guide-network-ranking",
   "net.contributions": "guide-network-contributions",
+  "net.leaveOneOut":  "guide-network-leave-one-out",
   "net.designs":      "guide-network-inconsistency",
   "net.tests":        "guide-network-inconsistency",
   "net.split":        "guide-network-inconsistency",

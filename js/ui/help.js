@@ -1751,7 +1751,25 @@ export const HELP = {
     title: "P-scores",
     body:  "A P-score is the mean, over all other treatments, of the certainty that this one is better: near 1 if it is almost certainly better " +
            "than all others, near 0 if almost certainly worse. It needs to know whether small or large values are better.\n\n" +
+           "It equals SUCRA, the surface under the cumulative ranking curve, and needs no simulation (Rücker & Schwarzer, 2015).\n\n" +
            "A P-score shows neither the size nor the certainty of a difference. A treatment can rank first although the differences are small and uncertain.",
+  },
+
+  "net.ranks": {
+    title: "Rank probabilities",
+    body:  "For each treatment, the probability of each rank in percent, from the best (rank 1) to the worst, given the estimates and their uncertainty " +
+           "(Salanti et al., 2011). The numbers come from 100,000 simulated draws with a fixed seed, so a value can be about 0.3 points from the exact one before it is rounded.\n\n" +
+           "A treatment with an imprecise estimate can have a high probability of being best and also of being worst. The ranks say nothing about the size " +
+           "of the differences. The mean rank of a treatment carries the same information as its P-score.",
+  },
+
+  "net.leaveOneOut": {
+    title: "Leave-one-out (network)",
+    body:  "The analysis without each study in turn, with the same settings: τ², I², the test of inconsistency, and the comparison whose estimate moves " +
+           "the most, with its estimate from all studies and without this one.\n\n" +
+           "Change in SEs is that move divided by the standard error with all studies. A large change is a reason to look at the study, not to leave it out. " +
+           "With many studies, some noticeable changes are expected by chance.\n\n" +
+           "Without a study, a treatment can be left in no study, or the network can fall into parts: the notes below the table say so.",
   },
 
   "net.contributions": {

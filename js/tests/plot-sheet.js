@@ -331,12 +331,12 @@ const NETWORK_DATA = {
 function networkPlots(theme) {
   return Object.entries(NETWORK_DATA).flatMap(([name, { rows: typed, data = "arms", measure, ref, names, smallIsGood = null, alpha = 0.05, pageSize = 30, funnelOnly = false }]) => {
     const named = r => data === "effects" ? [r.treat1, r.treat2] : [r.treatment], sorted = ref?.treatments ?? [...new Set(typed.flatMap(named))], shown = new Map(sorted.map((t, i) => [t, names?.(i) ?? t])), of = i => shown.get(sorted[i]);
-    const rows = typed.map(r => ({ ...r, ...Object.fromEntries(["treatment", "treat1", "treat2"].filter(f => f in r).map(f => [f, shown.get(r[f]) ?? r[f]])) })), args = runNetworkHeadless(rows, measure, { data, alpha, smallIsGood, reference: of(0) });
+    const rows = typed.map(r => ({ ...r, ...Object.fromEntries(["treatment", "treat1", "treat2"].filter(f => f in r).map(f => [f, shown.get(r[f]) ?? r[f]])) })), args = runNetworkHeadless(rows, measure, { data, alpha, smallIsGood, reference: of(0), plotsOnly: true });
     if (args.error) throw new Error(`${name}: ${args.error}`);
     const used = rows.filter(r => !ref?.leftOut?.some(l => l.study === r.study));
     const job = (what, id, draw, where) => { draw(); const svg = document.getElementById(id).cloneNode(true); return [`network ${what}, ${name}, ${theme}`, svg, where]; };
     const funnels = ["reference", "all"].map(comparisons => {
-      const first = of(ref?.order[0] ?? 0), run = runNetworkHeadless(rows, measure, { data, alpha, reference: first, comparisons });
+      const first = of(ref?.order[0] ?? 0), run = runNetworkHeadless(rows, measure, { data, alpha, reference: first, comparisons, plotsOnly: true });
       return job(`funnel plot, ${comparisons}`, "networkFunnelPlot", () => P.drawNetworkFunnel(run, { theme }), ref && funnelInR(ref, comparisons, of, [...new Set(used.map(r => r.study))], { x: measure === "MD" || measure === "RD" || measure === "SMD" ? same : Math.log, y: same, z: alpha === 0.1 ? 1.644854 : 1.959964 }));
     });
     if (funnelOnly) return funnels;

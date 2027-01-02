@@ -7,13 +7,14 @@
 // what is typed reaches the calculation as it should. Expected values are from js/tests/crosscheck_network.json, which R wrote.
 // =============================================================================
 import { readFileSync } from "node:fs";
-import { $, window, until, choose, fillNetwork, upload, run, download, report, screenText, htmlText, wordText, chk, finish } from "./ui-test-env.mjs";
+import { $, window, until, choose, fillNetwork, fillEffects, upload, run, download, report, screenText, htmlText, wordText, chk, finish } from "./ui-test-env.mjs";
 import { networkState } from "../../ui/ui-network.js";
 import { networkExample } from "../../ui/network-examples.js";
 import { networkLeagueData } from "../../io/sections.js";
 import { AREAS, agrees, all, allText, backOf, checkScreen, checked, inR, parts, shownTable, studiesOf, withInterval } from "./network-screen.mjs";
 
 const REF = JSON.parse(readFileSync(new URL("../crosscheck_network.json", import.meta.url)));
+const BRIDGE = JSON.parse(readFileSync(new URL("../crosscheck_network_studies.json", import.meta.url))).cases.find(c => c.name === "a bridge of four arms").rows;
 const dataOf = name => { const { rows } = REF.networks.find(n => n.name === name); return keys => rows.study.map((_, i) => keys.map(k => rows[k][i])); };
 const COUNTS = ["study", "treatment", "events", "n"], MEANS = ["study", "treatment", "mean", "sd", "n"], RATES = ["study", "treatment", "events", "time"];
 const dogliotti = dataOf("Dogliotti 2014")(COUNTS), senn = dataOf("Senn 2013")(MEANS), fat = dataOf("dietaryfat")(RATES);
@@ -416,6 +417,64 @@ chk("zero cells and studies without events: marked, and listed with the reason",
 fillNetwork("OR", [...three, ["D", "x", "five", 50], ["D", "y", 4, 40]]); await run();
 chk("rows and studies left out are listed below the study table", screenText("netStudies").includes("Left out: D / x (Events: “five” is not a number); D (a comparison needs two arms with complete data)."), screenText("netStudies"));
 
+console.log("--- Leave-one-out and rank probabilities: what is said ---");
+{
+  const loo = () => shownTable("netLeaveOneOut"), lines = () => ($("netLeaveOneOut").querySelector(".reg-note")?.innerHTML ?? "").split("<br>"), said = () => screenText("netLeaveOneOut");
+  const ranks = () => $("netRanking").querySelectorAll("table").length === 2 ? shownTable("netRanking", 1) : { head: [], rows: [] };
+  // The line of the notes for the mark on a row
+  const noteOf = (row, words) => [...(loo().rows[row]?.[0].match(/\u00a0([ᵃᵇᶜᵈᵉᶠᵍ]+)$/)?.[1] ?? "")].some(letter => lines().some(line => line.startsWith(`${letter} `) && line.includes(words)));
+  const dashes = row => loo().rows[row].slice(1).every(c => c === "—");
+
+  await special("one study, four arms", "MD");
+  chk("one study: no leave-one-out table, and the reason", !$("netLeaveOneOut").querySelector("table") && said().includes("There is only one study, so without it nothing is left to analyse."), said());
+  await special("one study, four arms", "MD", { better: "" });
+  chk("no direction: no ranks and no empty block, and the reason once", $("netRanking").querySelectorAll("h4").length === 1 && $("netRanking").querySelectorAll("table").length === 0 && ranking().split("are not ranked").length === 2, ranking());
+  chk("  the title of the P-scores says what they equal", ranking().includes("Ranking by P-score (equal to SUCRA)"), ranking());
+  await special("two treatments", "OR");
+  chk("two treatments: no test of inconsistency, said once for the column", said().includes("With only two treatments there is no indirect evidence and so no test of inconsistency: p inconsistency is —.") && loo().rows.every(r => r[3] === "—") && !lines().some(line => line.includes("no inconsistency left")), said());
+  chk("  the ranks of two treatments: no more than the comparison", ranking().includes("With only two treatments the ranks say no more than the comparison itself.") && !ranking().includes("can mislead") && ranks().head.join() === "Treatment,Rank 1,Rank 2", ranking());
+  chk("  the probability of rank 1 is the P-score, in whole percent", shownTable("netRanking").rows.every(([, name, score]) => Math.abs(parseFloat(ranks().rows.find(r => r[0] === name)[1]) - 100 * score) <= 1.05), JSON.stringify(ranks()));
+  await special("tree, one study each", "MD");
+  chk("no degrees of freedom with all studies: said, with no value of τ²", lines()[0] === "With all studies there are no degrees of freedom, so τ² cannot be estimated.", lines()[0]);
+  chk("  a tree: every row is marked, for no df or for parts", loo().rows.every((_, i) => noteOf(i, "no degrees of freedom are left") || noteOf(i, "fall into parts")), JSON.stringify(loo().rows));
+  chk("  and nothing is said of a test that a study takes with it", !said().includes("no inconsistency left") && said().includes("The network has no loop of different designs, so inconsistency cannot be tested, with or without a study: p inconsistency is —."), said());
+  // There the estimate of two treatments that no study compares comes from several designs
+  chk("  nor that every comparison has evidence from one design only", !/evidence from more than one design/.test(said()), said());
+  await special("star", "MD");
+  chk("a star: no test with or without a study", said().includes("so inconsistency cannot be tested, with or without a study: p inconsistency is —.") && loo().rows.every(r => r[3] === "—") && !said().includes("no inconsistency left"), said());
+  await special("loop, one study each", "MD");
+  chk("a loop of single studies: without one of them nothing is left to test", loo().rows.every((_, i) => noteOf(i, "no degrees of freedom are left")) && lines()[0].includes("p of inconsistency"), said());
+
+  fillEffects("MD", BRIDGE.study.map((_, i) => ["study", "treat1", "treat2", "effect", "ci_lo", "ci_hi", "se"].map(f => BRIDGE[f]?.[i] ?? null)));
+  choose("netDirection", "small"); await run();
+  chk("a network that falls apart: no numbers, and the parts and the lost treatment by name", dashes(0) && noteOf(0, "the treatments fall into parts that no study connects") && noteOf(0, "Study 1 (part 1: A, B; part 2: C, D, E; in no study: F)"), `${loo().rows[0]} / ${lines().join(" / ")}`);
+  chk("  the other rows have numbers and no mark", loo().rows.slice(1).every(r => !/\u00a0/.test(r[0]) && r[1] !== "—" && r[4] !== "—"), JSON.stringify(loo().rows));
+
+  await special("Dogliotti 2014", "OR");
+  chk("a lost treatment: the study and what only it has, and that nothing else changes", loo().rows.filter(r => /^(RE-LY 2009|ROCKET 2011)/.test(r[0])).every(r => r.slice(4).join() === "No estimate changes,—,—,0.000" && /\u00a0ᵃ$/.test(r[0]))
+    && lines().some(line => line.startsWith("ᵃ A treatment is in no other study, so the row is about the other treatments.") && line.includes("RE-LY 2009 (Dabigatran 110mg and Dabigatran 150mg)") && line.includes("ROCKET 2011 (Rivaroxaban)")), said());
+
+  // A session brings back the data and the direction: the run then gives the same two tables
+  const both = () => $("netLeaveOneOut").innerHTML + $("netRanking").innerHTML, shownBefore = both(), saved = await session();
+  await special("two treatments", "OR", { better: "large" });
+  await load(saved); await run();
+  chk("a session: the same leave-one-out table, P-scores and rank probabilities", both() === shownBefore && shownTable("netRanking", 1).rows.length === 8, both().slice(0, 300));
+
+  // Data of run-network-studies.mjs: τ² of the three studies does not converge, with a fourth one it does
+  const rows = [["1", "A", 0.01, 5.1, 2], ["1", "B", 0.95, 0.067, 24], ["2", "B", -0.94, 0.007, 20], ["2", "C", 1.6, 0.027, 13], ["3", "A", 0.45, 29, 24], ["3", "B", -2.46, 0.016, 22]];
+  fillNetwork("MD", [...rows, ["4", "B", 0, 1, 20], ["4", "C", 1, 1, 20]]); choose("netMethod", "REML"); await run();
+  chk("no convergence without a study: no numbers, and said", loo().rows.length === 4 && dashes(3) && noteOf(3, "the estimate of τ² did not converge, so there are no results") && !lines()[0].includes("last step"), said());
+  fillNetwork("MD", [...rows, ["4", "B", 0, 1, 20], ["4", "C", 1, 1, 20], ["4", "D", 1, 1, 20]]); await run();
+  chk("  also if it takes a treatment with it: there is no row about the others", dashes(3) && noteOf(3, "the estimate of τ² did not converge, so there are no results") && !said().includes("the row is about the other treatments"), said());
+  fillNetwork("MD", rows); await run();
+  chk("no convergence with all studies: the values with all studies are said to be the last step", !networkState.last.res.convergence.converged && lines()[0].includes("The values with all studies are those of the last step of the search for τ² (see the warning above), so a change can also come from that.") && loo().rows.some(r => r[4] !== "—"), said());
+
+  // Names with the marks of the notes in them, and names that look like markup
+  fillNetwork("OR", [["<b>S1</b>", "A & B", 4, 50], ["<b>S1</b>", "<i>C</i>", 9, 50], ["S2", "A & B", 3, 40], ["S2", "D", 8, 40], ["S3", "A & B", 5, 60], ["S3", "<i>C</i>", 9, 60]]);
+  choose("netDirection", "small"); await run();
+  chk("names are written as typed, also in the notes", said().includes("<b>S1</b>") && said().includes("S2 (D)") && !$("netLeaveOneOut").querySelector("b, i") && !$("netRanking").querySelector("b, i"), said());
+}
+
 console.log("--- What the sentences say ---");
 // Every sentence is typed out here. "New" has clearly fewer events (a lower mean) than "Usual", so its value lies below no difference
 const fewer = {
@@ -524,9 +583,9 @@ for (const [network, measure, key, label] of [["Dogliotti 2014", "OR", "n", "Par
 
 console.log("--- Empty results ---");
 fillNetwork("OR", three.slice(0, 1)); await run();
-chk("a run without results empties every table", AREAS.every(id => $(id).innerHTML === "") && ["netLeagueSection", "netRankingSection", "netContributionSection", "netInconsistencySection", "netStudySection"].every(id => $(id).style.display === "none"));
+chk("a run without results empties every table", AREAS.every(id => $(id).innerHTML === "") && ["netLeagueSection", "netRankingSection", "netContributionSection", "netLeaveOneOutSection", "netInconsistencySection", "netStudySection"].every(id => $(id).style.display === "none"));
 fillNetwork("OR", three); await run();
-chk("the sections are shown, closed", ["netLeagueSection", "netRankingSection", "netContributionSection", "netInconsistencySection", "netStudySection"].every(id => $(id).style.display === "" && !$(id).open));
+chk("the sections are shown, closed", ["netLeagueSection", "netRankingSection", "netContributionSection", "netLeaveOneOutSection", "netInconsistencySection", "netStudySection"].every(id => $(id).style.display === "" && !$(id).open));
 chk("every table has a help button, and every button a name", $("netRanking").querySelector(".help-btn[data-help='net.ranking']") && AREAS.every(id => [...$(id).querySelectorAll(".net-title, h3")].every(h => h.querySelector(".help-btn[aria-label]"))));
 
 console.log("--- A large table ---");
@@ -544,6 +603,7 @@ console.log("--- A large table ---");
   const shares = shownTable("netContributions");
   chk("  93 studies by 21 comparisons, in a box that can scroll too", shares.rows.length === 93 && shares.head.length === 22 && !!$("netContributions").querySelector(".net-scroll > table"), `${shares.rows.length} ${shares.head.length}`);
 }
-chk(`the screen was compared with R: contributions ${checked.contributions} times, designs ${checked.designs} times`, checked.contributions >= 20 && checked.designs >= 20);
+chk(`the screen was compared with R: contributions ${checked.contributions} times, designs ${checked.designs} times, leave-one-out ${checked.leaveOneOut} times, ranks ${checked.ranks} times, ${checked.simulated} of them with R's`,
+  checked.contributions >= 20 && checked.designs >= 20 && checked.leaveOneOut >= 20 && checked.ranks >= 20 && checked.simulated >= 10);
 
 finish("tests of Network mode");
