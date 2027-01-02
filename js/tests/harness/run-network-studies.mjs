@@ -9,7 +9,7 @@
 // themselves are compared in run-network.mjs, and the printed numbers of Riley et al. (2018) and Krahn et al. (2013) in run-published.mjs.
 // =============================================================================
 import { readFileSync } from "node:fs";
-import { networkArms, networkContrasts, networkMeta, networkInconsistency, networkContributions, networkDesigns, networkLeaveOneOut, networkRanks, networkRanking, compute, meta, leaveOneOut } from "../../stats/analysis.js";
+import { networkArms, networkContrasts, networkMeta, networkInconsistency, networkContributions, networkDesigns, networkLeaveOneOut, networkRanks, networkRanking, networkWork, compute, meta, leaveOneOut } from "../../stats/analysis.js";
 
 const read = name => JSON.parse(readFileSync(new URL(`../${name}`, import.meta.url), "utf8"));
 const known = read("crosscheck_network.json"), { networks, cases } = read("crosscheck_network_studies.json");
@@ -40,6 +40,9 @@ const shuffled = a => { const b = [...a]; for (let i = b.length - 1; i > 0; i--)
 const SHARE = 1e-6, SUM = 1e-8, Q = 1e-9, Q_UNEVEN = 1e-7;
 // Leave-one-out: change, in SEs of the full network, τ² and SE, relative, and I², in points: a τ² that is wrong by 1e-5 changes it by up to 0.00025
 const CHANGE = 1e-6, TAU2 = 1e-5, I2 = 3e-4;
+// Leave-one-out against networkMeta() for the other studies. Both are right, but the estimates and the SE come from other regressions, so their last digits differ. The change in SEs (relative above 1)
+// and the SE, relative. If a variance + τ² is more than a million times another, both are up to 1e-8 away from the exact change with SDs over 8 decades
+const REFIT = 1e-9, REFIT_UNEVEN = 5e-8;
 // Q of the test with random effects, of the networks for which rma.mv() is less exact than 1e-9: without study 11, R's Q of "random MD 3" (very unequal variances) is 1.1e-8 too small, relative. Against
 // exact integers the app is within 1e-9 there too (againstExactWithout())
 const Q_OF_R = { "random MD 3": 2e-8 };
@@ -73,8 +76,9 @@ function whole(where, m, studies) {
   near(`${where}: sum of Q within`, sum(all.map(x => x.Q)), inc.within.Q, Q * Math.max(1, inc.within.Q)); claim(`${where}: sum of the df within`, sum(all.map(x => x.df)) === inc.within.df);
   return { c, d, inc, l: wholeWithout(where, m, studies) };
 }
-// Without each study: to the last digit what networkMeta() and networkInconsistency() give for the other studies, although their interval of τ² is not calculated
-const wanted = { results: 0, parts: 0, lost: 0, oneStudy: 0, noDf: 0, otherOrder: 0, noChange: 0 };
+// Without each study: what networkMeta() and networkInconsistency() give for the other studies, to the last digit, except for the estimate and the SE of the largest change (REFIT): only what is shown
+// is calculated, and not with one regression per treatment
+const wanted = { results: 0, parts: 0, lost: 0, oneStudy: 0, noDf: 0, otherOrder: 0, noChange: 0, uneven: 0 };
 function wholeWithout(where, m, studies) {
   const l = networkLeaveOneOut(m, studies), names = list => list.map(i => m.treatments[i]);
   claim(`${where}: leave-one-out, an error`, !l.error, l.error); if (l.error) return null;
@@ -101,7 +105,10 @@ function wholeWithout(where, m, studies) {
       const full = [a, b].map(x => m.treatments.indexOf(x)), other = [a, b].map(x => n.treatments.indexOf(x)), from = m.est[full[0]][full[1]], to = n.est[other[0]][other[1]];
       list.push({ a: full[0], b: full[1], from, to, seTo: n.se[other[0]][other[1]], change: (to - from) / m.se[full[0]][full[1]] }); most = Math.max(most, Math.abs(list.at(-1).change));
     }
-    same(`${at}: largest change`, got.largest, list.find(x => most - Math.abs(x.change) <= 1e-7 * Math.max(1, most))); wanted.noChange += most < 1e-9;
+    const want = list.find(x => most - Math.abs(x.change) <= 1e-7 * Math.max(1, most)), v = n.blocks.flatMap(b => b.v).map(x => x + n.tau2), uneven = Math.max(...v) > 1e6 * Math.min(...v), limit = uneven ? REFIT_UNEVEN : REFIT, kind = `leave-one-out and networkMeta()${uneven ? ", very unequal variances" : ""}`;
+    same(`${at}: largest change, which`, [got.largest.a, got.largest.b, got.largest.from], [want.a, want.b, want.from]); wanted.noChange += most < 1e-9; wanted.uneven += uneven;
+    near(`${at}: largest change`, got.largest.change / Math.max(1, most), want.change / Math.max(1, most), limit, `change, ${kind}`);
+    near(`${at}: largest change, estimate`, got.largest.to / m.se[want.a][want.b] / Math.max(1, most), want.to / m.se[want.a][want.b] / Math.max(1, most), limit); near(`${at}: largest change, SE`, got.largest.seTo / want.seTo, 1, limit, `SE, ${kind}`);
   });
   return l;
 }
@@ -367,6 +374,12 @@ if (is("2")) for (let i = 0; i < 60; i++) {
   if (i % 2 === 0) wholeRanks(where, networkMeta(studies, { method: "DL", ciMethod: i % 4 ? "normal" : "t" }));
 }
 if (is("2")) claim("random networks of all kinds", seen.tau2 > 10 && seen.noTau2 > 10 && seen.multi > 30 && seen.parts > 5 && seen.bothParts > 5 && seen.uneven > 10, JSON.stringify(seen));
+// Two groups of treatments with precise studies, which imprecise ones connect: the differences within the group without the base of the regressions are far smaller than their errors against this base
+if (is("2")) for (const link of [300, 1e5, 1e7]) for (const method of ["DL", "REML"]) {
+  const sets = ["AB", "BC", "AC", "ABC", "DE", "EF", "FG", "DG", "DEF", "AD", "CG", "BEF"], rows = sets.flatMap((set, s) => set.split("").map(treatment => { const sd = (s < 9 ? 1 : link) * (0.8 + 0.4 * random()); return { study: `S${s}`, treatment, mean: "ABCDEFG".indexOf(treatment) + (treatment > "C" ? link : 0) + 4 * sd * (random() - 0.5), sd, n: 1 }; }));
+  const { studies } = networkArms(rows, "MD"), m = networkMeta(studies, { method }), where = `two precise groups, links with SD ${link}, ${method}`;
+  if (wholeWithout(where, m, studies)) againstExactWithout(where, m, studies, method === "DL");
+}
 // Reported effects with three arms or more, and SMDs, whose arms are not independent
 if (is("3")) for (let i = 0; i < 12; i++) {
   const arms = randomRows(i, 2), effects = [...new Set(arms.map(r => r.study))].flatMap(study => { const own = arms.filter(r => r.study === study); return own.flatMap((p, x) => own.slice(x + 1).map(q => ({ study, treat1: p.treatment, treat2: q.treatment, effect: p.mean - q.mean, se: Math.hypot(p.sd, q.sd) }))); });
@@ -377,6 +390,18 @@ if (is("3")) for (let i = 0; i < 12; i++) {
     if (!whole(where, m, studies)) continue;
     relations(where, rows, readRows, "DL", false); againstRefit(where, m, studies, false); againstExact(where, m, studies); if (i % 3 === 0) againstExactWithout(where, m, studies);
   }
+}
+
+// ---- Leave-one-out must stay fast for networks with many treatments ----
+// It runs in every analysis, on the page. The work is counted (networkWork: p³ for a p × p matrix), because the time depends on the computer. With τ² of DerSimonian & Laird a refit needs a few matrices:
+// τ², Q, the estimates, the SE and the two fits of the test of inconsistency. One regression per treatment would be 30 more. Every treatment is compared with the first one; the other studies repeat this
+if (is("3")) for (const [kind, decades, limit] of [["", 0.6, 7], [", very unequal variances", 8, 7]]) {
+  const t = 30, rows = upTo(45).flatMap(s => [0, 1 + s % (t - 1)].map(a => { const sd = 10 ** (decades * (random() - 0.5)); return { study: `${s}`, treatment: `T${a}`, mean: a % 5 + sd * random(), sd, n: 20 }; }));
+  const { studies } = networkArms(rows, "MD"), perRefit = method => { const m = networkMeta(studies, { method }), before = networkWork.size; networkLeaveOneOut(m, studies); return (networkWork.size - before) / studies.length / (t - 1) ** 3; };
+  const moments = perRefit("DL"); claim(`work of leave-one-out${kind}`, moments > 2 && moments <= limit, `: ${moments.toFixed(1)} matrices per study`);
+  // The search of τ² is counted only if it leaves out the zeros of the design matrix; tau2_metaReg(), which does not, takes most of the time of a large network
+  if (!kind) { const search = perRefit("REML"); claim("work of leave-one-out: the search of τ²", search > moments + 2 && search < 40, `: ${search.toFixed(1)} matrices per study`); }
+  console.log(`   Leave-one-out with ${t} treatments${kind}: ${moments.toFixed(1)} matrices per study`);
 }
 
 // ---- Two treatments: the weights of Standard mode, 1/(v + τ²) of all, and its leave-one-out ----
@@ -519,7 +544,7 @@ if (is("3")) {
   claim("sizes up to the limits: results", results >= 8, results);
 }
 
-if (is("2")) claim("leave-one-out of random networks", wanted.results > 400 && wanted.parts > 8 && wanted.lost > 2 && wanted.otherOrder > 40 && tied.same > 2000, JSON.stringify([wanted, tied]));
+if (is("2")) claim("leave-one-out of random networks", wanted.results > 400 && wanted.parts > 8 && wanted.lost > 2 && wanted.otherOrder > 40 && wanted.uneven > 100 && tied.same > 2000, JSON.stringify([wanted, tied]));
 if (is("3")) claim("leave-one-out of other kinds", wanted.results > 400 && wanted.parts > 3 && wanted.lost > 5 && wanted.oneStudy >= 3 && wanted.noDf > 20 && wanted.noChange > 5 && tied.same > 500, JSON.stringify([wanted, tied]));
 const largest = Object.entries(worst).map(([kind, x]) => `${kind} ${x.toExponential(1)}`).join("; ");
 console.log(failed ? `→ FAIL: ${failed} of ${checks} checks failed` : `✅ Contributions of studies and designs, leave-one-out and ranks: ${checks} comparisons with R and with exact numbers, and relations, agree`);
