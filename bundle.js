@@ -192,12 +192,12 @@ var App = (() => {
   }
   function normalMills(x) {
     if (x < 3) {
-      let term = x, total = x;
+      let term = x, total2 = x;
       for (let i = 1; i < 60; i++) {
         term *= x * x / (2 * i + 1);
-        total += term;
+        total2 += term;
       }
-      return 0.5 / _phi(x) - total;
+      return 0.5 / _phi(x) - total2;
     }
     let f = 0;
     for (let i = 80; i > 0; i--) f = i / (x + f);
@@ -459,15 +459,15 @@ var App = (() => {
     return -(((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) / ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1);
   }
   function cornerProbability(h, k, angle) {
-    let total = 0, hi = angle;
-    while (hi * Math.exp(-(((k - h) / Math.sin(hi)) ** 2 / 2 + Math.min(h * k, h * k / 2))) > 1e-17 * total) {
+    let total2 = 0, hi = angle;
+    while (hi * Math.exp(-(((k - h) / Math.sin(hi)) ** 2 / 2 + Math.min(h * k, h * k / 2))) > 1e-17 * total2) {
       let lo = hi / 2;
       while (Math.abs(cornerExponent(h, k, hi) - cornerExponent(h, k, lo)) > 12) lo = (lo + hi) / 2;
       const half = (hi - lo) / 2;
-      for (let i = 0; i < 20; i++) total += half * GL20_W[i] * Math.exp(-cornerExponent(h, k, lo + half * (GL20_X[i] + 1)));
+      for (let i = 0; i < 20; i++) total2 += half * GL20_W[i] * Math.exp(-cornerExponent(h, k, lo + half * (GL20_X[i] + 1)));
       hi = lo;
     }
-    return total / (2 * Math.PI);
+    return total2 / (2 * Math.PI);
   }
   function bivariateNormalCDF(h, k, rho) {
     if (!isFinite(h) || !isFinite(k) || !isFinite(rho)) return NaN;
@@ -642,6 +642,7 @@ var App = (() => {
     return { Z, T, rows, logDetT };
   }
   function unevenWls(X2, y, w) {
+    if (X2[0].length === 1) return unevenMean(X2, y, w);
     const separate = separateHeavy(X2, w);
     if (!separate) return null;
     const { Z, T, rows, logDetT } = separate;
@@ -656,6 +657,19 @@ var App = (() => {
     });
     const half = T.map((row) => times(fit2.vcov, row));
     return { beta: times(T, fit2.beta), vcov: half.map((h) => times(T, h)), rankDeficient: false, free: free2, logDetV: 2 * logDetT + logDet(fit2.vcov) };
+  }
+  function unevenMean(X2, y, w) {
+    const weight = (i2) => w[i2] * X2[i2][0] ** 2;
+    let i = 0, least = Infinity;
+    w.forEach((x, r) => {
+      if (weight(r) > weight(i)) i = r;
+      least = Math.min(least, x);
+    });
+    if (!(w[i] > UNEVEN * least && least > 0 && w[i] < Infinity)) return null;
+    const fit2 = evenWls(X2, y, w, matInverse), without2 = evenWls(X2, y, w.map((x, r) => r === i ? 0 : x), matInverse);
+    if (fit2.rankDeficient || without2.rankDeficient) return null;
+    const f = 1 / (1 + weight(i) * without2.vcov[0][0]);
+    return { ...fit2, free: [[i, f, f * (y[i] - X2[i][0] * without2.beta[0])]], logDetV: Math.log(fit2.vcov[0][0]) };
   }
   function evenWls(X2, y, w, invert) {
     const k = X2.length;
@@ -1478,7 +1492,7 @@ var App = (() => {
     const s = fmtP(p);
     return s.startsWith("<") || s.startsWith(">") ? s : "= " + s;
   }
-  var NONE, RELATIVE_NOISE, NOISE, NEGLIGIBLE_VARIANCE, hasValue, SUPERSCRIPT, fmtBy, fmtSE, negligibleVar, fmtVar, fmtInterval, fmtPct, fmtWeight, fmtIC, fmtLevel;
+  var NONE, RELATIVE_NOISE, NOISE, NEGLIGIBLE_VARIANCE, hasValue, SUPERSCRIPT, fmtBy, fmtSE, negligibleVar, fmtVar, fmtInterval, fmtPct, fmtWeight, fmtWholePct, fmtIC, fmtLevel;
   var init_format = __esm({
     "js/core/format.js"() {
       init_utils_html();
@@ -1495,6 +1509,7 @@ var App = (() => {
       fmtInterval = (lo, hi, one = fmtEst) => `[${one(lo)}, ${one(hi)}]`;
       fmtPct = (v) => hasValue(v) ? fmt(v, 1) + "%" : NONE;
       fmtWeight = (w) => w > 0 && fmt(w, 1) === "0.0" ? "<0.1%" : fmtPct(w);
+      fmtWholePct = (v) => !hasValue(v) ? NONE : Math.round(v) < 1 ? "<1%" : Math.round(v) > 99 ? ">99%" : `${Math.round(v)}%`;
       fmtIC = (v) => fmt(v, 2);
       fmtLevel = (alpha) => `${+(100 * (1 - alpha)).toFixed(4)}%`;
     }
@@ -1576,8 +1591,8 @@ var App = (() => {
     const w = [];
     if ([s.a, s.b, s.c, s.d].some((v) => v === 0))
       w.push(`${label}: zero cell detected (continuity correction applied to the estimate of this study)`);
-    const total = s.a + s.b + s.c + s.d;
-    if (isFinite(total) && total > 0 && Math.min(s.a, s.b, s.c, s.d) / total < 0.05)
+    const total2 = s.a + s.b + s.c + s.d;
+    if (isFinite(total2) && total2 > 0 && Math.min(s.a, s.b, s.c, s.d) / total2 < 0.05)
       w.push(`${label}: rare events (unstable estimate)`);
     return w;
   }
@@ -3659,17 +3674,17 @@ var App = (() => {
         return { ...at(u), tau: c * Math.sinh(u) };
       });
       const peak = nodes2.reduce((a, n) => Math.max(a, n.logd), -Infinity);
-      let total = 0;
+      let total2 = 0;
       nodes2.forEach((n, i) => {
         n.d = Math.exp(n.logd - peak);
         n.w = n.d * (i === 0 || i === BAYES_NODES - 1 ? 1 : i % 2 ? 4 : 2) * h3 / 3;
-        total += n.w;
+        total2 += n.w;
       });
       nodes2.forEach((n) => {
-        n.w /= total;
-        n.d /= total;
+        n.w /= total2;
+        n.d /= total2;
       });
-      return { nodes: nodes2, h: h3, uLo: uLo2, logTotal: peak + Math.log(total) };
+      return { nodes: nodes2, h: h3, uLo: uLo2, logTotal: peak + Math.log(total2) };
     }
     const { nodes, h, uLo, logTotal } = integrate("logp");
     const mean2 = (f) => nodes.reduce((s, n) => s + n.w * f(n), 0);
@@ -3779,12 +3794,12 @@ var App = (() => {
 
   // js/stats/selection.js
   function binomialCDF(x, n, q) {
-    let term = (1 - q) ** n, total = 0;
+    let term = (1 - q) ** n, total2 = 0;
     for (let i = 0; i <= x; i++) {
-      total += term;
+      total2 += term;
       term *= (n - i) / (i + 1) * q / (1 - q);
     }
-    return Math.min(total, 1);
+    return Math.min(total2, 1);
   }
   function pCurve(studies) {
     const all = studies.filter((d) => isFinite(d.yi) && isFinite(d.se) && d.se > 0).map((d) => {
@@ -4142,8 +4157,8 @@ var App = (() => {
       const { logMax, mean: mean2 } = expectedWeight(shapes);
       let nll = 0;
       for (let i = 0; i < yi2.length; i++) {
-        const total = vi[i] + tau2;
-        nll += 0.5 * (Math.log(total) + (yi2[i] - mu) ** 2 / total) - (model.logW(shapes, obs, i) - logMax) + Math.log(mean2(mu / se2[i], Math.sqrt(total / vi[i])));
+        const total2 = vi[i] + tau2;
+        nll += 0.5 * (Math.log(total2) + (yi2[i] - mu) ** 2 / total2) - (model.logW(shapes, obs, i) - logMax) + Math.log(mean2(mu / se2[i], Math.sqrt(total2 / vi[i])));
       }
       return Number.isFinite(nll) ? nll : Infinity;
     };
@@ -4740,14 +4755,14 @@ var App = (() => {
     if (!m.has(key)) m.set(key, make());
     return m.get(key);
   }
-  function addStudy(study, mu, tau, total) {
+  function addStudy(study, mu, tau, total2) {
     const { at, home } = study;
     at(mu, out);
     if (tau === 0) {
-      total.ll += out[0];
-      total.m += out[1];
-      total.mm += out[2];
-      total.tt += out[2] + out[1] * out[1];
+      total2.ll += out[0];
+      total2.m += out[1];
+      total2.mm += out[2];
+      total2.tt += out[2] + out[1] * out[1];
       return;
     }
     work.integrals++;
@@ -4816,27 +4831,27 @@ var App = (() => {
         }
       }
     }
-    total.ll += peak + Math.log(S) - LOG_SQRT_2PI;
+    total2.ll += peak + Math.log(S) - LOG_SQRT_2PI;
     if (width * width < 0.5) {
       u1 /= S;
       u2 /= S;
       u3 /= S;
       u4 /= S;
       const mean2 = z0 + u1, v = u2 - u1 * u1, c = u3 - u1 * u2, square = mean2 * mean2 + v, tt = tau * tau;
-      total.m += mean2 / tau;
-      total.t += (square - 1) / tau;
-      total.mm += (v - 1) / tt;
-      total.mt += (2 * z0 * v + c - 2 * mean2) / tt;
-      total.tt += (4 * z0 * z0 * v + 4 * z0 * c + u4 - u2 * u2 - 3 * square + 1) / tt;
+      total2.m += mean2 / tau;
+      total2.t += (square - 1) / tau;
+      total2.mm += (v - 1) / tt;
+      total2.mt += (2 * z0 * v + c - 2 * mean2) / tt;
+      total2.tt += (4 * z0 * z0 * v + 4 * z0 * c + u4 - u2 * u2 - 3 * square + 1) / tt;
       return;
     }
     l1 /= S;
     z1 /= S;
-    total.m += l1;
-    total.t += z1;
-    total.mm += (l2 + l11) / S - l1 * l1;
-    total.mt += (z2 + z11) / S - l1 * z1;
-    total.tt += (zz2 + zz11) / S - z1 * z1;
+    total2.m += l1;
+    total2.t += z1;
+    total2.mm += (l2 + l11) / S - l1 * l1;
+    total2.mt += (z2 + z11) / S - l1 * z1;
+    total2.tt += (zz2 + zz11) / S - z1 * z1;
   }
   function keptAt(row, study, j, tau) {
     let v = row.values.get(j);
@@ -4848,8 +4863,8 @@ var App = (() => {
     study.size++;
     return v;
   }
-  function addRough(study, mu, tau, total) {
-    if (tau === 0) return addStudy(study, mu, tau, total);
+  function addRough(study, mu, tau, total2) {
+    if (tau === 0) return addStudy(study, mu, tau, total2);
     if (study.size > KEPT) {
       study.kept.clear();
       study.size = 0;
@@ -4858,15 +4873,15 @@ var App = (() => {
     if (!row) study.kept.set(tau, row = { h: SPACING * Math.sqrt(tau * tau + study.se * study.se), values: /* @__PURE__ */ new Map() });
     const { h } = row, j = Math.floor(mu / h), u = mu / h - j, a = keptAt(row, study, j, tau), b = keptAt(row, study, j + 1, tau);
     quintic(a[0], a[1] * h, a[2] * h * h, b[0], b[1] * h, b[2] * h * h, u, out);
-    total.ll += out[0];
-    total.m += out[1] / h;
-    total.mm += out[2] / (h * h);
+    total2.ll += out[0];
+    total2.m += out[1] / h;
+    total2.mm += out[2] / (h * h);
     const t0 = a[3], d0 = a[4] * h, D = b[3] - t0 - d0, E = b[4] * h - d0, c = 3 * D - E, d = E - 2 * D;
     const t = t0 + u * (d0 + u * (c + u * d)), tt = a[5] + u * (b[5] - a[5]);
-    total.t += t;
-    total.mt += (d0 + u * (2 * c + u * 3 * d)) / h;
-    total.tt += tt;
-    total.size += Math.abs(t) + tau * Math.abs(out[2]) / (h * h);
+    total2.t += t;
+    total2.mt += (d0 + u * (2 * c + u * 3 * d)) / h;
+    total2.tt += tt;
+    total2.size += Math.abs(t) + tau * Math.abs(out[2]) / (h * h);
   }
   function quintic(p, p1, p2, q, q1, q2, u, result) {
     const A = q - p - p1 - p2 / 2, B = q1 - p1 - p2, C = q2 - p2, c3 = 10 * A - 4 * B + C / 2, c4 = -15 * A + 7 * B - C, c5 = 6 * A - 3 * B + C / 2;
@@ -4956,18 +4971,18 @@ var App = (() => {
   function area(study) {
     if (study.end) return Infinity;
     const { se: se2 } = study;
-    let total = 0;
+    let total2 = 0;
     for (const side of [-1, 1])
       for (let from = 0, width = se2, largest2 = 1; largest2 > 1e-18; from += width, width *= 1.5) {
         largest2 = 0;
         for (let q = 0; q < GL20_X.length; q++) {
           study.at(study.home + side * (from + width * (1 + GL20_X[q]) / 2), out);
           const f = Math.exp(out[0]);
-          total += f * GL20_W[q] * width / 2;
+          total2 += f * GL20_W[q] * width / 2;
           largest2 = Math.max(largest2, f);
         }
       }
-    return total / Math.sqrt(2 * Math.PI);
+    return total2 / Math.sqrt(2 * Math.PI);
   }
   function searchRange(fits) {
     const start = Math.max(1e-5, Math.min(0.05, 0.3 * Math.min(...fits.map((f) => f.se))));
@@ -5129,12 +5144,12 @@ var App = (() => {
       split(b, within);
       return b;
     });
-    const total = (weights) => zeros(p).map((_, j) => sum(B.map((b, i) => weights[i] * b[j])));
+    const total2 = (weights) => zeros(p).map((_, j) => sum(B.map((b, i) => weights[i] * b[j])));
     let fixed = B.map(() => true), direction = zeros(p);
     while (fixed.includes(true)) {
-      const open = fixed.map(Number), found = nearest(total(open).map((x) => -x), B, 1e-15 * B.length);
+      const open = fixed.map(Number), found = nearest(total2(open).map((x) => -x), B, 1e-15 * B.length);
       if (!found) return { error: true };
-      const sums = total(found.y.map((y, i) => y + open[i]));
+      const sums = total2(found.y.map((y, i) => y + open[i]));
       if (Math.sqrt(dot(sums, sums)) <= tol + 1e-14 * sum(found.y)) break;
       const c = unit(found.rest.map((x) => -x)), gains = B.map((b) => dot(b, c)), next2 = fixed.map((f, i) => f && !(gains[i] > tol));
       if (gains.some((g) => g < -tol) || next2.every((f, i) => f === fixed[i])) {
@@ -5982,11 +5997,11 @@ var App = (() => {
     const ok = found.convergence.converged, noNumbers = Array(p).fill(NaN);
     const beta = ok ? found.beta.slice() : noNumbers, se2 = ok ? found.se.slice() : noNumbers.slice(), vcov = found.vcov.map((row) => ok ? row.slice() : noNumbers.slice());
     const { tau2, ll: LL, QE } = ok ? found : { tau2: NaN, ll: NaN, QE: NaN };
-    const refit = (Xr) => {
+    const refit2 = (Xr) => {
       const r = glmmRegression(rows, type, Xr, Xr[0].map(String));
       return r.convergence?.converged ? r : void 0;
     };
-    const tau2_0 = !ok ? NaN : p > 1 ? refit(X2.map(() => [1]))?.tau2 ?? NaN : tau2;
+    const tau2_0 = !ok ? NaN : p > 1 ? refit2(X2.map(() => [1]))?.tau2 ?? NaN : tau2;
     const QEdf = k - p, useT = ciMethod === "t", testDf = useT ? QEdf : null;
     const { zval, pval, ci, crit, dist } = coefficientTests(beta, se2, alpha, testDf);
     const wald = (idx) => {
@@ -5995,7 +6010,7 @@ var App = (() => {
     };
     const [QM, QMp] = p > 1 ? wald(colNames.map((_, j) => j).slice(1)) : [NaN, NaN];
     const modTests = termTests(moderators2, interactions2, modColMap, wald);
-    addLRTs(modTests, X2, (Xr) => ok ? refit(Xr)?.ll ?? NaN : NaN);
+    addLRTs(modTests, X2, (Xr) => ok ? refit2(Xr)?.ll ?? NaN : NaN);
     const yi2 = rows.map((s) => s.yi), vi = rows.map((s) => s.vi), w = vi.map((v) => 1 / v);
     const U = uncorrelated(uncorrelated(X2).Z.map((row, i) => row.map((x) => x * Math.sqrt(w[i]))))?.Z;
     const typical = U ? typicalVariance2(w, U.map((row, i) => row.map((x) => x / Math.sqrt(w[i]))), X2[0].map((_, r) => X2[0].map((_2, c) => r === c ? 1 / k : 0))) : NaN;
@@ -6103,7 +6118,7 @@ var App = (() => {
     const X2 = Float64Array.from(Zloc.flat()), Z = Float64Array.from(Zstd.flat()), A = new Float64Array(p * p), b = new Float64Array(p);
     const tau2 = new Float64Array(k), solved = new Float64Array(p);
     const negLL = (gamma) => {
-      let total = 0, product = 1;
+      let total2 = 0, product = 1;
       A.fill(0);
       b.fill(0);
       for (let i = 0, x = 0, z = 0; i < k; i++, x += p, z += q) {
@@ -6113,17 +6128,17 @@ var App = (() => {
         const v = vu[i] + tau2[i], w = 1 / v, ei = e[i];
         product *= v;
         if (product > 1e50 || product < 1e-50) {
-          total += Math.log(product);
+          total2 += Math.log(product);
           product = 1;
         }
-        total += w * ei * ei;
+        total2 += w * ei * ei;
         for (let r = 0; r < p; r++) {
           const wx = w * X2[x + r];
           b[r] += wx * ei;
           for (let c = 0; c <= r; c++) A[r * p + c] += wx * X2[x + c];
         }
       }
-      total += Math.log(product);
+      total2 += Math.log(product);
       for (let r = 0; r < p; r++) {
         const whole = A[r * p + r];
         for (let c = 0; c <= r; c++) {
@@ -6136,10 +6151,10 @@ var App = (() => {
         }
         for (let j = 0; j < r; j++) b[r] -= A[r * p + j] * b[j];
         b[r] /= A[r * p + r];
-        total -= b[r] * b[r];
-        if (reml) total += 2 * Math.log(A[r * p + r]);
+        total2 -= b[r] * b[r];
+        if (reml) total2 += 2 * Math.log(A[r * p + r]);
       }
-      return Number.isFinite(total) ? total / 2 : 1e10;
+      return Number.isFinite(total2) ? total2 / 2 : 1e10;
     };
     const slopes = (gamma) => {
       const g = new Array(q).fill(0);
@@ -7051,8 +7066,8 @@ var App = (() => {
     const left = rowsOf.map((rows) => rows.length - 1);
     for (const { key } of moderators2) {
       const sharing = rowsOf.map((_, o) => o).filter((o) => slopes !== "common" || rowsOf[o].some((r) => Number(modValue(r, key)) !== Number(modValue(rowsOf[o][0], key))));
-      const total = sharing.reduce((t, o) => t + rowsOf[o].length, 0);
-      for (const o of sharing) left[o] -= slopes === "common" ? rowsOf[o].length / total : 1;
+      const total2 = sharing.reduce((t, o) => t + rowsOf[o].length, 0);
+      for (const o of sharing) left[o] -= slopes === "common" ? rowsOf[o].length / total2 : 1;
     }
     return left;
   }
@@ -7593,8 +7608,8 @@ var App = (() => {
       if (m.isPeto) return N > 1 ? n1 * n2 * (a + c) * (b + d) / (N * N * (N - 1)) : 0;
       return N === 0 ? 0 : (m.type === "OR" ? b * c : m.type === "RR" ? c * n1 : n1 * n2) / N;
     });
-    const total = raw.reduce((sum2, w, i) => studies[i].filled ? sum2 : sum2 + w, 0);
-    return raw.map((w) => w / total * 100);
+    const total2 = raw.reduce((sum2, w, i) => studies[i].filled ? sum2 : sum2 + w, 0);
+    return raw.map((w) => w / total2 * 100);
   }
   function metaPeto(studies, alpha = 0.05) {
     const k = studies.length;
@@ -8077,9 +8092,9 @@ var App = (() => {
       return trace ** 2 + squares;
     };
     const RR = new Float64Array(p * p), LL = new Float64Array(p * p), Z = new Float64Array(p * p);
-    let total = 0;
+    let total2 = 0;
     clusters.forEach(({ K }, c) => {
-      total += moment(W2.flatMap((w) => {
+      total2 += moment(W2.flatMap((w) => {
         const half = K.map((row) => dot3(row, w));
         return W2.map((v) => dot3(half, v));
       }), q);
@@ -8089,10 +8104,10 @@ var App = (() => {
         times(R, Rd, n, m, p, RR);
         times(L, Ld, n, m, q, LL);
         times(RR, LL, n, n, m, Z);
-        total += 2 * moment(Z, n);
+        total2 += 2 * moment(Z, n);
       }
     });
-    return total;
+    return total2;
   }
   function robustWlsResult(X2, w, y, beta, clusterIds, { alpha = 0.05, back = null, correction = "CR2" } = {}) {
     const fit2 = clusterRobust(X2, w, y, beta, clusterIds, { back, correction });
@@ -8156,6 +8171,201 @@ var App = (() => {
       }));
       DETERMINED = 1 - 1e-10;
       LARGE = 100;
+    }
+  });
+
+  // js/stats/perm.js
+  function mulberry32(seed) {
+    let s = seed >>> 0;
+    return function() {
+      s = s + 1831565813 >>> 0;
+      let t = Math.imul(s ^ s >>> 15, 1 | s);
+      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+      return ((t ^ t >>> 14) >>> 0) / 4294967296;
+    };
+  }
+  function fisherYates(arr, rand) {
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = rand() * (i + 1) | 0;
+      const tmp = arr[i];
+      arr[i] = arr[j];
+      arr[j] = tmp;
+    }
+  }
+  function subMatrix(A, idxs) {
+    return idxs.map((r) => idxs.map((c) => A[r][c]));
+  }
+  function quadForm2(A, v) {
+    const n = v.length;
+    let result = 0;
+    for (let r = 0; r < n; r++) {
+      let Avr = 0;
+      for (let c = 0; c < n; c++) Avr += A[r][c] * v[c];
+      result += v[r] * Avr;
+    }
+    return result;
+  }
+  function modQM(rows, beta, V) {
+    if (!rows.length) return NaN;
+    const times = (row, v) => row.reduce((s, x, j) => s + x * v[j], 0);
+    const half = rows.map((row) => V.map((v) => times(row, v)));
+    const Vinv = matInverse(half.map((h) => rows.map((row) => times(row, h))));
+    return Vinv === null ? NaN : quadForm2(Vinv, rows.map((row) => times(row, beta)));
+  }
+  function free(h, e, exact = []) {
+    const f = h.map((hi) => 1 - hi);
+    for (const [i, x, residual] of exact) {
+      f[i] = x;
+      e[i] = residual;
+    }
+    return f;
+  }
+  function buildFeFit0(X2, yi2, vi) {
+    return function() {
+      const w0 = vi.map((v) => 1 / v);
+      const { beta, vcov: V, rankDeficient: rd, free: exact } = wlsCholesky(X2, yi2, w0);
+      if (rd) return null;
+      const e = yi2.map((y, i) => y - X2[i].reduce((a, xi2, j) => a + xi2 * beta[j], 0));
+      const h = vi.map((v, i) => 1 / v * quadForm2(V, X2[i]));
+      const W2 = w0.reduce((s, wi) => s + wi, 0);
+      return { e, h, free: free(h, e, exact), W: W2 };
+    };
+  }
+  function buildReFitFn(X2, yi2, vi) {
+    return function(tau2) {
+      const w = vi.map((v) => 1 / (v + tau2));
+      const { beta, vcov: V, rankDeficient: rd, free: exact, logDetV } = wlsCholesky(X2, yi2, w);
+      if (rd) return null;
+      const e = yi2.map((y, i) => y - X2[i].reduce((a, xi2, j) => a + xi2 * beta[j], 0));
+      const h = w.map((wi, i) => wi * quadForm2(V, X2[i]));
+      const W2 = w.reduce((s, wi) => s + wi, 0);
+      return { e, h, free: free(h, e, exact), W: W2, vcov: V, logDetV };
+    };
+  }
+  function estimateTau2(X2, yi2, vi, method) {
+    const k = yi2.length, p = X2[0].length, df = k - p;
+    if (df <= 0) return 0;
+    const feFit0 = buildFeFit0(X2, yi2, vi);
+    const reFitFn = buildReFitFn(X2, yi2, vi);
+    if (method === "REML" || method === "EBLUP") return tau2Core_REML(vi, reFitFn, tau2Core_DL(vi, feFit0, df)).tau2;
+    if (method === "ML") return tau2Core_ML(vi, reFitFn, tau2Core_DL(vi, feFit0, df)).tau2;
+    if (method === "PM" || method === "EB" || method === "DLIT")
+      return tau2Core_PM(vi, reFitFn, df, 0).tau2;
+    if (method === "PMM" || method === "GENQM")
+      return tau2Core_PM(vi, reFitFn, chiSquareQuantile(0.5, df), 0).tau2;
+    if (method === "HS") return tau2Core_HS(vi, feFit0, df);
+    if (method === "HSk") return tau2Core_HS(vi, feFit0, df, true);
+    if (method === "SJ") return tau2Core_SJ(vi, yi2, reFitFn, df).tau2;
+    if (method === "SQGENQ") {
+      const a = vi.map((v) => Math.sqrt(1 / v));
+      return tau2Core_GENQ(vi, a, buildReFitFn(X2, yi2, vi.map(Math.sqrt))(0));
+    }
+    if (method === "HE") {
+      return tau2Core_HE(vi, () => buildReFitFn(X2, yi2, vi.map(() => 1))(0), df);
+    }
+    return tau2Core_DL(vi, feFit0, df);
+  }
+  function permTestSync(params) {
+    const {
+      vi,
+      Xf: X2,
+      QM_obs,
+      nPerm = 999,
+      seed = 12345,
+      // fixed seed — reproducible results; not exposed in UI
+      method = "REML",
+      modTests = [],
+      test = "z"
+    } = params;
+    const modRows = params.modRows ?? modTests.map(({ colIdxs }) => (colIdxs ?? []).map((j) => X2[0].map((_, c) => +(c === j))));
+    const yi2 = fromTypical(params.yi);
+    const k = yi2.length;
+    const p = X2[0].length;
+    const pm1 = p - 1;
+    if (k < 2 || p < 2)
+      return { error: `Permutation test requires k \u2265 2 and p \u2265 2 (got k=${k}, p=${p})` };
+    if (!isFinite(QM_obs))
+      return { error: NO_QM };
+    if (method === "GLMM")
+      return { error: "The permutation test is not available with a GLMM" };
+    const omniIdxs = Array.from({ length: pm1 }, (_, j) => j + 1);
+    const nMods = modTests.length;
+    const QM_dist = new Float64Array(nPerm);
+    const modQM_dist = nMods > 0 ? new Float64Array(nPerm * nMods) : new Float64Array(0);
+    const divisor = (X_, w, beta, df) => {
+      if (test === "z") return 1;
+      if (test !== "KH") return df;
+      let rss = 0;
+      for (let i = 0; i < k; i++) {
+        let e = yi2[i];
+        for (let j = 0; j < p; j++) e -= X_[i][j] * beta[j];
+        rss += w[i] * e * e;
+      }
+      return df * withoutNoise(rss) / (k - p);
+    };
+    QM_dist[0] = QM_obs;
+    if (nMods > 0) {
+      const tau2_obs = estimateTau2(X2, yi2, vi, method);
+      const w_obs = vi.map((v) => 1 / (v + tau2_obs));
+      const { beta: b0, vcov: V0, rankDeficient: rd0 } = wlsCholesky(X2, yi2, w_obs);
+      if (!rd0) {
+        for (let m = 0; m < nMods; m++) modQM_dist[m] = modQM(modRows[m], b0, V0) / divisor(X2, w_obs, b0, modRows[m].length);
+      }
+    }
+    if (nPerm <= 1) return { QM_dist, modQM_dist, nPerm, nMods };
+    const rand = mulberry32(seed);
+    const permIdx = Array.from({ length: k }, (_, i) => i);
+    for (let perm = 1; perm < nPerm; perm++) {
+      fisherYates(permIdx, rand);
+      const X_perm = X2.map((_, i) => {
+        const srcRow = X2[permIdx[i]];
+        return [1, ...srcRow.slice(1)];
+      });
+      const tau2_p = estimateTau2(X_perm, yi2, vi, method);
+      const w_p = vi.map((v) => 1 / (v + tau2_p));
+      const { beta, vcov: V, rankDeficient: rd } = wlsCholesky(X_perm, yi2, w_p);
+      if (rd) {
+        QM_dist[perm] = NaN;
+        for (let m = 0; m < nMods; m++) modQM_dist[perm * nMods + m] = NaN;
+        continue;
+      }
+      if (pm1 > 0) {
+        const V22 = subMatrix(V, omniIdxs);
+        const V22inv = matInverse(V22);
+        if (V22inv !== null) {
+          const bMod = omniIdxs.map((j) => beta[j]);
+          QM_dist[perm] = quadForm2(V22inv, bMod) / divisor(X_perm, w_p, beta, pm1);
+        } else {
+          QM_dist[perm] = NaN;
+        }
+      }
+      for (let m = 0; m < nMods; m++) modQM_dist[perm * nMods + m] = modQM(modRows[m], beta, V) / divisor(X_perm, w_p, beta, modRows[m].length);
+    }
+    return { QM_dist, modQM_dist, nPerm, nMods };
+  }
+  function permPval(dist, observed) {
+    if (!isFinite(observed)) return NaN;
+    let n = 0, atLeast2 = 0;
+    for (const x of dist) {
+      if (!Number.isFinite(x)) continue;
+      n++;
+      if (x >= observed - PERM_TOL) atLeast2++;
+    }
+    return atLeast2 / n;
+  }
+  function permModPval({ modQM_dist, nPerm, nMods }, m, observed) {
+    const dist = Float64Array.from({ length: nPerm }, (_, i) => modQM_dist[i * nMods + m]);
+    dist[0] = observed;
+    return permPval(dist, observed);
+  }
+  var NO_QM, PERM_TOL;
+  var init_perm = __esm({
+    "js/stats/perm.js"() {
+      init_linalg();
+      init_utils();
+      init_tau2();
+      NO_QM = "The regression has no test of its moderators, so there is nothing to compare the permutations with";
+      PERM_TOL = Math.sqrt(Number.EPSILON);
     }
   });
 
@@ -8854,9 +9064,38 @@ var App = (() => {
     return [...designs.values()];
   }
   function regress(X2, y, w) {
+    networkWork.size += X2[0].length ** 3;
     const { beta, vcov, rankDeficient, free: free2 } = wls(X2, y, w);
     if (rankDeficient) return null;
     return { beta, vcov, free: free2, Q: y.reduce((s, yi2, i) => s + w[i] * (yi2 - dot4(X2[i], beta)) ** 2, 0) };
+  }
+  function crossProducts(X2, at, w) {
+    const sums = X2[0].map(() => Array(X2[0].length).fill(0));
+    X2.forEach((row, i) => {
+      for (const j of at[i]) for (const l of at[i]) if (l >= j) sums[j][l] += w[i] * row[j] * row[l];
+    });
+    sums.forEach((row, j) => {
+      for (let l = 0; l < j; l++) row[l] = sums[l][j];
+    });
+    return sums;
+  }
+  function sparseFit(X2, at, y, w, invert = matInverse) {
+    networkWork.size += X2[0].length ** 3;
+    const vcov = invert(crossProducts(X2, at, w)), XWy = timesEffects(X2, at, w, y);
+    return vcov && { beta: vcov.map((row) => dot4(row, XWy)), vcov };
+  }
+  function sparseTypical(X2, at, w, vcov) {
+    const c = w.reduce((s, w2, i) => s + w2 * (1 - w2 * quadratic(X2[i], at[i], vcov)), 0);
+    return c > 0 ? (X2.length - X2[0].length) / c : NaN;
+  }
+  function regressions(X2, y, w) {
+    if (isUneven(w)) return (b) => regress(X2.map((row) => without(row, b)), y, w);
+    const at = filled(X2), XWX = crossProducts(X2, at, w), XWy = timesEffects(X2, at, w, y);
+    return (b) => {
+      networkWork.size += (XWX.length - 1) ** 3;
+      const vcov = matInverse(without(XWX, b).map((row) => without(row, b))), right = without(XWy, b);
+      return vcov && { beta: vcov.map((row) => dot4(row, right)), vcov };
+    };
   }
   function qProfileInterval(X2, y, v, df, alpha, typical) {
     if (!(typical > 0 && typical < Infinity)) return [NaN, NaN];
@@ -8869,6 +9108,15 @@ var App = (() => {
     const { lower, upper, empty: empty2 } = qProfileLimits(Q, df, alpha, typical);
     return failed ? [NaN, NaN] : empty2 ? [0, 0] : [lower, upper];
   }
+  function networkModel(studies) {
+    const treatments = treatmentsOf(studies), t = treatments.length, numberOf = new Map(treatments.map((name, i) => [name, i]));
+    const sets = studies.map((s) => s.arms.map((a) => numberOf.get(a.treatment))), k = studies.length, designs = designsOf(sets);
+    const parts = partsOf(sets, t).map((p) => p.map((i) => treatments[i]));
+    if (parts.length > 1) return noNetwork(`The network has ${parts.length} separate parts, and no study connects them. ${parts.map((p, i) => `Part ${i + 1}: ${p.join(", ")}.`).join(" ")}`, { treatments, parts, k, designs });
+    const blocks = studies.map((s) => independentEffects(s, numberOf)), y = blocks.flatMap((b) => b.y), v = blocks.flatMap((b) => b.v), X2 = designMatrix(blocks, upTo(t));
+    const X0 = X2.map((row) => row.slice(1)), w0 = v.map((x) => 1 / x), Z = separateHeavy(X0, w0)?.Z ?? X0, effects = y.length;
+    return { treatments, parts, k, designs, sets, blocks, X: X2, Z, y, v, w0, effects, df: effects - (t - 1) };
+  }
   function networkMeta(studies, { method = "REML", ciMethod = "normal", alpha = 0.05 } = {}) {
     if (!METHODS.includes(method)) return noNetwork(`The \u03C4\xB2 estimator of a network must be ${METHODS.slice(0, -1).join(", ")} or ${METHODS.at(-1)} (got "${method}").`);
     if (!CI_METHODS.includes(ciMethod)) return noNetwork(`The confidence intervals of a network must be "normal" or "t" (got "${ciMethod}").`);
@@ -8880,24 +9128,20 @@ var App = (() => {
       const positive = (v2) => Number.isFinite(v2) && v2 > 0, complete = variances ? arms.every((a) => arms.every((b) => a === b || positive(variances[a.index]?.[b.index]))) : arms.every((a) => positive(a.vi));
       if (arms.length < 2 || !complete || !arms.every((a) => Number.isFinite(a.yi))) return noNetwork(`Study "${study}" cannot be used: it needs at least two arms with complete data.`);
     }
-    const treatments = treatmentsOf(studies), t = treatments.length, numberOf = new Map(treatments.map((name, i) => [name, i]));
-    const sets = studies.map((s) => s.arms.map((a) => numberOf.get(a.treatment))), k = studies.length, designs = designsOf(sets);
-    const parts = partsOf(sets, t).map((p) => p.map((i) => treatments[i]));
-    if (parts.length > 1) return noNetwork(`The network has ${parts.length} separate parts, and no study connects them. ${parts.map((p, i) => `Part ${i + 1}: ${p.join(", ")}.`).join(" ")}`, { treatments, parts, k, designs });
-    const direct = matrix(t, t, () => 0);
+    const model = networkModel(studies), { treatments, parts, k, designs, sets, blocks, X: X2, Z, y, v, w0, effects, df } = model, t = treatments.length;
+    if (model.error) return model;
+    const tooExtreme = () => noNetwork(TOO_EXTREME, { treatments, parts, k, designs }), direct = matrix(t, t, () => 0);
     for (const set of sets) for (const a of set) for (const b of set) if (a !== b) direct[a][b]++;
-    const blocks = studies.map((s) => independentEffects(s, numberOf)), y = blocks.flatMap((b) => b.y), v = blocks.flatMap((b) => b.v);
-    const X2 = designMatrix(blocks, upTo(t));
-    const X0 = X2.map((row) => row.slice(1)), w0 = v.map((x) => 1 / x), Z = separateHeavy(X0, w0)?.Z ?? X0, effects = y.length, df = effects - (t - 1), tooExtreme = () => noNetwork("The network could not be calculated: the numbers are too extreme.", { treatments, parts, k, designs });
     const found = tau2_metaReg(y, v, Z, method), { tau2 } = found;
     const fixed = regress(Z, y, w0);
     if (!fixed) return tooExtreme();
     const typical = df > 0 ? typicalVariance2(w0, Z, fixed.vcov, fixed.free) : NaN, Q = df > 0 ? fixed.Q : 0;
     const tauCI = df > 0 && found.converged ? qProfileInterval(Z, y, v, df, alpha, typical) : [NaN, NaN];
-    const w = v.map((x) => 1 / (x + tau2)), est = matrix(t, t, () => 0), se2 = matrix(t, t, () => 0);
+    const w = v.map((x) => 1 / (x + tau2)), est = matrix(t, t, () => 0), se2 = matrix(t, t, () => 0), cov = Array.from({ length: t }, () => []);
+    const against = regressions(X2, y, w);
     let theta, vcov;
     for (let b = 0; b < t; b++) {
-      const fit2 = regress(X2.map((row) => without(row, b)), y, w);
+      const fit2 = against(b);
       if (!fit2) return tooExtreme();
       const effect = withZero(fit2.beta, b), variance = withZero(fit2.vcov.map((row, i) => row[i]), b);
       if (b === 0) {
@@ -8908,6 +9152,7 @@ var App = (() => {
         est[a][b] = effect[a];
         est[b][a] = -effect[a];
         se2[a][b] = se2[b][a] = Math.sqrt(variance[a]);
+        cov[a][b] = withZero(fit2.vcov[a - 1], b);
       }
     }
     if (![tau2, Q, ...est.flat()].every(Number.isFinite) || !se2.every((row, a) => row.every((x, b) => a === b || Number.isFinite(x) && x > 0))) return tooExtreme();
@@ -8924,6 +9169,7 @@ var App = (() => {
       vcov,
       est,
       se: se2,
+      cov,
       tau2,
       tau2Boundary: tau2 === 0,
       convergence: { converged: found.converged, iters: found.iters, maxIters: found.maxIters, reason: found.converged ? null : "max_iters", source: "tau2_" + method },
@@ -8957,32 +9203,175 @@ var App = (() => {
       k: res.direct[a]?.[b] ?? NaN
     };
   }
+  function networkContributions(res) {
+    if (res.error) return { error: res.error, studies: [], share: [] };
+    const t = res.treatments.length, share = matrix(t, t, () => res.blocks.map(() => NaN));
+    const roots = res.blocks.map(({ v }) => v.map((x) => 1 / Math.sqrt(x + res.tau2)));
+    for (let a = 0; a < t; a++) for (let b = 0; b < a; b++) {
+      const g = res.cov[a][b], se2 = res.se[a][b];
+      share[a][b] = share[b][a] = res.blocks.map(({ set, C }, s) => C.reduce((sum2, x, i) => sum2 + (roots[s][i] * (x.reduce((d, c, j) => d + c * g[set[j]], 0) / se2)) ** 2, 0));
+      if (!(Math.abs(share[a][b].reduce((sum2, x) => sum2 + x, 0) - 1) < 1e-6)) return { error: "The contributions of the studies could not be calculated: the numbers are too extreme.", studies: [], share: [] };
+    }
+    return { studies: res.blocks.map((b) => b.study), share };
+  }
   function fitted2(X2, y, w) {
+    if (!isUneven(w)) {
+      const at = filled(X2), fit3 = sparseFit(X2, at, y, w);
+      if (!fit3) return null;
+      const values = X2.map((row, i) => predicted(row, at[i], fit3.beta));
+      return { values, Q: y.reduce((s, yi2, i) => s + w[i] * (yi2 - values[i]) ** 2, 0), typical: y.length > X2[0].length ? sparseTypical(X2, at, w, fit3.vcov) : NaN };
+    }
     const Z = separateHeavy(X2, w)?.Z ?? X2, fit2 = regress(Z, y, w);
     return fit2 && { values: Z.map((row) => dot4(row, fit2.beta)), Q: fit2.Q, typical: y.length > Z[0].length ? typicalVariance2(w, Z, fit2.vcov, fit2.free) : NaN };
   }
+  function fitDesigns(groups, tau2) {
+    const own = groups.map((g) => g.df ? fitted2(g.X, g.y, g.v.map((x) => 1 / (x + tau2))) : { values: g.y, Q: 0, typical: NaN });
+    return own.every(Boolean) ? own : null;
+  }
+  function betweenDesigns(groups, own, treatments, tau2) {
+    const w = groups.flatMap((g) => g.v.map((x) => 1 / (x + tau2))), network = fitted2(groups.flatMap((g) => designMatrix(g.blocks, treatments.slice(1))), groups.flatMap((g) => g.y), w), values = own.flatMap((f) => f.values);
+    return network && total(w.map((w2, i) => w2 * (values[i] - network.values[i]) ** 2));
+  }
   function designTests({ blocks, designs, treatments, df }) {
-    const p = (Q, df2) => df2 > 0 ? 1 - chiSquareCDF(Q, df2) : NaN, sum2 = (list) => list.reduce((s, x) => s + x, 0), others = upTo(treatments.length).slice(1);
-    const groups = designs.map((d) => {
-      const own = d.studies.map((i) => blocks[i]), X2 = designMatrix(own, d.treatments.slice(1));
-      return { X: X2, all: designMatrix(own, others), y: own.flatMap((b) => b.y), v: own.flatMap((b) => b.v), df: X2.length - X2[0].length };
-    });
-    const y = groups.flatMap((g) => g.y), v = groups.flatMap((g) => g.v), all = groups.flatMap((g) => g.all), dfWithin = sum2(groups.map((g) => g.df)), dfBetween = df - dfWithin;
+    const groups = designGroups(blocks, designs), dfWithin = total(groups.map((g) => g.df)), dfBetween = df - dfWithin;
     const at = (tau22) => {
-      const weights = (v2) => v2.map((x) => 1 / (x + tau22)), own = groups.map((g) => g.df ? fitted2(g.X, g.y, weights(g.v)) : { values: g.y, Q: 0 }), network = fitted2(all, y, weights(v));
-      if (!network || own.some((f) => !f)) return null;
-      const values = own.flatMap((f) => f.values);
-      return { own, within: sum2(own.map((f) => f.Q)), between: dfBetween > 0 ? sum2(weights(v).map((w, i) => w * (values[i] - network.values[i]) ** 2)) : 0 };
+      const own = fitDesigns(groups, tau22), between3 = own && betweenDesigns(groups, own, upTo(treatments.length), tau22);
+      return between3 === null ? null : { own, within: total(own.map((f) => f.Q)), between: dfBetween > 0 ? between3 : 0 };
     };
     const fixed = at(0);
     if (!fixed) return null;
-    const tau2 = dfWithin > 0 ? Math.max(0, (fixed.within - dfWithin) / sum2(groups.map((g, i) => g.df ? g.df / fixed.own[i].typical : 0))) : 0, random = tau2 > 0 ? at(tau2) : fixed;
+    const tau2 = dfWithin > 0 ? Math.max(0, (fixed.within - dfWithin) / total(groups.map((g, i) => g.df ? g.df / fixed.own[i].typical : 0))) : 0, random = tau2 > 0 ? at(tau2) : fixed;
     if (!random || ![fixed.within, fixed.between, tau2, random.between].every(Number.isFinite)) return null;
     const between2 = dfBetween > 0 ? null : "one_design";
     return {
-      within: { Q: fixed.within, df: dfWithin, p: p(fixed.within, dfWithin), reason: dfWithin > 0 ? null : "one_study" },
-      between: { Q: fixed.between, df: dfBetween, p: p(fixed.between, dfBetween), reason: between2 },
-      random: { Q: random.between, df: dfBetween, p: p(random.between, dfBetween), tau2, reason: between2 }
+      within: { Q: fixed.within, df: dfWithin, p: pOfQ(fixed.within, dfWithin), reason: dfWithin > 0 ? null : "one_study" },
+      between: { Q: fixed.between, df: dfBetween, p: pOfQ(fixed.between, dfBetween), reason: between2 },
+      random: { Q: random.between, df: dfBetween, p: pOfQ(random.between, dfBetween), tau2, reason: between2 }
+    };
+  }
+  function networkDesigns(res) {
+    if (res.error) return { error: res.error, designs: [] };
+    const groups = designGroups(res.blocks, res.designs), own = fitDesigns(groups, 0), none = { Q: NaN, df: NaN, p: NaN };
+    if (!own || !own.every((f) => Number.isFinite(f.Q))) return { error: "Q of the designs could not be calculated: the numbers are too extreme.", designs: [] };
+    const dfBetween = (designs, parts) => total(designs.map((d) => d.treatments.length - 1)) - total(parts.map((p) => p.length - 1)), all = dfBetween(groups, [res.treatments]);
+    const withoutDesign = (rest, parts) => {
+      if (!rest.length) return { ...none, reason: "only_design" };
+      const df = dfBetween(rest.map((i) => groups[i]), parts);
+      if (df === all) return { ...none, reason: "same_df" };
+      if (df === 0) return { Q: 0, df, p: NaN, reason: "nothing_left" };
+      const Q = parts.map((part) => {
+        const inside = rest.filter((i) => part.includes(groups[i].treatments[0])), of = (list) => inside.map((i) => list[i]);
+        return dfBetween(of(groups), [part]) ? betweenDesigns(of(groups), of(own), part, 0) ?? NaN : 0;
+      });
+      return Number.isFinite(total(Q)) ? { Q: total(Q), df, p: pOfQ(total(Q), df), reason: null } : { ...none, reason: "extreme" };
+    };
+    return {
+      designs: res.designs.map(({ treatments, k }, d) => {
+        const rest = upTo(groups.length).filter((i) => i !== d), left = new Set(rest.flatMap((i) => groups[i].treatments)), parts = partsOf(rest.map((i) => groups[i].treatments), res.treatments.length).filter((p) => left.has(p[0]));
+        const { Q } = own[d], { df } = groups[d];
+        return { treatments, k, within: { Q, df, p: pOfQ(Q, df), reason: df ? null : "one_study" }, without: withoutDesign(rest, parts), lost: treatments.filter((t) => !left.has(t)), parts };
+      })
+    };
+  }
+  function inverseOf(L) {
+    const p = L.length, left = filled(L.map((row, i) => Array.from(row, (x2, j) => j < i ? x2 : 0))), below = L.map(() => []), inverse = L.map(() => Array(p).fill(0)), x = new Float64Array(p);
+    left.forEach((list, i) => {
+      for (const j of list) below[j].push(i);
+    });
+    for (let c = 0; c < p; c++) {
+      x.fill(0);
+      x[c] = 1;
+      for (let i = c; i < p; i++) {
+        let s = x[i];
+        const row = L[i];
+        for (const j of left[i]) s -= row[j] * x[j];
+        x[i] = s / row[i];
+      }
+      for (let i = p - 1; i >= 0; i--) {
+        let s = x[i];
+        for (const j of below[i]) s -= L[j][i] * x[j];
+        x[i] = s / L[i][i];
+        inverse[i][c] = x[i];
+      }
+    }
+    return inverse;
+  }
+  function sparseModel(y, v, X2, w0, df, method) {
+    const at = filled(X2), centred = X2.every((row) => Math.abs(row[0] / X2[0][0] - 1) < 1e-12) ? fromTypical(y) : y;
+    const forTau2 = (w) => {
+      const f = sparseFit(X2, at, centred, w, (A) => {
+        const L = cholFactor(A);
+        return L ? inverseOf(L) : matInverse(A);
+      });
+      return f && { e: centred.map((y2, i) => y2 - predicted(X2[i], at[i], f.beta)), free: X2.map((row, i) => 1 - w[i] * quadratic(row, at[i], f.vcov)), W: w.reduce((s, x) => s + x, 0), vcov: f.vcov };
+    };
+    const random = (tau2) => forTau2(v.map((x) => 1 / (x + tau2))), moments = () => tau2Core_DL(v, () => forTau2(w0), df);
+    const found = df <= 0 ? { tau2: 0, converged: true } : method === "REML" ? tau2Core_REML(v, random, moments()) : method === "ML" ? tau2Core_ML(v, random, moments()) : method === "PM" ? tau2Core_PM(v, random, df) : { tau2: moments(), converged: true };
+    const fixed = sparseFit(X2, at, y, w0);
+    if (!fixed) return null;
+    return { found, Q: y.reduce((s, yi2, i) => s + w0[i] * (yi2 - predicted(X2[i], at[i], fixed.beta)) ** 2, 0), typical: df > 0 ? sparseTypical(X2, at, w0, fixed.vcov) : NaN };
+  }
+  function lightEstimates(X2, y, w) {
+    const t = X2[0].length, information = X2[0].map((_, j) => X2.reduce((s, row, i) => s + w[i] * row[j] ** 2, 0)), base = information.indexOf(Math.max(...information));
+    const basis = isUneven(w) ? separateHeavy(X2.map((row) => without(row, base)), w) : null;
+    if (basis) {
+      const fit2 = sparseFit(basis.Z, filled(basis.Z), y, w), rows = [...basis.T.slice(0, base), Array(t - 1).fill(0), ...basis.T.slice(base)], of = (a, b) => rows[a].map((x, j) => x - rows[b][j]);
+      return fit2 && { est: (a, b) => dot4(of(a, b), fit2.beta), se: (a, b) => {
+        const c = of(a, b);
+        return Math.sqrt(dot4(c, fit2.vcov.map((row) => dot4(row, c))));
+      } };
+    }
+    const at = filled(X2), all = crossProducts(X2, at, w), against = (b) => {
+      networkWork.size += (t - 1) ** 3;
+      return cholFactor(without(all, b).map((row) => without(row, b)));
+    }, L = against(base);
+    if (!L) return null;
+    const effects = withZero(cholSolveVec(L, without(timesEffects(X2, at, w, y), base)), base);
+    return {
+      est: (a, b) => effects[a] - effects[b],
+      se: (a, b) => {
+        const [c, other] = information[a] > information[b] ? [a, b] : [b, a], L2 = against(c), unit = without(upTo(t).map((j) => +(j === other)), c);
+        return L2 ? Math.sqrt(cholSolveVec(L2, unit)[unit.indexOf(1)]) : NaN;
+      }
+    };
+  }
+  function refit(studies, method) {
+    const model = networkModel(studies);
+    if (model.error) return model;
+    const { treatments, parts, k, designs, blocks, X: X2, Z, y, v, w0, df } = model, tooExtreme = () => noNetwork(TOO_EXTREME, { treatments, parts, k, designs });
+    const withHeavy = () => {
+      const fixed = regress(Z, y, w0);
+      return fixed && { found: tau2_metaReg(y, v, Z, method), Q: fixed.Q, typical: df > 0 ? typicalVariance2(w0, Z, fixed.vcov, fixed.free) : NaN };
+    };
+    const fit2 = isUneven(w0) ? withHeavy() : sparseModel(y, v, Z, w0, df, method);
+    if (!fit2) return tooExtreme();
+    const { found: { tau2, converged }, Q, typical } = fit2, estimates = lightEstimates(X2, y, v.map((x) => 1 / (x + tau2)));
+    if (!estimates || !Number.isFinite(tau2) || df > 0 && !Number.isFinite(Q)) return tooExtreme();
+    return { treatments, parts, df, blocks, designs, converged, tau2, I2: df > 0 ? 100 * tau2 / (tau2 + typical) : NaN, ...estimates };
+  }
+  function networkLeaveOneOut(res, studies) {
+    if (res.error) return { error: res.error, reason: null, studies: [] };
+    if (studies.length !== res.k || studies.some((s, i) => s.study !== res.blocks[i].study)) return { error: "These are not the studies of this network.", reason: null, studies: [] };
+    if (res.k === 1) return { reason: "one_study", studies: [] };
+    const numberOf = new Map(res.treatments.map((name, i) => [name, i])), noTest = { Q: NaN, df: NaN, p: NaN, tau2: NaN, reason: "extreme" };
+    return {
+      reason: null,
+      studies: studies.map((left, i) => {
+        const m = refit(studies.filter((_, j) => j !== i), res.method), place = new Map(m.treatments.map((name, j) => [numberOf.get(name), j]));
+        const base = { study: left.study, k: res.k - 1, df: m.df, lost: upTo(res.treatments.length).filter((a) => !place.has(a)), parts: m.parts.map((p) => p.map((name) => numberOf.get(name)).sort((a, b) => a - b)) };
+        const none = (reason) => ({ ...base, tau2: NaN, I2: NaN, random: { ...noTest, reason: null }, largest: { a: null, b: null, from: NaN, to: NaN, seTo: NaN, change: NaN }, reason });
+        if (m.error) return none(m.parts.length > 1 ? "parts" : "extreme");
+        if (!m.converged) return none("no_convergence");
+        const order = [...place.keys()].sort((a, b) => a - b);
+        const changes = order.flatMap((a, x) => order.slice(x + 1).map((b) => {
+          const to = m.est(place.get(a), place.get(b));
+          return { a, b, to, change: (to - res.est[a][b]) / res.se[a][b] };
+        }));
+        const most = changes.reduce((x, c) => Math.max(x, Math.abs(c.change)), 0), largest2 = changes.find((c) => Math.abs(c.change) >= most - EQUAL_CHANGE * Math.max(1, most));
+        const seTo = largest2 ? m.se(place.get(largest2.a), place.get(largest2.b)) : NaN;
+        if (!Number.isFinite(most) || !(seTo > 0 && seTo < Infinity) || m.df > 0 && !Number.isFinite(m.I2)) return none("extreme");
+        return { ...base, tau2: m.tau2, I2: m.I2, random: designTests(m)?.random ?? noTest, largest: { a: largest2.a, b: largest2.b, from: res.est[largest2.a][largest2.b], to: largest2.to, seTo, change: largest2.change }, reason: null };
+      })
     };
   }
   function directEvidence({ blocks, tau2 }, a, b) {
@@ -9077,6 +9466,55 @@ var App = (() => {
     const ranking = res.est.map((row, a) => ({ treatment: a, score: row.reduce((s, est, b) => b === a ? s : s + upperTail(res, (smallIsGood ? est : -est) / res.se[a][b]), 0) / others }));
     return { smallIsGood, ranking: ranking.sort((p, q) => rounded(q.score) - rounded(p.score) || p.treatment - q.treatment) };
   }
+  function jointDistribution({ blocks, tau2, treatments: { length: t }, est, se: se2 }) {
+    const X2 = designMatrix(blocks, upTo(t).slice(1)), w = blocks.flatMap((b) => b.v.map((v) => 1 / (v + tau2))), { Z, T } = separateHeavy(X2, w) ?? { Z: X2, T: matrix(t - 1, t - 1, (i, j) => +(i === j)) };
+    const fit2 = regress(Z, blocks.flatMap((b) => b.y), w), L = fit2 && cholFactor(fit2.vcov);
+    if (!L) return null;
+    const columns = transpose(L.map((row) => Array.from(row))), centre = [0, ...T.map((row) => dot4(row, fit2.beta))], factor = [Array(t - 1).fill(0), ...T.map((row) => columns.map((c) => dot4(row, c)))];
+    const rounding = upTo(t).map((a) => Number.EPSILON * Math.max(Math.abs(centre[a]), ...factor[a].map(Math.abs)));
+    const fits = (a, b) => Math.max(rounding[a], rounding[b]) < 0.01 * se2[a][b] && Math.abs((centre[a] - centre[b] - est[a][b]) / se2[a][b]) < 1e-6 && Math.abs(Math.hypot(...factor[a].map((x, j) => (x - factor[b][j]) / se2[a][b])) - 1) < 1e-6;
+    return upTo(t).every((a) => upTo(a).every((b) => fits(a, b))) ? { centre, factor } : null;
+  }
+  function networkRanks(res, smallIsGood) {
+    const { error, smallIsGood: direction } = networkRanking(res, smallIsGood), none = (error2) => ({ error: error2, smallIsGood: direction, draws: 0, ranks: [] });
+    if (error) return none(error);
+    const joint = jointDistribution(res), t = res.treatments.length, p = t - 1;
+    if (!joint) return none("The probabilities of the ranks could not be calculated: the numbers are too extreme.");
+    const random = mulberry32(RANK_SEED);
+    let spare = NaN;
+    const normal = () => {
+      if (!Number.isNaN(spare)) {
+        const x = spare;
+        spare = NaN;
+        return x;
+      }
+      const r = Math.sqrt(-2 * Math.log(1 - random())), angle = 2 * Math.PI * random();
+      spare = r * Math.sin(angle);
+      return r * Math.cos(angle);
+    };
+    const shape = res.df / 2 + (res.df === 1), d = shape - 1 / 3, c = 1 / Math.sqrt(9 * d);
+    const chi = () => {
+      for (; ; ) {
+        const x = normal(), v = (1 + c * x) ** 3;
+        if (v > 0 && Math.log(1 - random()) < x * x / 2 + d * (1 - v + Math.log(v))) return Math.sqrt(2 * d * v * (res.df === 1 ? (1 - random()) ** 2 : 1) / res.df);
+      }
+    };
+    const sign = smallIsGood ? 1 : -1, centre = Float64Array.from(joint.centre, (x) => sign * x), factor = Float64Array.from(joint.factor.flat(), (x) => sign * x);
+    const z = new Float64Array(p), value = new Float64Array(t), better = new Int32Array(t), counts = matrix(t, t, () => 0), isT = res.dist === "t";
+    for (let draw = 0; draw < RANK_DRAWS; draw++) {
+      for (let j = 0; j < p; j++) z[j] = normal();
+      const scale = isT ? chi() : 1;
+      for (let a = 0; a < t; a++) {
+        let x = scale * centre[a];
+        for (let j = 0; j < p; j++) x += factor[a * p + j] * z[j];
+        value[a] = x;
+      }
+      better.fill(0);
+      for (let a = 1; a < t; a++) for (let b = 0; b < a; b++) better[value[b] < value[a] ? a : b]++;
+      for (let a = 0; a < t; a++) counts[a][better[a]]++;
+    }
+    return { smallIsGood, draws: RANK_DRAWS, ranks: counts.map((row) => row.map((n) => n / RANK_DRAWS)) };
+  }
   function networkFunnel(res, { comparisons: choice = "reference", reference = 0 } = {}) {
     const noTest = { k: NaN, points: NaN, est: NaN, se: NaN, t: NaN, df: NaN, p: NaN, slope: NaN, reason: null };
     const none = (error) => ({ error, choice, reference: choice === "all" ? null : reference, points: [], comparisons: [], counts: { studies: NaN, points: NaN, comparisons: NaN, alone: NaN }, test: noTest });
@@ -9149,14 +9587,16 @@ var App = (() => {
     if (Number.isNaN(test.se) && Number.isFinite(test.est)) return { reason: "no_variance" };
     return Object.values(test).every(Number.isFinite) ? test : { reason: "extreme" };
   }
-  var dot4, matrix, isBlank2, NETWORK_INPUTS, isMean, COUNTS, placeOf, treatmentsOf, NO_STUDY, NETWORK_EFFECTS, NETWORK_RATIOS, NO_STUDY_EFFECTS, LIMITS, above, atLeast, EFFECT_NAMES, isEmpty, Z95, studyContrasts, transpose, pairVariance, designMatrix, upTo, without, withZero, METHODS, CI_METHODS, noNetwork, upperTail, LEAST_INDIRECT;
+  var dot4, matrix, isBlank2, NETWORK_INPUTS, isMean, COUNTS, placeOf, treatmentsOf, NO_STUDY, NETWORK_EFFECTS, NETWORK_RATIOS, NO_STUDY_EFFECTS, LIMITS, above, atLeast, EFFECT_NAMES, isEmpty, Z95, studyContrasts, transpose, pairVariance, designMatrix, upTo, networkWork, isUneven, filled, timesEffects, predicted, quadratic, without, withZero, METHODS, CI_METHODS, noNetwork, TOO_EXTREME, upperTail, pOfQ, total, designGroups, EQUAL_CHANGE, LEAST_INDIRECT, RANK_DRAWS, RANK_SEED;
   var init_network = __esm({
     "js/stats/network.js"() {
       init_utils();
       init_constants();
       init_linalg();
       init_regression();
+      init_tau2();
       init_robust();
+      init_perm();
       init_pubbias();
       dot4 = (a, b) => {
         let s = 0;
@@ -9210,6 +9650,26 @@ var App = (() => {
         return C.map((row) => at.map((j) => j < 0 ? 0 : row[j]));
       });
       upTo = (n) => Array.from({ length: n }, (_, i) => i);
+      networkWork = { size: 0 };
+      isUneven = (w) => !(Math.max(...w) <= UNEVEN * Math.min(...w));
+      filled = (X2) => X2.map((row) => row.flatMap((x, j) => x === 0 ? [] : [j]));
+      timesEffects = (X2, at, w, y) => {
+        const sums = Array(X2[0].length).fill(0);
+        X2.forEach((row, i) => {
+          for (const j of at[i]) sums[j] += w[i] * row[j] * y[i];
+        });
+        return sums;
+      };
+      predicted = (row, at, beta) => {
+        let s = 0;
+        for (const j of at) s += row[j] * beta[j];
+        return s;
+      };
+      quadratic = (row, at, V) => {
+        let s = 0;
+        for (const j of at) s += row[j] * predicted(row, at, V[j]);
+        return s;
+      };
       without = (row, j) => row.filter((_, i) => i !== j);
       withZero = (row, j) => [...row.slice(0, j), 0, ...row.slice(j)];
       METHODS = ["REML", "ML", "DL", "PM"];
@@ -9227,6 +9687,7 @@ var App = (() => {
         vcov: [],
         est: [],
         se: [],
+        cov: [],
         tau2: NaN,
         tau2Boundary: false,
         convergence: null,
@@ -9246,8 +9707,18 @@ var App = (() => {
         blocks: [],
         ...more
       });
+      TOO_EXTREME = "The network could not be calculated: the numbers are too extreme.";
       upperTail = (res, x) => res.dist === "t" ? tCDF(-x, res.df) : normalSF(x);
+      pOfQ = (Q, df) => df > 0 ? 1 - chiSquareCDF(Q, df) : NaN;
+      total = (list) => list.reduce((s, x) => s + x, 0);
+      designGroups = (blocks, designs) => designs.map(({ treatments, studies }) => {
+        const own = studies.map((i) => blocks[i]), X2 = designMatrix(own, treatments.slice(1));
+        return { blocks: own, treatments, X: X2, y: own.flatMap((b) => b.y), v: own.flatMap((b) => b.v), df: X2.length - X2[0].length };
+      });
+      EQUAL_CHANGE = 1e-7;
       LEAST_INDIRECT = Math.sqrt(Number.EPSILON);
+      RANK_DRAWS = 1e5;
+      RANK_SEED = 12345;
     }
   });
 
@@ -9256,7 +9727,7 @@ var App = (() => {
     const df = studies.length - 2;
     const W2 = studies.reduce((acc, d) => acc + 1 / (d.vi + full.tau2), 0);
     return studies.map((study, idx) => {
-      const rest = studies.filter((_, i) => i !== idx), tau2_loo = estimateTau2(rest, method);
+      const rest = studies.filter((_, i) => i !== idx), tau2_loo = estimateTau22(rest, method);
       let W_l = 0, WY_l = 0, S1 = 0, S2 = 0;
       for (const d of rest) {
         const v = Math.max(d.vi, MIN_VAR), w = 1 / Math.max(d.vi + tau2_loo, MIN_VAR);
@@ -9518,7 +9989,7 @@ var App = (() => {
   function clesOf(type, m) {
     return Object.hasOwn(CLES_TYPES, type) ? { ...clES(m.RE, [m.ciLow, m.ciHigh]), rough: CLES_TYPES[type] } : null;
   }
-  function estimateTau2(studies, method) {
+  function estimateTau22(studies, method) {
     const r = (TAU2_FN[method] ?? TAU2_FN.DL)(studies, null);
     return typeof r === "object" ? r.tau2 : r;
   }
@@ -10183,201 +10654,6 @@ var App = (() => {
     }
   });
 
-  // js/stats/perm.js
-  function mulberry32(seed) {
-    let s = seed >>> 0;
-    return function() {
-      s = s + 1831565813 >>> 0;
-      let t = Math.imul(s ^ s >>> 15, 1 | s);
-      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
-      return ((t ^ t >>> 14) >>> 0) / 4294967296;
-    };
-  }
-  function fisherYates(arr, rand) {
-    for (let i = arr.length - 1; i > 0; i--) {
-      const j = rand() * (i + 1) | 0;
-      const tmp = arr[i];
-      arr[i] = arr[j];
-      arr[j] = tmp;
-    }
-  }
-  function subMatrix(A, idxs) {
-    return idxs.map((r) => idxs.map((c) => A[r][c]));
-  }
-  function quadForm2(A, v) {
-    const n = v.length;
-    let result = 0;
-    for (let r = 0; r < n; r++) {
-      let Avr = 0;
-      for (let c = 0; c < n; c++) Avr += A[r][c] * v[c];
-      result += v[r] * Avr;
-    }
-    return result;
-  }
-  function modQM(rows, beta, V) {
-    if (!rows.length) return NaN;
-    const times = (row, v) => row.reduce((s, x, j) => s + x * v[j], 0);
-    const half = rows.map((row) => V.map((v) => times(row, v)));
-    const Vinv = matInverse(half.map((h) => rows.map((row) => times(row, h))));
-    return Vinv === null ? NaN : quadForm2(Vinv, rows.map((row) => times(row, beta)));
-  }
-  function free(h, e, exact = []) {
-    const f = h.map((hi) => 1 - hi);
-    for (const [i, x, residual] of exact) {
-      f[i] = x;
-      e[i] = residual;
-    }
-    return f;
-  }
-  function buildFeFit0(X2, yi2, vi) {
-    return function() {
-      const w0 = vi.map((v) => 1 / v);
-      const { beta, vcov: V, rankDeficient: rd, free: exact } = wlsCholesky(X2, yi2, w0);
-      if (rd) return null;
-      const e = yi2.map((y, i) => y - X2[i].reduce((a, xi2, j) => a + xi2 * beta[j], 0));
-      const h = vi.map((v, i) => 1 / v * quadForm2(V, X2[i]));
-      const W2 = w0.reduce((s, wi) => s + wi, 0);
-      return { e, h, free: free(h, e, exact), W: W2 };
-    };
-  }
-  function buildReFitFn(X2, yi2, vi) {
-    return function(tau2) {
-      const w = vi.map((v) => 1 / (v + tau2));
-      const { beta, vcov: V, rankDeficient: rd, free: exact, logDetV } = wlsCholesky(X2, yi2, w);
-      if (rd) return null;
-      const e = yi2.map((y, i) => y - X2[i].reduce((a, xi2, j) => a + xi2 * beta[j], 0));
-      const h = w.map((wi, i) => wi * quadForm2(V, X2[i]));
-      const W2 = w.reduce((s, wi) => s + wi, 0);
-      return { e, h, free: free(h, e, exact), W: W2, vcov: V, logDetV };
-    };
-  }
-  function estimateTau22(X2, yi2, vi, method) {
-    const k = yi2.length, p = X2[0].length, df = k - p;
-    if (df <= 0) return 0;
-    const feFit0 = buildFeFit0(X2, yi2, vi);
-    const reFitFn = buildReFitFn(X2, yi2, vi);
-    if (method === "REML" || method === "EBLUP") return tau2Core_REML(vi, reFitFn, tau2Core_DL(vi, feFit0, df)).tau2;
-    if (method === "ML") return tau2Core_ML(vi, reFitFn, tau2Core_DL(vi, feFit0, df)).tau2;
-    if (method === "PM" || method === "EB" || method === "DLIT")
-      return tau2Core_PM(vi, reFitFn, df, 0).tau2;
-    if (method === "PMM" || method === "GENQM")
-      return tau2Core_PM(vi, reFitFn, chiSquareQuantile(0.5, df), 0).tau2;
-    if (method === "HS") return tau2Core_HS(vi, feFit0, df);
-    if (method === "HSk") return tau2Core_HS(vi, feFit0, df, true);
-    if (method === "SJ") return tau2Core_SJ(vi, yi2, reFitFn, df).tau2;
-    if (method === "SQGENQ") {
-      const a = vi.map((v) => Math.sqrt(1 / v));
-      return tau2Core_GENQ(vi, a, buildReFitFn(X2, yi2, vi.map(Math.sqrt))(0));
-    }
-    if (method === "HE") {
-      return tau2Core_HE(vi, () => buildReFitFn(X2, yi2, vi.map(() => 1))(0), df);
-    }
-    return tau2Core_DL(vi, feFit0, df);
-  }
-  function permTestSync(params) {
-    const {
-      vi,
-      Xf: X2,
-      QM_obs,
-      nPerm = 999,
-      seed = 12345,
-      // fixed seed — reproducible results; not exposed in UI
-      method = "REML",
-      modTests = [],
-      test = "z"
-    } = params;
-    const modRows = params.modRows ?? modTests.map(({ colIdxs }) => (colIdxs ?? []).map((j) => X2[0].map((_, c) => +(c === j))));
-    const yi2 = fromTypical(params.yi);
-    const k = yi2.length;
-    const p = X2[0].length;
-    const pm1 = p - 1;
-    if (k < 2 || p < 2)
-      return { error: `Permutation test requires k \u2265 2 and p \u2265 2 (got k=${k}, p=${p})` };
-    if (!isFinite(QM_obs))
-      return { error: NO_QM };
-    if (method === "GLMM")
-      return { error: "The permutation test is not available with a GLMM" };
-    const omniIdxs = Array.from({ length: pm1 }, (_, j) => j + 1);
-    const nMods = modTests.length;
-    const QM_dist = new Float64Array(nPerm);
-    const modQM_dist = nMods > 0 ? new Float64Array(nPerm * nMods) : new Float64Array(0);
-    const divisor = (X_, w, beta, df) => {
-      if (test === "z") return 1;
-      if (test !== "KH") return df;
-      let rss = 0;
-      for (let i = 0; i < k; i++) {
-        let e = yi2[i];
-        for (let j = 0; j < p; j++) e -= X_[i][j] * beta[j];
-        rss += w[i] * e * e;
-      }
-      return df * withoutNoise(rss) / (k - p);
-    };
-    QM_dist[0] = QM_obs;
-    if (nMods > 0) {
-      const tau2_obs = estimateTau22(X2, yi2, vi, method);
-      const w_obs = vi.map((v) => 1 / (v + tau2_obs));
-      const { beta: b0, vcov: V0, rankDeficient: rd0 } = wlsCholesky(X2, yi2, w_obs);
-      if (!rd0) {
-        for (let m = 0; m < nMods; m++) modQM_dist[m] = modQM(modRows[m], b0, V0) / divisor(X2, w_obs, b0, modRows[m].length);
-      }
-    }
-    if (nPerm <= 1) return { QM_dist, modQM_dist, nPerm, nMods };
-    const rand = mulberry32(seed);
-    const permIdx = Array.from({ length: k }, (_, i) => i);
-    for (let perm = 1; perm < nPerm; perm++) {
-      fisherYates(permIdx, rand);
-      const X_perm = X2.map((_, i) => {
-        const srcRow = X2[permIdx[i]];
-        return [1, ...srcRow.slice(1)];
-      });
-      const tau2_p = estimateTau22(X_perm, yi2, vi, method);
-      const w_p = vi.map((v) => 1 / (v + tau2_p));
-      const { beta, vcov: V, rankDeficient: rd } = wlsCholesky(X_perm, yi2, w_p);
-      if (rd) {
-        QM_dist[perm] = NaN;
-        for (let m = 0; m < nMods; m++) modQM_dist[perm * nMods + m] = NaN;
-        continue;
-      }
-      if (pm1 > 0) {
-        const V22 = subMatrix(V, omniIdxs);
-        const V22inv = matInverse(V22);
-        if (V22inv !== null) {
-          const bMod = omniIdxs.map((j) => beta[j]);
-          QM_dist[perm] = quadForm2(V22inv, bMod) / divisor(X_perm, w_p, beta, pm1);
-        } else {
-          QM_dist[perm] = NaN;
-        }
-      }
-      for (let m = 0; m < nMods; m++) modQM_dist[perm * nMods + m] = modQM(modRows[m], beta, V) / divisor(X_perm, w_p, beta, modRows[m].length);
-    }
-    return { QM_dist, modQM_dist, nPerm, nMods };
-  }
-  function permPval(dist, observed) {
-    if (!isFinite(observed)) return NaN;
-    let n = 0, atLeast2 = 0;
-    for (const x of dist) {
-      if (!Number.isFinite(x)) continue;
-      n++;
-      if (x >= observed - PERM_TOL) atLeast2++;
-    }
-    return atLeast2 / n;
-  }
-  function permModPval({ modQM_dist, nPerm, nMods }, m, observed) {
-    const dist = Float64Array.from({ length: nPerm }, (_, i) => modQM_dist[i * nMods + m]);
-    dist[0] = observed;
-    return permPval(dist, observed);
-  }
-  var NO_QM, PERM_TOL;
-  var init_perm = __esm({
-    "js/stats/perm.js"() {
-      init_linalg();
-      init_utils();
-      init_tau2();
-      NO_QM = "The regression has no test of its moderators, so there is nothing to compare the permutations with";
-      PERM_TOL = Math.sqrt(Number.EPSILON);
-    }
-  });
-
   // js/io/sections.js
   function cellRich(s) {
     const str = s == null ? "" : String(s);
@@ -10917,9 +11193,9 @@ var App = (() => {
     if (showFEcol) pooledRow.push("100%");
     const weightNote = m.isGLMM ? glmmTableNote(m) : showFEcol ? "RE and FE weights shown." : `${m.isMH ? "Mantel-Haenszel" : "Peto"} weights shown.`;
     const note = `Effect size = ${profile.label}. SE = standard error. CI = confidence interval. ${weightNote}` + (studies.some((d) => d.filled) ? " Trim-and-fill imputed rows are included." : "") + (excluded.length ? ` Left out: ${excluded.map((e) => `${e.label} (${e.report ?? e.reason})`).join("; ")}.` : "");
-    const filled = studies.map((d) => !!d.filled);
+    const filled2 = studies.map((d) => !!d.filled);
     const subtitle = hasWeights ? "Study-Level Effect Sizes and Weights" : "Study-Level Effect Sizes";
-    return { subtitle, headers, rows, pooledRow, note, showFEcol, filled, seLabel };
+    return { subtitle, headers, rows, pooledRow, note, showFEcol, filled: filled2, seLabel };
   }
   function regressionStudyNote(reg, studies) {
     if (!reg || reg.rankDeficientCause === "exception" || !reg.isGLMM && reg.rankDeficientCause === "insufficient_k") return "";
@@ -11587,11 +11863,20 @@ var App = (() => {
       ranking ? "The treatments are listed by P-score, best first." : "The treatments are listed in the order of the data.",
       inconsistency.error ?? ""
     ].filter(Boolean).join(" ");
-    return { id: "league", title: "League table", help: "net.league", headers: ["Treatment", ...order.map(name)], rows, note };
+    return {
+      id: "league",
+      title: "League table",
+      help: "net.league",
+      headers: ["Treatment", ...order.map(name)],
+      rows,
+      note,
+      nameHeaders: true,
+      partNote: "A part of the league table: the note below its first part says how to read it."
+    };
   }
   function networkRankingData(args) {
     const { res, ranking, smallIsGood, notRanked } = args;
-    const table2 = { id: "ranking", title: "Ranking by P-score", help: "net.ranking", headers: ["Rank", "Treatment", "P-score"], nameColumn: 1 };
+    const table2 = { id: "ranking", title: "Ranking by P-score (equal to SUCRA)", help: "net.ranking", headers: ["Rank", "Treatment", "P-score"], nameColumn: 1 };
     if (!ranking) return { ...table2, rows: [], note: notRanked };
     let rank = 0, previous = NaN;
     const rows = ranking.ranking.map(({ treatment, score }, i) => {
@@ -11603,17 +11888,120 @@ var App = (() => {
     const note = [
       `${betterSide(smallIsGood)}.`,
       "A P-score is the mean, over the other treatments, of the certainty that this one is better: near 1 if it is almost certainly better than all of them.",
-      "It shows neither the size nor the certainty of a difference: see the estimates and their intervals.",
+      "It equals SUCRA, the surface under the cumulative ranking curve, and needs no simulation (R\xFCcker & Schwarzer, 2015).",
+      "A P-score shows neither the size nor the certainty of a difference: see the estimates and their intervals.",
       res.dist === "t" ? `The certainties use the t-distribution with df = ${res.df}.` : "",
       res.treatments.length === 2 ? "With only two treatments the ranking says no more than the comparison itself." : ""
     ].filter(Boolean).join(" ");
     return { ...table2, rows, note };
   }
+  function networkRanksData(args) {
+    const { res, ranks, smallIsGood } = args;
+    if (!ranks) return null;
+    const table2 = {
+      id: "ranks",
+      title: "Probability of each rank",
+      help: "net.ranks",
+      headers: ["Treatment", ...res.treatments.map((_, i) => `Rank ${i + 1}`)],
+      partMost: 20,
+      partOf: ["rank", "ranks"],
+      partNote: "A part of the table of rank probabilities: the note below its first part says how to read it."
+    };
+    if (ranks.error) return { ...table2, rows: [], note: ranks.error };
+    const rows = networkOrder(args).map((a) => [res.treatments[a], ...ranks.ranks[a].map((p) => fmtWholePct(100 * p))]);
+    const note = [
+      `The probability that a treatment has each rank (Salanti et al., 2011). Rank 1 is the best: ${betterSide(smallIsGood).replace(/^./, (c) => c.toLowerCase())}.`,
+      `The probabilities are simulated: ${ranks.draws.toLocaleString("en-US")} draws of all the estimates together, from their ${res.dist === "t" ? `multivariate t-distribution with df = ${res.df}` : "normal distribution"}.`,
+      "The seed is fixed, so a repeated run gives the same numbers. Simulation can move a value by about 0.3 points.",
+      "The probabilities of a treatment over all ranks add up to 100%, as do those of a rank over all treatments (but for rounding). Simulation cannot show that a rank is certain or impossible, so the ends are shown as >99% and <1%.",
+      res.treatments.length === 2 ? "With only two treatments the ranks say no more than the comparison itself." : "The probability of rank 1 alone can mislead: a treatment with an imprecise estimate can have a high probability of being best and also of being worst. The ranks say nothing about the size of the differences."
+    ].join(" ");
+    return { ...table2, rows, note };
+  }
+  function networkContributionCSV({ res, contributions: { studies, share } }) {
+    const pairs = res.treatments.flatMap((_, a) => res.treatments.map((_2, b) => [a, b]).slice(a + 1));
+    return {
+      headers: ["Study", ...pairs.map(([a, b]) => `${res.treatments[a]} vs ${res.treatments[b]}`)],
+      rows: studies.map((study, i) => [study, ...pairs.map(([a, b]) => String(percentShare(share[a][b][i])))])
+    };
+  }
+  function networkContributionData(args) {
+    const { res, contributions, reference, forReport = false } = args, ref = res.treatments[reference];
+    const others = networkOrder(args).filter((a) => a !== reference), two = res.treatments.length === 2;
+    const table2 = {
+      id: "contributions",
+      title: `Study contributions to the estimates against ${ref}`,
+      help: "net.contributions",
+      nameHeaders: true,
+      headers: ["Study", ...others.map((a) => `${res.treatments[a]} vs ${ref}`)],
+      partNote: "A part of the table of study contributions: the note below its first part says how to read it."
+    };
+    if (contributions.error) return { ...table2, rows: [], note: contributions.error };
+    const rows = contributions.studies.map((study, i) => [study, ...others.map((a) => fmtShare(contributions.share[a][reference][i]))]);
+    const note = [
+      "Each cell: the weight of a study in that network estimate, as its share of the variance of the estimate (Riley et al., 2018), with the \u03C4\xB2 of the network.",
+      "The shares in a column add up to 100% (but for rounding).",
+      two ? "With only two treatments these are the ordinary weights of a random-effects meta-analysis." : res.k > 1 ? "A study that does not compare the two treatments of a column can count there too, through indirect evidence." : "",
+      res.k > 1 ? "The shares depend on \u03C4\xB2 and on the whole network." : "",
+      "A large share does not show that a study is of good quality.",
+      forReport || two ? "" : `The CSV file has every comparison of two treatments, also those without ${ref}. In the file the treatment that comes first in the data is named first; a share is the same either way.`
+    ].filter(Boolean).join(" ");
+    return { ...table2, rows, note, csv: { file: "network_contributions.csv", data: () => networkContributionCSV(args) } };
+  }
+  function networkLeaveOneOutData(args) {
+    const { measure, res, leaveOneOut: found, inconsistency: inc } = args, M = NETWORK_MEASURES[measure];
+    const table2 = {
+      id: "leaveOneOut",
+      title: "Leave-one-out",
+      help: "net.leaveOneOut",
+      textColumns: [4],
+      headers: ["Without study", "\u03C4\xB2", "<em>I</em>\xB2", "<em>p</em> inconsistency", "Comparison that changes most", "With all studies", "Without it", "Change in SEs"]
+    };
+    if (found.error) return { ...table2, rows: [], note: found.error };
+    if (found.reason === "one_study") return { ...table2, rows: [], note: "There is only one study, so without it nothing is left to analyse." };
+    const noTest = !inc.error && inc.random.reason === "one_design", swaps = swapsPair(args), name = (i) => res.treatments[i];
+    const marks = /* @__PURE__ */ new Map(), details = { parts: [], lost: [] };
+    const markOf = (key) => {
+      if (!marks.has(key)) marks.set(key, "\u1D43\u1D47\u1D9C\u1D48\u1D49\u1DA0\u1D4D"[marks.size]);
+      return marks.get(key);
+    };
+    const rows = found.studies.map(({ study, df, tau2, I2, random, largest: largest2, lost, parts, reason }) => {
+      const keys = reason ? [reason] : !df ? ["no_df"] : random.reason === "one_design" && !noTest ? ["one_design"] : random.reason === "extreme" ? ["no_test"] : [];
+      const gone = listed(lost.map(name));
+      if (reason === "parts") details.parts.push(`${study} (${parts.map((p, i) => `part ${i + 1}: ${p.map(name).join(", ")}`).join("; ")}${lost.length ? `; in no study: ${gone}` : ""})`);
+      else if (!reason && lost.length) {
+        keys.push("lost");
+        details.lost.push(`${study} (${gone})`);
+      }
+      const letters = keys.map(markOf).join(""), label = study + (letters ? `\xA0${letters}` : "");
+      if (reason) return [label, ...Array(7).fill("\u2014")];
+      const first = [label, df ? fmtVar(tau2, I2 > 0 ? tau2 * (100 - I2) / I2 : res.typical) : "\u2014", df ? fmtPct(I2) : "\u2014", random.reason ? "\u2014" : fmtP(random.p)];
+      const { a, b, from, to, seTo, change: change2 } = largest2;
+      if (Math.abs(change2) < NO_CHANGE) return [...first, "No estimate changes", "\u2014", "\u2014", fmt(0)];
+      const sign = swaps(a, b) ? -1 : 1, [one, other] = sign < 0 ? [b, a] : [a, b];
+      return [...first, `${name(one)} vs ${name(other)}`, netValue(M, sign * from, res.se[a][b]), netValue(M, sign * to, seTo), fmtSigned(sign * change2)];
+    });
+    const full = [
+      !res.df ? "With all studies there are no degrees of freedom, so \u03C4\xB2 cannot be estimated." : `With all studies: \u03C4\xB2 = ${fmtVar(res.tau2, res.typical)}, I\xB2 = ${fmtPct(res.I2)}${noTest || inc.error ? "" : `, p of inconsistency ${fmtP_APA(inc.random.p)}`}.`,
+      inc.error ? "The test of inconsistency with all studies could not be calculated." : "",
+      res.convergence.converged ? "" : "The values with all studies are those of the last step of the search for \u03C4\xB2 (see the warning above), so a change can also come from that."
+    ].filter(Boolean).join(" ");
+    const general = [
+      "Each row is the analysis without one study, with the same settings.",
+      !noTest ? "p inconsistency: the test of the design-by-treatment interaction model, which allows for heterogeneity within designs." : res.treatments.length === 2 ? "With only two treatments there is no indirect evidence and so no test of inconsistency: p inconsistency is \u2014." : "The network has no loop of different designs, so inconsistency cannot be tested, with or without a study: p inconsistency is \u2014.",
+      `Comparison that changes most: of all comparisons, the one whose ${netNoun(M)} moves by the most standard errors (SEs); of several that move equally, the first in the order of the data.`,
+      `Change in SEs: the ${netNoun(M)} without the study minus that with all studies, divided by the SE with all studies${M.ratio ? ", both on the log scale" : ""}.`,
+      "A large change is a reason to look at the study, not to leave it out."
+    ].join(" ");
+    const line = (key) => [LOO_MARKS[key], ...details[key] ? [`${details[key].join("; ")}.`] : []].join(" ");
+    const noteLines = [full, general, ...[...marks].map(([key, mark]) => `${mark} ${line(key)}`)];
+    return { ...table2, rows, note: noteLines.join(" "), noteLines };
+  }
   function networkTestsData(args) {
     const { res, inconsistency: inc } = args;
     const table2 = { id: "tests", title: "Heterogeneity and inconsistency", help: "net.tests", headers: ["Source", "<em>Q</em>", "<em>df</em>", "<em>p</em>"] };
-    const total = ["Total", res.df ? fmt(res.Q) : "\u2014", fmtCount(res.df), res.df ? fmtP(res.Qp) : "\u2014"];
-    if (inc.error) return { ...table2, rows: [total], note: inc.error };
+    const total2 = ["Total", res.df ? fmt(res.Q) : "\u2014", fmtCount(res.df), res.df ? fmtP(res.Qp) : "\u2014"];
+    if (inc.error) return { ...table2, rows: [total2], note: inc.error };
     const row = (label, x) => [label, x.reason ? "\u2014" : fmt(x.Q), fmtCount(x.df), x.reason ? "\u2014" : fmtP(x.p)];
     const note = [
       "A design is the set of treatments compared in one study. Total is heterogeneity and inconsistency together; total, within and between designs are calculated with \u03C4\xB2 = 0.",
@@ -11622,10 +12010,14 @@ var App = (() => {
       inc.within.reason ? `Within designs: ${NO_WITHIN}` : "",
       inc.between.reason ? `Between designs: ${res.treatments.length === 2 ? "With only two treatments there is no indirect evidence, so inconsistency cannot be tested." : NO_LOOP}` : ""
     ].filter(Boolean).join(" ");
-    return { ...table2, rows: [total, row("Within designs (heterogeneity)", inc.within), row("Between designs (inconsistency)", inc.between), row("Between designs, allowing for heterogeneity within them", inc.random)], note };
+    return { ...table2, rows: [total2, row("Within designs (heterogeneity)", inc.within), row("Between designs (inconsistency)", inc.between), row("Between designs, allowing for heterogeneity within them", inc.random)], note };
+  }
+  function swapsPair(args) {
+    const place = new Map(networkOrder(args).map((t, i) => [t, i]));
+    return (a, b) => a === args.reference || b !== args.reference && place.get(b) < place.get(a);
   }
   function networkSplitData(args) {
-    const { measure, alpha, reference, res, inconsistency: inc } = args, M = NETWORK_MEASURES[measure], level = fmtLevel(alpha);
+    const { measure, alpha, res, inconsistency: inc } = args, M = NETWORK_MEASURES[measure], level = fmtLevel(alpha);
     const table2 = {
       id: "split",
       title: "Direct and indirect evidence",
@@ -11633,9 +12025,9 @@ var App = (() => {
       headers: ["Comparison", "Direct studies", "Direct", "Indirect", "Network", "Share direct", M.ratio ? "Ratio of ratios" : "Difference", `${level} CI`, "<em>p</em>"]
     };
     if (inc.error) return { ...table2, rows: [], note: inc.error };
-    const place = new Map(networkOrder(args).map((t, i) => [t, i]));
+    const place = new Map(networkOrder(args).map((t, i) => [t, i])), swaps = swapsPair(args);
     const listed3 = inc.comparisons.filter((c) => c.k).map((c) => {
-      const swap = c.a === reference || c.b !== reference && place.get(c.b) < place.get(c.a);
+      const swap = swaps(c.a, c.b);
       return { c, first: swap ? c.b : c.a, second: swap ? c.a : c.b, sign: swap ? -1 : 1 };
     }).sort((p, q) => place.get(p.first) - place.get(q.first) || place.get(p.second) - place.get(q.second));
     const marks = /* @__PURE__ */ new Map();
@@ -11663,6 +12055,43 @@ var App = (() => {
       ...[...marks].map(([reason, mark]) => `${mark} ${NO_SPLIT[reason]}`)
     ].filter(Boolean).join(" ");
     return { ...table2, rows, note };
+  }
+  function networkDesignData({ res, designs: found, inconsistency: inc }) {
+    const table2 = {
+      id: "designs",
+      title: "Designs: heterogeneity and inconsistency",
+      help: "net.designs",
+      headers: ["Design", "Studies", "<em>Q</em> within", "<em>df</em> within", "<em>p</em> within", "<em>Q</em> between without it", "<em>df</em> without it", "<em>p</em> without it"]
+    };
+    if (found.error) return { ...table2, rows: [], note: found.error };
+    const { designs } = found, testable2 = designs.some((d) => !["same_df", "only_design"].includes(d.without.reason));
+    const marks = /* @__PURE__ */ new Map();
+    const markOf = (key) => {
+      if (!marks.has(key)) marks.set(key, "\u1D43\u1D47\u1D9C\u1D48\u1D49"[marks.size]);
+      return marks.get(key);
+    };
+    const rows = designs.map(({ treatments, k, within, without: without2, lost, parts }) => {
+      const { reason } = without2, shown = reason === null;
+      const keys = !testable2 ? [] : shown ? [...parts.length > 1 ? ["parts"] : [], ...lost.length ? ["lost"] : []] : [reason];
+      const letters = keys.map(markOf).join("");
+      return [
+        treatments.map((i) => res.treatments[i]).join(" vs ") + (letters ? `\xA0${letters}` : ""),
+        fmtCount(k),
+        within.reason ? "\u2014" : fmt(within.Q),
+        fmtCount(within.df),
+        within.reason ? "\u2014" : fmtP(within.p),
+        shown ? fmt(without2.Q) : "\u2014",
+        shown || reason === "nothing_left" ? fmtCount(without2.df) : "\u2014",
+        shown ? fmtP(without2.p) : "\u2014"
+      ];
+    });
+    const general = [
+      "A design is the set of treatments that one study compares; the order of their names has no meaning. Q within: heterogeneity between the studies of a design. Q between without it: the inconsistency that is left among the other designs. Both are calculated with \u03C4\xB2 = 0.",
+      designs.some((d) => d.within.reason) ? "A design with only one study has no heterogeneity within it to test." : "",
+      !testable2 ? designs.length === 1 ? "There is only one design, so there are no other designs to compare: the last three columns are \u2014." : "There is no inconsistency between the designs to test, so there is none to locate: the last three columns are \u2014." : inc.error || inc.between.reason ? "" : `With all designs, Q between designs is ${fmt(inc.between.Q)} (df = ${inc.between.df}). If Q falls much more than df when a design is taken out, that design takes part in the inconsistency.`
+    ].filter(Boolean).join(" ");
+    const noteLines = [general, ...[...marks].map(([key, mark]) => `${mark} ${DESIGN_MARKS[key]}`)];
+    return { ...table2, rows, note: noteLines.join(" "), noteLines };
   }
   function networkFunnelNotes({ funnel, res, measure, alpha, arms }, forReport = false) {
     if (funnel.error) return [];
@@ -11785,15 +12214,29 @@ var App = (() => {
     return { id: "studies", title: "Study data", help: "net.studies", headers: ["Study", "Treatment", ...inputs.map((key) => NETWORK_LABELS[key]), `${M.effect} vs first arm`, `${fmtLevel(alpha)} CI`], rows, textColumns: [1], groups, note };
   }
   function networkTables(args) {
-    return [networkSummaryData, networkEstimatesData, networkLeagueData, networkRankingData, networkTestsData, networkSplitData, networkFunnelData, networkStudyData].map((data) => data(args));
+    return [
+      networkSummaryData,
+      networkEstimatesData,
+      networkLeagueData,
+      networkRankingData,
+      networkRanksData,
+      networkContributionData,
+      networkLeaveOneOutData,
+      networkTestsData,
+      networkSplitData,
+      networkDesignData,
+      networkFunnelData,
+      networkStudyData
+    ].map((data) => data(args)).filter(Boolean);
   }
-  function leagueParts(table2) {
-    const n = table2.headers.length - 1;
+  function tableParts(table2) {
+    if (!table2.rows.length) return [table2];
+    const n = table2.headers.length - 1, [one, many] = table2.partOf ?? ["column", "columns"];
     const width = (texts) => Math.min(PAGE_TWIPS / 4, Math.max(...texts.flatMap((text) => text.match(/\[[^\]]*\]|[^ ]+/g) ?? []).map((w) => textTwips(w, true)))) * 2 / 3 + 160;
     const names = width([table2.headers[0], ...table2.rows.map((row) => row[0])]);
     const columns = table2.headers.slice(1).map((name, j) => width([name, ...table2.rows.map((row) => row[j + 1])]));
     const fits = (size2) => columns.every((_, i) => i % size2 || columns.slice(i, i + size2).reduce((sum2, w) => sum2 + w, names) <= PAGE_TWIPS);
-    let size = Math.min(LEAGUE_MOST, n);
+    let size = Math.min(table2.partMost ?? PART_MOST, n);
     while (size > 1 && !fits(size)) size--;
     const parts = Math.ceil(n / size), even = Math.ceil(n / parts);
     if (fits(even)) size = even;
@@ -11803,14 +12246,16 @@ var App = (() => {
       return {
         ...table2,
         first: from,
-        title: `${table2.title} (${to - from === 1 ? `column ${to}` : `columns ${from + 1} to ${to}`} of ${n})`,
+        title: `${table2.title} (${to - from === 1 ? `${one} ${to}` : `${many} ${from + 1} to ${to}`} of ${n})`,
         headers: [table2.headers[0], ...table2.headers.slice(1 + from, 1 + to)],
         rows: table2.rows.map((row) => [row[0], ...row.slice(1 + from, 1 + to)]),
-        note: p ? "A part of the league table: the note below its first part says how to read it." : `${table2.note} The table is in ${parts} parts, each with every row and some of the columns.`
+        note: p ? table2.partNote : `${table2.note} The table is in ${parts} parts, each with every row and some of the columns.`,
+        // Lines of a note (networkNoteLines()) are split up the same way
+        noteLines: p || !table2.noteLines ? void 0 : [...table2.noteLines, `The table is in ${parts} parts, each with every row and some of the columns.`]
       };
     });
   }
-  var MISSING_R_NOTE, BAYES_CLUSTER_NOTE, GLMM_MODEL, GLMM_PROBLEM, poolingLabel, noResult, h2, termLabel, lsTau2, seName, pooledK, leftOutNote, GLMM_COUNTS_NOTE, GLMM_NOTE, GLMM_STUDY_NOTE, GLMM_WEIGHT_NOTE, GLMM_MARKER_NOTE, NO_ESTIMATE_NOTE, arrowNote, inverseVarianceNote, regressionMethod, locationScaleMethod, locationScaleNote, locationScaleCompare, AIC_APPROXIMATE, regressionCompare, withNote, ciMethodName, glmmTableNote, glmmForestNote, glmmLooNote, GLMM_ESTIMATOR_NOTE, pubBiasIvNote, noSpreadNote, flat, exactFitNote, noPooledRobustSE, rveNote, noRobustBiasTest, correctionName, fewDf, robustDf, robustT, clusterNote, lowDf, lowDfNote, NO_ROBUST_TEST, tested, hasRobustResult, hasHTZ, robustAdjusted, robustContrastText, BIAS_TESTS, biasCorrectionNote, biasLowDfNote, changesSignificance, looNote, influenceNote, LEFT_OUT, noBiasTest, noBeggTest, CLES_ROUGH, noWaapTest, anyCluster, subgroupNotes, orchardNote, sdScaleNote, sentence, centredNote, TRIM_FILL_REASONS, trimFillProblem, trimFillText, isEstimated, isCalculated, wereConverted, groupOf, inUse, hasEstimates, hasMeans, ESTIMATE_MARK, forestEstimateNote, estimatedPointName, groupInNote, sdWork, CUMULATIVE_ORDER, cumulativeNote, qPvalue, goshSampleLine, orwinNotCalculated, P_CURVE_VERDICT, isThere, pCurveProblem, pUniformProblem, SEL_WEIGHT_FN, selModelProblem, influenceFlags, influenceThresholds, deltaTau2Text, deltaEstimateText, REG_CI_LABEL, regressionModelNote, noTermTest, showsTermTests, termTestCount, hasRegressionLrt, regressionLrtNote, REG_GLMM_FITTED_NOTE, listed, NONE_IN_A_GROUP, ALL_LACK, EMPTY_COMBINATION, ALL_AT_AN_END, collinearText, splineText, residualSize, noResidualNote, permutationNote, permutationClusterNote, TAU_METHOD_LABELS, LOO_TOO_FEW, bayesScaleNote, mvTypical, mvTau2, networkHasN, NETWORK_MEASURES, NETWORK_LABELS, NO_SPLIT, NO_WITHIN, NO_LOOP, networkValue, netValue, netInterval, noDifference, betterSide, networkOrder, networkTotal, networkGraphNote, networkForestNote, NETWORK_FUNNEL_LOOKS, netNoun, networkFunnelChoice, NO_FUNNEL_TEST, networkLeftOut, NOT_RANKED, networkReportArgs, networkReportTables, textTwips, PAGE_TWIPS, LEAGUE_MOST, isLeagueDiagonal, networkCellLines, networkNoteLines, networkFigureTexts, networkReportLine;
+  var MISSING_R_NOTE, BAYES_CLUSTER_NOTE, GLMM_MODEL, GLMM_PROBLEM, poolingLabel, noResult, h2, termLabel, lsTau2, seName, pooledK, leftOutNote, GLMM_COUNTS_NOTE, GLMM_NOTE, GLMM_STUDY_NOTE, GLMM_WEIGHT_NOTE, GLMM_MARKER_NOTE, NO_ESTIMATE_NOTE, arrowNote, inverseVarianceNote, regressionMethod, locationScaleMethod, locationScaleNote, locationScaleCompare, AIC_APPROXIMATE, regressionCompare, withNote, ciMethodName, glmmTableNote, glmmForestNote, glmmLooNote, GLMM_ESTIMATOR_NOTE, pubBiasIvNote, noSpreadNote, flat, exactFitNote, noPooledRobustSE, rveNote, noRobustBiasTest, correctionName, fewDf, robustDf, robustT, clusterNote, lowDf, lowDfNote, NO_ROBUST_TEST, tested, hasRobustResult, hasHTZ, robustAdjusted, robustContrastText, BIAS_TESTS, biasCorrectionNote, biasLowDfNote, changesSignificance, looNote, influenceNote, LEFT_OUT, noBiasTest, noBeggTest, CLES_ROUGH, noWaapTest, anyCluster, subgroupNotes, orchardNote, sdScaleNote, sentence, centredNote, TRIM_FILL_REASONS, trimFillProblem, trimFillText, isEstimated, isCalculated, wereConverted, groupOf, inUse, hasEstimates, hasMeans, ESTIMATE_MARK, forestEstimateNote, estimatedPointName, groupInNote, sdWork, CUMULATIVE_ORDER, cumulativeNote, qPvalue, goshSampleLine, orwinNotCalculated, P_CURVE_VERDICT, isThere, pCurveProblem, pUniformProblem, SEL_WEIGHT_FN, selModelProblem, influenceFlags, influenceThresholds, deltaTau2Text, deltaEstimateText, REG_CI_LABEL, regressionModelNote, noTermTest, showsTermTests, termTestCount, hasRegressionLrt, regressionLrtNote, REG_GLMM_FITTED_NOTE, listed, NONE_IN_A_GROUP, ALL_LACK, EMPTY_COMBINATION, ALL_AT_AN_END, collinearText, splineText, residualSize, noResidualNote, permutationNote, permutationClusterNote, TAU_METHOD_LABELS, LOO_TOO_FEW, bayesScaleNote, mvTypical, mvTau2, networkHasN, NETWORK_MEASURES, NETWORK_LABELS, NO_SPLIT, NO_WITHIN, NO_LOOP, networkValue, netValue, netInterval, noDifference, betterSide, networkOrder, networkTotal, networkGraphNote, networkForestNote, networkHasRankPlot, NETWORK_RANKS_TITLE, NETWORK_RANK_PANELS, networkRanksNote, NO_SHARE, percentShare, fmtShare, NO_CHANGE, LOO_MARKS, DESIGN_MARKS, NETWORK_FUNNEL_LOOKS, netNoun, networkFunnelChoice, NO_FUNNEL_TEST, networkLeftOut, NOT_RANKED, networkReportArgs, networkReportTables, textTwips, PAGE_TWIPS, PART_MOST, isLeagueDiagonal, networkCellLines, networkNoteLines, networkFigureTexts, networkReportLine;
   var init_sections = __esm({
     "js/io/sections.js"() {
       init_format();
@@ -12087,6 +12532,30 @@ var App = (() => {
       networkTotal = (n) => Number.isInteger(n) ? fmtCount(n) : fmtEst(n);
       networkGraphNote = ({ measure, res, arms }) => `Area of a circle = ${networkHasN({ measure, arms }) ? "number of participants" : "number of studies"} with the treatment; width of a line = number of studies that compare the two. No line: none of the studies used compares them directly.` + (res.designs.some((d) => d.treatments.length > 2) ? ` A study with three ${arms.data === "effects" ? "treatments" : "arms"} or more counts in the line of each pair of its treatments.` : "") + (networkSizes({ measure, res, arms }).raised ? " The smallest circles or lines are drawn larger than their number, so that they can be seen." : "");
       networkForestNote = (args) => `Circle and solid line = network estimate and ${fmtLevel(args.alpha)} CI${args.res.df > 0 ? `; dashed line = ${fmtLevel(args.alpha)} prediction interval` : "; no prediction interval without degrees of freedom"}. ` + (args.ranking ? `Sorted by P-score, the best treatment first (${betterSide(args.smallIsGood).replace(/^./, (c) => c.toLowerCase())}).` : "In the order of the data.");
+      networkHasRankPlot = ({ ranks }) => Boolean(ranks && !ranks.error);
+      NETWORK_RANKS_TITLE = "Rankogram: probability of each rank";
+      NETWORK_RANK_PANELS = { pageSize: 24, columns: 4, width: 160, height: 90 };
+      networkRanksNote = ({ smallIsGood }) => `A rankogram shows the probability of each rank (Salanti et al., 2011): one panel for each treatment, sorted by P-score, the best first, with one bar for each rank, as high as its probability. All panels have the same axis, from 0 to 100%. Rank 1, on the left, is the best: ${smallIsGood ? "small" : "large"} values are better. The bars are the probabilities of the table of rank probabilities, before they are rounded. One tall bar means that the rank of the treatment is clear; several bars of similar height mean that it is uncertain.`;
+      NO_SHARE = 1e-15;
+      percentShare = (x) => x < NO_SHARE ? 0 : 100 * x;
+      fmtShare = (x) => fmtWeight(percentShare(x));
+      NO_CHANGE = 1e-7;
+      LOO_MARKS = {
+        parts: "Without this study the treatments fall into parts that no study connects, so there are no results. Study (the parts without it):",
+        no_convergence: "Without this study the estimate of \u03C4\xB2 did not converge, so there are no results.",
+        extreme: "Without this study the numbers are too extreme to calculate with.",
+        no_df: "Without this study no degrees of freedom are left: \u03C4\xB2 cannot be estimated, so the estimates are those with \u03C4\xB2 = 0, and there is no I\xB2 and no test of inconsistency.",
+        one_design: "Without this study there is no inconsistency left to test: no loop of different designs is left.",
+        no_test: "Without this study the numbers are too extreme for the test of inconsistency.",
+        lost: "A treatment is in no other study, so the row is about the other treatments. Study (treatments that only it has):"
+      };
+      DESIGN_MARKS = {
+        same_df: "Without this design, Q between designs and its df are unchanged: it says nothing about inconsistency.",
+        nothing_left: "Without this design no inconsistency is left to test: all that can be tested rests on it.",
+        extreme: "The numbers are too extreme to calculate Q without this design.",
+        parts: "Without this design the network falls into parts: Q and df are the sums over the parts.",
+        lost: "Without this design at least one treatment is in no study: Q and df are those of the network of the others."
+      };
       NETWORK_FUNNEL_LOOKS = 16;
       netNoun = (M) => M.effect === "SMD" ? M.effect : M.effect.toLowerCase();
       networkFunnelChoice = ({ funnel, res }) => funnel.choice === "all" ? "All comparisons: the later treatment against the earlier one, in the order of the data" : `Comparisons with ${res.treatments[funnel.reference]}: the other treatment against ${res.treatments[funnel.reference]}`;
@@ -12105,18 +12574,20 @@ var App = (() => {
       networkReportArgs = (args) => ({
         ...args,
         messages: args.reportMessages ?? args.messages ?? [],
-        notRanked: args.ranking ? "" : NOT_RANKED
+        notRanked: args.ranking ? "" : NOT_RANKED,
+        forReport: true
       });
-      networkReportTables = (args) => networkTables({ ...networkReportArgs(args), messages: [] }).flatMap((t) => t.id === "league" ? leagueParts(t) : [t]);
+      networkReportTables = (args) => networkTables({ ...networkReportArgs(args), messages: [] }).flatMap((t) => t.partNote ? tableParts(t) : [t]);
       textTwips = (s, isBold) => [...s].reduce((w, c) => w + (c === "W" ? 240 : /[ .,;:'|!ijltfI\-()[\]·]/.test(c) ? 75 : /[A-Zmw%—+=<>≥≤]/.test(c) ? 165 : 120), 0) * (isBold ? 1.07 : 1);
       PAGE_TWIPS = 9360;
-      LEAGUE_MOST = 8;
+      PART_MOST = 8;
       isLeagueDiagonal = (table2, row, column2) => table2.id === "league" && column2 > 0 && table2.first + column2 - 1 === row;
       networkCellLines = (table2, text, row, column2) => table2.id === "league" && column2 && !isLeagueDiagonal(table2, row, column2) ? text.split(/ (?=\[[^[]*\]$)/) : [text];
       networkNoteLines = (table2) => !table2.note ? [] : table2.id === "split" ? table2.note.split(/ (?=[ᵃᵇᶜ] )/) : table2.noteLines ?? [table2.note];
       networkFigureTexts = (args) => ({
         graph: ["Network graph", networkGraphNote(args)],
         forest: [`Network estimates against ${args.res.treatments[args.reference]}`, networkForestNote(args)],
+        ranks: [NETWORK_RANKS_TITLE, networkHasRankPlot(args) ? networkRanksNote(args) : ""],
         funnel: [`Comparison-adjusted funnel plot, ${args.funnel.choice === "all" ? "all comparisons" : `comparisons with ${args.res.treatments[args.funnel.reference]}`}`, networkFunnelNotes(args, true).join(" ")]
       });
       networkReportLine = ({ res, measure, method, arms }) => `k = ${fmtCount(res.k)} ${res.k === 1 ? "study" : "studies"}, ${fmtCount(res.treatments.length)} treatments \xB7 ${NETWORK_MEASURES[measure].name}${arms.data === "effects" ? ", reported effects" : ""} \xB7 ${method}`;
@@ -13978,15 +14449,15 @@ var App = (() => {
       studies.forEach((s) => {
         counts[robRating(robData, s, dom)]++;
       });
-      const total = studies.length || 1;
+      const total2 = studies.length || 1;
       setName(svg.append("text").attr("x", LEFT - 6).attr("y", y + BAR_H / 2 + 4).attr("text-anchor", "end").attr("fill", T.fg).style("font-size", FONT_SIZE.axisLabel), dom, LEFT - 8, 11, T);
       let xOffset = 0;
       [...RATINGS, ""].forEach((rating) => {
-        const prop = counts[rating] / total;
+        const prop = counts[rating] / total2;
         if (prop === 0) return;
         const w = xScale(prop);
         attachTooltip(
-          svg.append("rect").datum({ dom, rating, n: counts[rating], total, pct: Math.round(prop * 100) }).attr("x", LEFT + xOffset).attr("y", y).attr("width", w).attr("height", BAR_H).attr("fill", rating ? ROB_COLORS[rating] : "none").attr("pointer-events", "all").attr("stroke", rating ? ROB_BORDERS[rating] : T.fgMuted).attr("stroke-width", rating ? 0.75 : 1).attr("stroke-dasharray", rating ? null : "3,2"),
+          svg.append("rect").datum({ dom, rating, n: counts[rating], total: total2, pct: Math.round(prop * 100) }).attr("x", LEFT + xOffset).attr("y", y).attr("width", w).attr("height", BAR_H).attr("fill", rating ? ROB_COLORS[rating] : "none").attr("pointer-events", "all").attr("stroke", rating ? ROB_BORDERS[rating] : T.fgMuted).attr("stroke-width", rating ? 0.75 : 1).attr("stroke-dasharray", rating ? null : "3,2"),
           (d2) => `<strong>${escapeHTML(d2.dom)}</strong><br>${robName(d2.rating)}: ${d2.n} / ${d2.total} (${d2.pct}%)`
         );
         const percent = `${Math.round(prop * 100)}%`, percentW = textWidth(percent, 10, { family: T.fontFamily }), sign = ROB_SIGNS[rating];
@@ -14715,6 +15186,61 @@ var App = (() => {
     styleAxis(axisG, T.border, T.fgMuted, T.axisFontSize, family, T.axisLineWidth);
     const about = `${M.ratio ? " (log scale)" : ""}${svg.select(".open-end.cut").empty() ? "" : "; arrow = limit beyond the possible values"}`;
     centred(end + 44, `${M.effect}, treatment vs `, ref, about, FONT_SIZE.axisLabel, false).attr("class", "axis-title");
+    return { totalPages };
+  }
+  function rankTicks(t, band, px, family) {
+    const half = (r) => textWidth(String(r), px, { family }) / 2, room = (a, b) => (b - a) * band >= half(a) + half(b) + 3;
+    for (const step of [1, 2, 5, 10, 20, 50]) {
+      const inner = d3.range(step, t, step).filter((r) => r > 1);
+      while (step > 1 && inner.length && !room(inner.at(-1), t)) inner.pop();
+      const list = [1, ...inner, t];
+      if (list.every((r, i) => !i || room(list[i - 1], r))) return list;
+    }
+    return [1, t];
+  }
+  function drawNetworkRanks(args, options2 = {}) {
+    if (!networkHasRankPlot(args)) {
+      clearAndSelectSVG("#networkRankPlot");
+      return { totalPages: 1 };
+    }
+    const T = PLOT_THEMES[options2.theme] ?? PLOT_THEMES["default"], { res, ranks } = args, t = res.treatments.length, family = T.fontFamily;
+    const svg = initSvg("#networkRankPlot", "Rankogram", T);
+    const { page, totalPages, items } = paginate(networkOrder(args), { pageSize: NETWORK_RANK_PANELS.pageSize, ...options2 });
+    const { width: PW, height: PH, columns } = NETWORK_RANK_PANELS, px = parseFloat(FONT_SIZE.axisLabel), small = parseFloat(FONT_SIZE.tickLabel);
+    const LINE_H = 13, GAP2 = 18, LEFT = 50, RIGHT = 12, cols = Math.min(columns, t), grid = cols * PW + (cols - 1) * GAP2;
+    const names = items.map((a) => wrapText(res.treatments[a], PW, px, { family }));
+    const title = `${NETWORK_RANKS_TITLE}${totalPages > 1 ? ` (page ${page + 1} of ${totalPages})` : ""}`;
+    const W2 = Math.ceil(Math.max(LEFT + grid + RIGHT, textWidth(title, parseFloat(FONT_SIZE.title), { bold: true, family }) + 24)), x0 = LEFT + (W2 - LEFT - grid - RIGHT) / 2;
+    let y = 30;
+    const tops = d3.range(Math.ceil(items.length / cols)).map((r) => {
+      const top = y + Math.max(...names.slice(r * cols, (r + 1) * cols).map((lines) => lines.length)) * LINE_H + 6;
+      y = top + PH + 28;
+      return top;
+    });
+    const H = y + 14;
+    setSvgSize(svg, W2, H);
+    svg.style("font-family", family);
+    if (T.bg && T.bg !== "transparent") svg.insert("rect", ":first-child").attr("width", W2).attr("height", H).attr("fill", T.bg);
+    svg.append("desc").text(`${countOf(items.length, "panel", "panels")}, one for each treatment, each with ${t} ranks`);
+    const write = (at, yy, text, size) => svg.append("text").attr("x", at).attr("y", yy).attr("text-anchor", "middle").attr("fill", T.fgMuted).style("font-size", size).text(text);
+    write(W2 / 2, 18, title, FONT_SIZE.title).attr("fill", T.fg).style("font-weight", "600");
+    const x = d3.scaleLinear().domain([0.5, t + 0.5]).range([0, PW]), yScale = d3.scaleLinear().domain([0, 1]).range([PH, 0]);
+    const band = PW / t, barW = Math.min(36, 0.8 * band), ticks = rankTicks(t, band, small, family);
+    items.forEach((a, i) => {
+      const name = res.treatments[a], left = x0 + i % cols * (PW + GAP2), top = tops[Math.floor(i / cols)];
+      const g = svg.append("g").attr("class", "rank-panel").attr("transform", `translate(${left},${top})`);
+      writeLines(g.append("text").attr("class", "net-name").attr("text-anchor", "middle").attr("fill", T.fg).style("font-size", FONT_SIZE.axisLabel), names[i], PW / 2, -6 - names[i].length * LINE_H / 2, LINE_H, px, family);
+      for (const p of [0.25, 0.5, 0.75, 1]) g.append("line").attr("class", "rank-grid").attr("x1", 0).attr("x2", PW).attr("y1", yScale(p)).attr("y2", yScale(p)).attr("stroke", T.borderGrid);
+      ranks.ranks[a].forEach((p, r) => g.append("rect").attr("class", "rank-bar").attr("x", x(r + 1) - barW / 2).attr("y", yScale(p)).attr("width", barW).attr("height", PH - yScale(p)).attr("fill", T.accent));
+      const axes = [g.append("g").attr("transform", `translate(0,${PH})`).call(d3.axisBottom(x).tickValues(ticks).tickFormat(String).tickSizeOuter(0).tickSize(3))];
+      if (i % cols === 0) axes.push(g.append("g").call(d3.axisLeft(yScale).tickValues([0, 0.25, 0.5, 0.75, 1]).tickFormat((p) => `${p * 100}%`).tickSize(3)));
+      for (const axis of axes) styleAxis(axis, T.border, T.fgMuted, FONT_SIZE.tickLabel, family);
+      ranks.ranks[a].forEach((p, r) => g.append("rect").datum({ name, rank: r + 1, p }).attr("class", "rank-hit").attr("x", r * band).attr("y", 0).attr("width", band).attr("height", PH).attr("fill", "transparent"));
+    });
+    attachTooltip(svg.selectAll(".rank-hit"), (d) => `<b>${escapeHTML(d.name)}</b>, rank ${d.rank} of ${t}: ${escapeHTML(fmtWholePct(100 * d.p))}`);
+    write(x0 + grid / 2, y - 2, "Rank", FONT_SIZE.axisLabel).attr("class", "axis-title");
+    const middle = (tops[0] + tops.at(-1) + PH) / 2;
+    write(-middle, 12, "Probability", FONT_SIZE.axisLabel).attr("class", "axis-title").attr("transform", "rotate(-90)");
     return { totalPages };
   }
   function drawNetworkFunnel(args, options2 = {}) {
@@ -15795,7 +16321,7 @@ var App = (() => {
     if (args.bayesResult && !args.bayesResult.error) add("BAYES", "BAYES_PRIOR", "BF");
     return [...keys];
   }
-  function networkCitations({ method, res, ranking, funnel, inconsistency: inc }) {
+  function networkCitations({ method, res, ranking, ranks, funnel, inconsistency: inc, contributions, designs, leaveOneOut: leaveOneOut2 }) {
     const keys = /* @__PURE__ */ new Set(["NET"]), add = (...names) => names.forEach((name) => keys.add(name));
     if (res.designs.some((d) => d.treatments.length > 2)) add("NET_MULTIARM");
     if (res.df > 0) add(ESTIMATOR[method], ...method === "DL" ? ["NET_DL"] : [], "Q", "I2", "PI");
@@ -15808,7 +16334,14 @@ var App = (() => {
       if (inc.comparisons.some((c) => c.k && !c.reason)) add("NET_SPLIT");
       if (inc.comparisons.some((c) => c.k && c.reason !== "one_design")) add("NET_SHARE");
     }
+    if (!contributions.error) add("RILEY");
+    if (!designs.error && designs.designs.some((d) => !d.within.reason || !d.without.reason)) add("NET_Q");
+    for (const { reason, df, random } of leaveOneOut2.studies) if (!reason && df > 0) {
+      add(ESTIMATOR[method], ...method === "DL" ? ["NET_DL"] : [], "I2");
+      if (!random.reason) add("NET_DESIGN", ...df > random.df ? ["DL", "NET_DL"] : []);
+    }
     if (ranking) add("NET_RANK");
+    if (ranks && !ranks.error) add("NET_PROB");
     if (!funnel.error) add("NET_FUNNEL", ...funnel.test.reason ? [] : ["EGGER", "CR2"]);
     return [...keys];
   }
@@ -15908,11 +16441,13 @@ var App = (() => {
         NET: `R\xFCcker, G. (2012). Network meta-analysis, electrical networks and graph theory. <em>Research Synthesis Methods, 3</em>(4), 312\u2013324. <a href="https://doi.org/10.1002/jrsm.1058">https://doi.org/10.1002/jrsm.1058</a>`,
         NET_MULTIARM: `R\xFCcker, G., &amp; Schwarzer, G. (2014). Reduce dimension or reduce weights? Comparing two approaches to multi-arm studies in network meta-analysis. <em>Statistics in Medicine, 33</em>(25), 4353\u20134369. <a href="https://doi.org/10.1002/sim.6236">https://doi.org/10.1002/sim.6236</a>`,
         NET_RANK: `R\xFCcker, G., &amp; Schwarzer, G. (2015). Ranking treatments in frequentist network meta-analysis works without resampling methods. <em>BMC Medical Research Methodology, 15</em>, 58. <a href="https://doi.org/10.1186/s12874-015-0060-8">https://doi.org/10.1186/s12874-015-0060-8</a>`,
+        NET_PROB: `Salanti, G., Ades, A. E., &amp; Ioannidis, J. P. A. (2011). Graphical methods and numerical summaries for presenting results from multiple-treatment meta-analysis: An overview and tutorial. <em>Journal of Clinical Epidemiology, 64</em>(2), 163\u2013171. <a href="https://doi.org/10.1016/j.jclinepi.2010.03.016">https://doi.org/10.1016/j.jclinepi.2010.03.016</a>`,
         NET_DL: `Jackson, D., White, I. R., &amp; Riley, R. D. (2013). A matrix-based method of moments for fitting the multivariate random effects model for meta-analysis and meta-regression. <em>Biometrical Journal, 55</em>(2), 231\u2013245. <a href="https://doi.org/10.1002/bimj.201200152">https://doi.org/10.1002/bimj.201200152</a>`,
         NET_Q: `Krahn, U., Binder, H., &amp; K\xF6nig, J. (2013). A graphical tool for locating inconsistency in network meta-analyses. <em>BMC Medical Research Methodology, 13</em>, 35. <a href="https://doi.org/10.1186/1471-2288-13-35">https://doi.org/10.1186/1471-2288-13-35</a>`,
         NET_DESIGN: `Higgins, J. P. T., Jackson, D., Barrett, J. K., Lu, G., Ades, A. E., &amp; White, I. R. (2012). Consistency and inconsistency in network meta-analysis: Concepts and models for multi-arm studies. <em>Research Synthesis Methods, 3</em>(2), 98\u2013110. <a href="https://doi.org/10.1002/jrsm.1044">https://doi.org/10.1002/jrsm.1044</a>`,
         NET_FUNNEL: `Chaimani, A., Higgins, J. P. T., Mavridis, D., Spyridonos, P., &amp; Salanti, G. (2013). Graphical tools for network meta-analysis in STATA. <em>PLoS ONE, 8</em>(10), e76654. <a href="https://doi.org/10.1371/journal.pone.0076654">https://doi.org/10.1371/journal.pone.0076654</a>`,
         NET_SPLIT: `Dias, S., Welton, N. J., Caldwell, D. M., &amp; Ades, A. E. (2010). Checking consistency in mixed treatment comparison meta-analysis. <em>Statistics in Medicine, 29</em>(7\u20138), 932\u2013944. <a href="https://doi.org/10.1002/sim.3767">https://doi.org/10.1002/sim.3767</a>`,
+        RILEY: `Riley, R. D., Ensor, J., Jackson, D., &amp; Burke, D. L. (2018). Deriving percentage study weights in multi-parameter meta-analysis models: With application to meta-regression, network meta-analysis and one-stage individual participant data models. <em>Statistical Methods in Medical Research, 27</em>(10), 2885\u20132905. <a href="https://doi.org/10.1177/0962280216688033">https://doi.org/10.1177/0962280216688033</a>`,
         NET_SHARE: `K\xF6nig, J., Krahn, U., &amp; Binder, H. (2013). Visualizing the flow of evidence in network meta-analysis and characterizing mixed treatment comparisons. <em>Statistics in Medicine, 32</em>(30), 5414\u20135429. <a href="https://doi.org/10.1002/sim.6001">https://doi.org/10.1002/sim.6001</a>`,
         // Bayesian analysis
         BAYES: `Gelman, A., Carlin, J. B., Stern, H. S., Dunson, D. B., Vehtari, A., &amp; Rubin, D. B. (2013). <em>Bayesian data analysis</em> (3rd ed.). CRC Press.`,
@@ -16056,9 +16591,9 @@ var App = (() => {
     let field = "";
     let inQuotes = false;
     let opened = 0;
-    let filled = 0;
+    let filled2 = 0;
     let i = 0;
-    while (i < text.length && filled < maxRows) {
+    while (i < text.length && filled2 < maxRows) {
       const ch = text[i];
       const next2 = text[i + 1];
       if (inQuotes) {
@@ -16084,7 +16619,7 @@ var App = (() => {
         } else if (ch === "\r" || ch === "\n") {
           row.push(field.trim());
           rows.push(row);
-          if (row.some((f) => f !== "")) filled++;
+          if (row.some((f) => f !== "")) filled2++;
           row = [];
           field = "";
           i += ch === "\r" && next2 === "\n" ? 2 : 1;
@@ -16094,7 +16629,7 @@ var App = (() => {
         }
       }
     }
-    if (filled < maxRows && (inQuotes || field !== "" || row.length > 0)) {
+    if (filled2 < maxRows && (inQuotes || field !== "" || row.length > 0)) {
       row.push(field.trim());
       rows.push(row);
     }
@@ -16138,8 +16673,8 @@ var App = (() => {
       const numeric = cells.filter((c) => /\d/.test(c) && numRe.test(c));
       let tally = full;
       if (numeric.length / cells.length < 0.8) {
-        const filled = cells.filter((c) => !/^(na|nan|n\/a)$/i.test(c)).length;
-        if (numeric.length === 0 || numeric.length / filled < 0.8) continue;
+        const filled2 = cells.filter((c) => !/^(na|nan|n\/a)$/i.test(c)).length;
+        if (numeric.length === 0 || numeric.length / filled2 < 0.8) continue;
         tally = sparse;
       }
       if (numeric.some((c) => COMMA_THOUSANDS.test(c)) && !numeric.some((c) => THREE_AFTER_COMMA.test(c) && !COMMA_THOUSANDS.test(c))) thousands = true;
@@ -16869,7 +17404,7 @@ var App = (() => {
       qqLabels
     };
   }
-  function runNetworkHeadless(rows, measure, { data = "arms", method = "REML", ciMethod = "normal", alpha = 0.05, smallIsGood = null, reference, comparisons = "reference", excluded = [], messages = [], notRanked = "", reportMessages } = {}) {
+  function runNetworkHeadless(rows, measure, { data = "arms", method = "REML", ciMethod = "normal", alpha = 0.05, smallIsGood = null, reference, comparisons = "reference", excluded = [], messages = [], notRanked = "", reportMessages, plotsOnly = false } = {}) {
     if (data !== "arms" && data !== "effects") return { error: `The data of a network must be "arms" or "effects" (got "${data}").` };
     const arms = (data === "effects" ? networkContrasts : networkArms)(rows, measure);
     if (arms.error) return { error: arms.error };
@@ -16889,8 +17424,12 @@ var App = (() => {
       arms,
       res,
       inconsistency: networkInconsistency(res),
+      contributions: networkContributions(res),
+      designs: networkDesigns(res),
+      leaveOneOut: plotsOnly ? null : networkLeaveOneOut(res, arms.studies),
       funnel: networkFunnel(res, { comparisons, reference: position }),
       ranking: smallIsGood === null ? null : networkRanking(res, smallIsGood),
+      ranks: plotsOnly || smallIsGood === null ? null : networkRanks(res, smallIsGood),
       notRanked,
       excluded,
       messages,
@@ -17256,12 +17795,12 @@ ${noteBlock}
 </section>`;
   }
   function sectionPlot(label, svgStrings, nextFigure, [title, note], name = "") {
-    const filled = svgStrings.filter(Boolean);
-    if (!filled.length) return "";
+    const filled2 = svgStrings.filter(Boolean);
+    if (!filled2.length) return "";
     return `
 <section class="plot-section">
   <h2>${esc(label)}${name ? ` \u2014 <span class="as-typed">${esc(name)}</span>` : ""}</h2>
-  ${buildFigureAPA(nextFigure(), title, filled, esc(note))}
+  ${buildFigureAPA(nextFigure(), title, filled2, esc(note))}
 </section>`;
   }
   function _reportCSSVars(isLight) {
@@ -17366,15 +17905,14 @@ ${noteBlock}
     const note = networkNoteLines(t).map(typed).join(" <br>");
     if (!t.rows.length) return `<p class="apa-table-subtitle">${typed(t.title)}</p>
 <p class="apa-figure-note"><em>Note.</em> ${note}</p>`;
-    const league = t.id === "league";
-    const headers = t.headers.map((h) => league ? typed(h) : renderRich(h));
+    const headers = t.headers.map((h) => t.nameHeaders ? typed(h) : renderRich(h));
     const cell = (text, r, i) => {
       if (t.id === "summary" && !i) return renderRich(text);
       const html = networkCellLines(t, text, r, i).map(typed).join(" <br>");
       return isLeagueDiagonal(t, r, i) ? `<strong>${html}</strong>` : html;
     };
     const rows = t.rows.map((row, r) => `${r && t.groups?.includes(r) ? `</tbody><tbody class="apa-group">` : ""}<tr>${row.map((text, i) => `<td>${cell(text, r, i)}</td>`).join("")}</tr>`);
-    return buildTableAPA(tableNum, t.title, headers, rows, note, { wide: league || void 0, grouped: !!t.groups });
+    return buildTableAPA(tableNum, t.title, headers, rows, note, { wide: t.nameHeaders || void 0, grouped: !!t.groups });
   }
   function buildNetworkReport(args) {
     const shown = networkReportArgs(args), tables = networkReportTables(args), figure = networkFigureTexts(args);
@@ -17384,13 +17922,14 @@ ${noteBlock}
       [args, effectProfiles[args.measure]],
       { pageSize: 30, currentPage: 0, ...args.forestPage, theme: args.plotTheme ?? "default" }
     );
-    const figures = { summary: [[liveSVG("networkGraph")], figure.graph], estimates: [forestSVGs, figure.forest], funnel: [[liveSVG("networkFunnelPlot")], figure.funnel] };
+    const rankSVGs = !networkHasRankPlot(args) ? [] : collectPagedSVGs("networkRankPlot", drawNetworkRanks, [args], { currentPage: 0, ...args.rankPage, theme: args.plotTheme ?? "default" });
+    const figures = { summary: [[liveSVG("networkGraph")], figure.graph], estimates: [forestSVGs, figure.forest], ranks: [rankSVGs, figure.ranks], funnel: [[liveSVG("networkFunnelPlot")], figure.funnel] };
     let _tblN = 0, _figN = 0;
     const body = [
       convWarn(tables.find((t) => t.id === "summary").convergence),
       ...shown.messages.map((message) => `<p class="report-warning">\u26A0 ${typed(message)}</p>`),
-      ...tables.map((t) => {
-        const [svgs, [title, note]] = figures[t.id] ?? [[], ["", ""]], plot = svgs.filter(Boolean);
+      ...tables.map((t, i) => {
+        const [svgs, [title, note]] = tables[i + 1]?.id !== t.id && figures[t.id] || [[], ["", ""]], plot = svgs.filter(Boolean);
         const parts = [`<section>${networkTableHTML(t, t.rows.length ? ++_tblN : 0)}</section>`, ...plot.length ? [`<section>${buildFigureAPA(++_figN, title, plot, esc(note))}</section>`] : []];
         return (t.id === "funnel" ? parts.reverse() : parts).join("\n");
       }),
@@ -18692,7 +19231,7 @@ ${linkRels}
   function networkTableDocx(t, tableNum) {
     const notes = networkNoteLines(t);
     if (!t.rows.length) return [paraText(t.title, "APATableSubtitle"), noteParaDocx(notes, run)];
-    const league = t.id === "league", summary = t.id === "summary";
+    const league = t.id === "league", summary = t.id === "summary", named = !!t.nameHeaders;
     const cell = (text, r, i) => summary && !i ? richRuns(text) : linesXML(networkCellLines(t, text, r, i), isLeagueDiagonal(t, r, i) ? bold : run);
     const whole = league || t.rows.length <= 25;
     const keep = new Set(t.rows.map((_, r) => r).filter((r) => r < t.rows.length - 1 && (whole || t.groups && !t.groups.includes(r + 1))));
@@ -18702,15 +19241,15 @@ ${linkRels}
       t.headers,
       t.rows.map((row, r) => row.map((text, i) => cell(text, r, i))),
       notes,
-      { plain: true, plainHeaders: league, keep, largest: league ? 20 : 24, longWord: TABLE_W / 4 }
+      { plain: true, plainHeaders: named, keep, largest: t.partNote ? 20 : 24, longWord: TABLE_W / 4 }
     );
   }
-  function networkBodyChunks(args, linkMgr, { graph = [], forest = [], funnel = [] } = {}) {
+  function networkBodyChunks(args, linkMgr, { graph = [], forest = [], ranks = [], funnel = [] } = {}) {
     const shown = networkReportArgs(args), tables = networkReportTables(args), figure = networkFigureTexts(args);
-    const figures = { summary: [graph, figure.graph], estimates: [forest, figure.forest], funnel: [funnel, figure.funnel] };
+    const figures = { summary: [graph, figure.graph], estimates: [forest, figure.forest], ranks: [ranks, figure.ranks], funnel: [funnel, figure.funnel] };
     let _tblN = 0, _figN = 0;
-    const chunks = tables.flatMap((t) => {
-      const [images, [title, note]] = figures[t.id] ?? [[], ["", ""]];
+    const chunks = tables.flatMap((t, i) => {
+      const [images, [title, note]] = tables[i + 1]?.id !== t.id && figures[t.id] || [[], ["", ""]];
       const parts = [[...networkTableDocx(t, t.rows.length ? ++_tblN : 0), para("")], images.length ? [...apaFigureDocx(++_figN, title, images, note), para("")] : []];
       return (t.id === "funnel" ? parts.reverse() : parts).flat();
     });
@@ -18732,7 +19271,8 @@ ${linkRels}
       [args, effectProfiles[args.measure]],
       { pageSize: 30, currentPage: 0, ...args.forestPage, theme: args.plotTheme ?? "default" }
     );
-    const pngs = await Promise.all([graph, funnel, ...forest].map((svg) => svgStringToPng(svg, exportScale)));
+    const ranks = !networkHasRankPlot(args) ? [] : collectPagedSVGs("networkRankPlot", drawNetworkRanks, [args], { currentPage: 0, ...args.rankPage, theme: args.plotTheme ?? "default" });
+    const pngs = await Promise.all([graph, funnel, ...forest, ...ranks].map((svg) => svgStringToPng(svg, exportScale)));
     let imgCounter = 0;
     const images = pngs.map((png) => {
       if (!png?.blob) return null;
@@ -18740,7 +19280,8 @@ ${linkRels}
       return { ...png, rId: `rId${imgCounter}`, idx: imgCounter };
     });
     const linkMgr = new HyperlinkManager();
-    const bodyChunks = networkBodyChunks(args, linkMgr, { graph: images.slice(0, 1).filter(Boolean), funnel: images.slice(1, 2).filter(Boolean), forest: images.slice(2).filter(Boolean) });
+    const drawn = (from, to) => images.slice(from, to).filter(Boolean), end = 2 + forest.length;
+    const bodyChunks = networkBodyChunks(args, linkMgr, { graph: drawn(0, 1), funnel: drawn(1, 2), forest: drawn(2, end), ranks: drawn(end) });
     const zip = new window.JSZip();
     zip.file("[Content_Types].xml", contentTypesXML(imgCounter));
     zip.file("_rels/.rels", rootRelsXML());
@@ -19624,7 +20165,27 @@ Power is averaged over the estimated distribution of true effects, a normal dist
         },
         "net.ranking": {
           title: "P-scores",
-          body: "A P-score is the mean, over all other treatments, of the certainty that this one is better: near 1 if it is almost certainly better than all others, near 0 if almost certainly worse. It needs to know whether small or large values are better.\n\nA P-score shows neither the size nor the certainty of a difference. A treatment can rank first although the differences are small and uncertain."
+          body: "A P-score is the mean, over all other treatments, of the certainty that this one is better: near 1 if it is almost certainly better than all others, near 0 if almost certainly worse. It needs to know whether small or large values are better.\n\nIt equals SUCRA, the surface under the cumulative ranking curve, and needs no simulation (R\xFCcker & Schwarzer, 2015).\n\nA P-score shows neither the size nor the certainty of a difference. A treatment can rank first although the differences are small and uncertain."
+        },
+        "net.ranks": {
+          title: "Rank probabilities",
+          body: "For each treatment, the probability of each rank in percent, from the best (rank 1) to the worst, given the estimates and their uncertainty (Salanti et al., 2011). The numbers come from 100,000 simulated draws with a fixed seed, so a value can be about 0.3 points from the exact one before it is rounded.\n\nA treatment with an imprecise estimate can have a high probability of being best and also of being worst. The ranks say nothing about the size of the differences. The mean rank of a treatment carries the same information as its P-score."
+        },
+        "net.rankogram": {
+          title: "Rankogram",
+          body: "The rank probabilities as a plot: one panel for each treatment, in the order of the P-scores, with a bar for each rank from the best (rank 1, on the left) to the worst. Every panel has the same axis, from 0 to 100% (Salanti et al., 2011).\n\nOne tall bar means that the rank of the treatment is clear; several bars of similar height mean that it is uncertain. Point at a bar, or go to it with the arrow keys, to read its probability."
+        },
+        "net.leaveOneOut": {
+          title: "Leave-one-out (network)",
+          body: "The analysis without each study in turn, with the same settings: \u03C4\xB2, I\xB2, the test of inconsistency, and the comparison whose estimate moves the most, with its estimate from all studies and without this one.\n\nChange in SEs is that move divided by the standard error with all studies. A large change is a reason to look at the study, not to leave it out. With many studies, some noticeable changes are expected by chance.\n\nWithout a study, a treatment can be left in no study, or the network can fall into parts: the notes below the table say so."
+        },
+        "net.contributions": {
+          title: "Study contributions",
+          body: "How much each study counts for each network estimate: its share of the variance of the estimate, in percent (Riley et al., 2018). The shares for one comparison add up to 100%. With two treatments they are the ordinary weights of a random-effects meta-analysis.\n\nA study can count for a comparison that it does not include, through the indirect evidence. The shares depend on \u03C4\xB2 and on the whole network. A large share does not show that the study is of good quality.\n\nThe table has the comparisons with the reference treatment, and the CSV file every comparison. CINeMA and the function netcontrib() of netmeta give other numbers: they follow the flow of evidence."
+        },
+        "net.designs": {
+          title: "Designs: heterogeneity and inconsistency",
+          body: "For each design, the set of treatments that one study compares: Q within it (heterogeneity between its studies), and the Q between designs that is left when it is taken out. Both are calculated with \u03C4\xB2 = 0.\n\nIf Q between designs falls much more than its df when a design is taken out, that design takes part in the inconsistency. A small p without a design means inconsistency among the others. With many designs some large falls are expected by chance. A \u2014 in the last three columns has a note that says why."
         },
         "net.tests": {
           title: "Heterogeneity and inconsistency",
@@ -23545,8 +24106,8 @@ message below the table names the parts.</p>
 <p><strong>Settings:</strong> the measure, the kind of data, the \u03C4\xB2 estimator (<a href="#guide-network-assumptions">one \u03C4\xB2 for all
 comparisons</a>), the CI method and CI width, the reference treatment, and whether small or large values are better, which
 is needed only to <a href="#guide-network-ranking">rank the treatments</a>. See also
-<a href="#guide-network-results">reading the results</a>, <a href="#guide-network-inconsistency">direct and indirect
-evidence</a> and the <a href="#guide-network-funnel">funnel plot</a>.</p>
+<a href="#guide-network-results">reading the results</a>, <a href="#guide-network-contributions">contributions of studies</a>,
+<a href="#guide-network-leave-one-out">leave-one-out</a>, <a href="#guide-network-inconsistency">direct and indirect evidence</a> and the <a href="#guide-network-funnel">funnel plot</a>.</p>
 
 <p><strong>The network graph</strong> shows which treatments have been compared: a circle for each treatment, with an
 area according to its participants (for rate ratios and reported effects, its studies), and a line for each pair that at least one study
@@ -23555,7 +24116,7 @@ compares, with a width according to the number of studies.</p>
 <p><strong>Limits of this version:</strong> study arms and reported effects cannot be combined in one network, and medians
 cannot be used; random effects only,
 without a common-effect, Mantel-Haenszel or GLMM model; no network meta-regression or components; no net
-heat plot, contribution of studies or rank probabilities (SUCRA).</p>`,
+heat plot.</p>`,
               citations: [
                 "Dias, S., Welton, N. J., Caldwell, D. M., &amp; Ades, A. E. (2010). Checking consistency in mixed treatment comparison meta-analysis. <em>Statistics in Medicine, 29</em>(7\u20138), 932\u2013944.",
                 "R\xFCcker, G. (2012). Network meta-analysis, electrical networks and graph theory. <em>Research Synthesis Methods, 3</em>(4), 312\u2013324.",
@@ -23620,7 +24181,7 @@ direct ones, from the studies that compare the two. A comparison without direct 
 which is then entirely indirect.</p>
 
 <p><strong>Intervals.</strong> Confidence intervals and p-values use the normal distribution, or, with the t-distribution
-setting, t with the df of Q, also for the tests of direct against indirect evidence and the P-scores. A
+setting, t with the df of Q, also for the tests of direct against indirect evidence, the P-scores and the rank probabilities. A
 <strong>prediction interval</strong> is where the effect in a new study is expected to lie:
 estimate \xB1 t \xD7 \u221A(SE\xB2 + \u03C4\xB2), with t from the t-distribution with the df of Q. This uses t also when the confidence
 intervals are normal. Standard mode differs: it uses z for the prediction interval with the normal CI method, and t with
@@ -23650,16 +24211,33 @@ used by more than 0.15 SE: check its values.</p>`,
             },
             {
               id: "guide-network-ranking",
-              title: "Network meta-analysis: ranking by P-score",
+              title: "Network meta-analysis: ranking the treatments",
               body: `<p>A <strong>P-score</strong> ranks the treatments (R\xFCcker &amp; Schwarzer, 2015). For one treatment, take the
 certainty that it is better than each other one, which is one minus the one-sided p-value, and average these values. It
-lies between 0 (certainly the worst) and 1 (certainly the best), and the mean over all treatments is 0.5. It is a
-frequentist version of SUCRA.</p>
+lies between 0 (certainly the worst) and 1 (certainly the best), and the mean over all treatments is 0.5. It equals
+SUCRA, the surface under the cumulative ranking curve, and needs no simulation (R\xFCcker &amp; Schwarzer, 2015).</p>
 
 <p>If small values are better, the certainty that A is better than B is \u03A6(\u2212d/SE), with d the estimate of A minus B and \u03A6
 the normal distribution function. In the <a href="#guide-network">example</a> with A against C \u22121.0, B against C \u22120.6 and
 SE 0.2 each, the P-score of A is [\u03A6(1.0/0.2) + \u03A6(0.4/0.283)]/2 = 0.96, that of B 0.54 and that of C 0.001. With t intervals
 the t-distribution is used.</p>
+
+<h4>Rank probabilities</h4>
+<p>The table <em>Probability of each rank</em> gives, for each treatment, the probability that it is first (the best),
+second, and so on to last (Salanti et al., 2011). The app draws all effects together 100,000 times from the normal
+distribution of the estimates, or with t intervals from the multivariate t-distribution with the df of Q, ranks the
+treatments in each draw, and counts. The seed is fixed, so a repeated run gives the same numbers, and a value can be
+about 0.3 points from the exact one before it is rounded. Like the P-scores, the ranks are shown only once you have chosen which values are
+better.</p>
+
+<p>The mean rank of a treatment and its P-score carry the same information: with n treatments and mean rank r, the
+P-score is (n \u2212 r)/(n \u2212 1). SUCRA is the mean, over the ranks 1 to n \u2212 1, of the probability of that rank or a better one,
+which is the same number.</p>
+
+<p>The <strong>rankogram</strong> below the table shows the same probabilities as a plot (Salanti et al., 2011): one panel for
+each treatment, in the order of the P-scores, with a bar for each rank and the same axis from 0 to 100% in every panel. One
+tall bar means that the rank is clear; several bars of similar height mean that it is uncertain. With more than 24 treatments
+the plot has pages, turned with the buttons below it, and the reports have every page.</p>
 
 <p><strong>How to read it.</strong></p>
 <ul>
@@ -23669,9 +24247,69 @@ the t-distribution is used.</p>
   <li>Small differences between P-scores mean little. If all are near 0.5, the treatments look alike.</li>
   <li>P-scores follow the estimates closely and add little to the estimates with their intervals, which you should always
   report (R\xFCcker &amp; Schwarzer, 2015).</li>
+  <li>The probability of being best alone can mislead: a treatment with few data or wide intervals can have a high
+  probability of being first, and also of being last. Look at all its ranks, and at the estimates.</li>
+  <li>Ranks say nothing about the size of the differences: the first and the second treatment can be almost equally good.</li>
 </ul>`,
               citations: [
-                "R\xFCcker, G., &amp; Schwarzer, G. (2015). Ranking treatments in frequentist network meta-analysis works without resampling methods. <em>BMC Medical Research Methodology, 15</em>, 58."
+                "R\xFCcker, G., &amp; Schwarzer, G. (2015). Ranking treatments in frequentist network meta-analysis works without resampling methods. <em>BMC Medical Research Methodology, 15</em>, 58.",
+                "Salanti, G., Ades, A. E., &amp; Ioannidis, J. P. A. (2011). Graphical methods and numerical summaries for presenting results from multiple-treatment meta-analysis: An overview and tutorial. <em>Journal of Clinical Epidemiology, 64</em>(2), 163\u2013171."
+              ]
+            },
+            {
+              id: "guide-network-contributions",
+              title: "Network meta-analysis: contributions of studies",
+              body: `<p>The <strong>contribution</strong> of a study to a network estimate is its weight in that estimate: its share of the variance of the
+estimate (Riley et al., 2018). The shares for one comparison add up to 100%. With only two treatments they are the ordinary weights of a
+random-effects meta-analysis. With more treatments a study can also count for a comparison that it does not include, through the indirect
+evidence.</p>
+
+<p>For the comparison c of two treatments, with the estimates \u03B8\u0302 of all treatments:</p>
+<pre>share of study s = \u03A3<sub>i</sub> w<sub>i</sub> (x<sub>i</sub>\u2032g)\xB2 / Var(c\u2032\u03B8\u0302)
+g = Var(\u03B8\u0302) c,  w<sub>i</sub> = 1 / (v<sub>i</sub> + \u03C4\xB2)</pre>
+<p>Here i runs over the effects of study s: those of a study with several arms are first combined into independent ones. v<sub>i</sub> is
+the variance of effect i, x<sub>i</sub> says which treatments it compares, and \u03C4\xB2 is that of the network.</p>
+
+<p><strong>What the app shows.</strong> The table <em>Study contributions</em> has a row for each study and a column for each treatment against
+the reference. The button above it saves every comparison of two treatments as a CSV file, in percent.</p>
+
+<p><strong>How to read it.</strong></p>
+<ul>
+  <li>A large share means that the estimate rests much on that study. It is not a sign that the study is good: check its quality, and whether
+  it is like the others (<a href="#guide-network-assumptions">transitivity</a>).</li>
+  <li>The shares depend on \u03C4\xB2 and on the whole network. A change of the estimator, or a study more or less, can change the shares of
+  all the others.</li>
+  <li>CINeMA and the function <code>netcontrib()</code> of the R package netmeta give other numbers. They follow the flow of evidence through
+  the network, which can be split up in more than one way. Do not mix the two.</li>
+</ul>`,
+              citations: [
+                "Riley, R. D., Ensor, J., Jackson, D., &amp; Burke, D. L. (2018). Deriving percentage study weights in multi-parameter meta-analysis models: With application to meta-regression, network meta-analysis and one-stage individual participant data models. <em>Statistical Methods in Medical Research, 27</em>(10), 2885\u20132905."
+              ]
+            },
+            {
+              id: "guide-network-leave-one-out",
+              title: "Network meta-analysis: leave-one-out",
+              body: `<p>The table <em>Leave-one-out</em> repeats the analysis without each study in turn, with the same settings: \u03C4\xB2 is
+estimated again. Each row gives \u03C4\xB2, I\xB2, the p-value of the test of inconsistency (that of the
+<a href="#guide-network-inconsistency">design-by-treatment interaction model</a>, Higgins et al., 2012) and, of all
+comparisons, the one whose estimate moves the most. The move is measured in standard errors of the analysis with all studies:</p>
+<pre>change = (estimate without the study \u2212 estimate with all studies) / SE with all studies</pre>
+<p>Ratios are compared on the log scale. The line below the table gives the values with all studies.</p>
+
+<p><strong>How to read it.</strong></p>
+<ul>
+  <li>A large change is a reason to look at the study: its data, its quality, and whether it is like the others
+  (<a href="#guide-network-assumptions">transitivity</a>). It is not a reason to leave it out.</li>
+  <li>With many studies, some of them are expected to move an estimate noticeably by chance.</li>
+  <li>Removing a study can also remove a treatment, or the only study of a design and with it a loop. The p-value of the
+  test is then about another set of comparisons, so a higher p-value does not show that the study caused the
+  inconsistency.</li>
+  <li>Without a study the network can fall into parts, or \u03C4\xB2 can fail to converge: the row then has no numbers, and a note
+  says why.</li>
+  <li>Only the comparison that moves the most is named. A study can also move others.</li>
+</ul>`,
+              citations: [
+                "Higgins, J. P. T., Jackson, D., Barrett, J. K., Lu, G., Ades, A. E., &amp; White, I. R. (2012). Consistency and inconsistency in network meta-analysis: Concepts and models for multi-arm studies. <em>Research Synthesis Methods, 3</em>(2), 98\u2013110."
               ]
             },
             {
@@ -23685,6 +24323,17 @@ the same set of treatments differ) and Q between designs (inconsistency: the des
 Both are calculated with \u03C4\xB2 = 0. The last row is the test of the design-by-treatment interaction model (Higgins et al.,
 2012), which allows for heterogeneity within designs. Its \u03C4\xB2 is estimated by the method of moments (Jackson et al., 2013),
 whatever estimator is chosen.</p>
+
+<p><strong>By design.</strong> The table <em>Designs: heterogeneity and inconsistency</em> has a row for each design: Q within it, with its df
+and p, and the Q between designs that is left when the design is taken out (Krahn et al., 2013), both with \u03C4\xB2 = 0. Compare the second with
+Q between designs of all designs, in the table above it. Taking out a design also takes away degrees of freedom, so read Q together with
+df: if Q falls much more than df, that design takes part in the inconsistency. Look at its studies, and also at those of the designs in the
+same loop, as the conflict is between them. A small p without a design speaks not against that design, but for inconsistency among the
+others. With many designs, some large falls are expected by chance.</p>
+
+<p>The last three columns are \u2014 if Q and df stay the same, because the design is part of no loop and says nothing about inconsistency. If no
+inconsistency is left to test without a design, df is 0, and Q and p are \u2014. If the other designs fall into parts, Q and df are the sums over
+the parts. Q within a design with only one study cannot be calculated.</p>
 
 <p><strong>Direct against indirect evidence</strong> for each comparison with direct evidence. The direct estimate
 d<sub>d</sub>, with variance V<sub>d</sub>, pools the studies that compare the two, with the \u03C4\xB2 of the network. The indirect
@@ -23799,6 +24448,11 @@ the same whatever the studies found, as when only one comparison has more than o
         "net.forest": "guide-network-results",
         "net.league": "guide-network-results",
         "net.ranking": "guide-network-ranking",
+        "net.ranks": "guide-network-ranking",
+        "net.rankogram": "guide-network-ranking",
+        "net.contributions": "guide-network-contributions",
+        "net.leaveOneOut": "guide-network-leave-one-out",
+        "net.designs": "guide-network-inconsistency",
         "net.tests": "guide-network-inconsistency",
         "net.split": "guide-network-inconsistency",
         "net.funnel": "guide-network-funnel",
@@ -24196,17 +24850,17 @@ the same whatever the studies found, as when only one comparison has more than o
     }
     _stepIdx = idx;
     const opening = !_titleEl.textContent;
-    const total = STEPS.length;
+    const total2 = STEPS.length;
     const human = idx + 1;
     _titleEl.textContent = step.title;
     _bodyEl.textContent = step.body;
-    _counterEl.textContent = `${human} of ${total}`;
+    _counterEl.textContent = `${human} of ${total2}`;
     _liveEl.textContent = "";
     if (!opening) requestAnimationFrame(() => {
-      if (_liveEl) _liveEl.textContent = `Step ${human} of ${total}: ${step.title}`;
+      if (_liveEl) _liveEl.textContent = `Step ${human} of ${total2}: ${step.title}`;
     });
     _btnBack.disabled = idx === 0;
-    const isLast = idx === total - 1;
+    const isLast = idx === total2 - 1;
     _btnNext.textContent = isLast ? "Done" : "Next";
     _btnNext.setAttribute("aria-label", isLast ? "Done, finish the tour" : "Next step");
     spotlight(el2);
@@ -30509,7 +31163,7 @@ the same whatever the studies found, as when only one comparison has more than o
   });
 
   // js/tests/fixtures/fixture_network.mjs
-  var DOGLIOTTI2, ONE_STUDY, HAZARDS, fixture_network_default;
+  var DOGLIOTTI2, ONE_STUDY, SMOKING, HAZARDS, fixture_network_default;
   var init_fixture_network = __esm({
     "js/tests/fixtures/fixture_network.mjs"() {
       DOGLIOTTI2 = [
@@ -30563,6 +31217,58 @@ the same whatever the studies found, as when only one comparison has more than o
         { study: "Study 1", treatment: "A", mean: 0.110751, sd: 1.06, n: 36 },
         { study: "Study 1", treatment: "B", mean: 0.181997, sd: 1.48, n: 44 },
         { study: "Study 1", treatment: "D", mean: 0.479283, sd: 0.659, n: 26 }
+      ];
+      SMOKING = [
+        { study: "1", treatment: "no_contact", events: 75, n: 731 },
+        { study: "1", treatment: "ind_counseling", events: 363, n: 714 },
+        { study: "2", treatment: "no_contact", events: 9, n: 140 },
+        { study: "2", treatment: "ind_counseling", events: 23, n: 140 },
+        { study: "2", treatment: "grp_counseling", events: 10, n: 138 },
+        { study: "3", treatment: "no_contact", events: 2, n: 106 },
+        { study: "3", treatment: "ind_counseling", events: 9, n: 205 },
+        { study: "4", treatment: "no_contact", events: 58, n: 549 },
+        { study: "4", treatment: "ind_counseling", events: 237, n: 1561 },
+        { study: "5", treatment: "no_contact", events: 0, n: 33 },
+        { study: "5", treatment: "ind_counseling", events: 9, n: 48 },
+        { study: "6", treatment: "self_help", events: 20, n: 49 },
+        { study: "6", treatment: "ind_counseling", events: 16, n: 43 },
+        { study: "7", treatment: "no_contact", events: 3, n: 100 },
+        { study: "7", treatment: "ind_counseling", events: 31, n: 98 },
+        { study: "8", treatment: "no_contact", events: 1, n: 31 },
+        { study: "8", treatment: "ind_counseling", events: 26, n: 95 },
+        { study: "9", treatment: "self_help", events: 11, n: 78 },
+        { study: "9", treatment: "ind_counseling", events: 12, n: 85 },
+        { study: "9", treatment: "grp_counseling", events: 29, n: 170 },
+        { study: "10", treatment: "no_contact", events: 6, n: 39 },
+        { study: "10", treatment: "ind_counseling", events: 17, n: 77 },
+        { study: "11", treatment: "no_contact", events: 79, n: 702 },
+        { study: "11", treatment: "self_help", events: 77, n: 694 },
+        { study: "12", treatment: "no_contact", events: 18, n: 671 },
+        { study: "12", treatment: "self_help", events: 21, n: 535 },
+        { study: "13", treatment: "no_contact", events: 64, n: 642 },
+        { study: "13", treatment: "ind_counseling", events: 107, n: 761 },
+        { study: "14", treatment: "ind_counseling", events: 12, n: 76 },
+        { study: "14", treatment: "grp_counseling", events: 20, n: 74 },
+        { study: "15", treatment: "ind_counseling", events: 9, n: 55 },
+        { study: "15", treatment: "grp_counseling", events: 3, n: 26 },
+        { study: "16", treatment: "self_help", events: 7, n: 66 },
+        { study: "16", treatment: "grp_counseling", events: 32, n: 127 },
+        { study: "17", treatment: "no_contact", events: 5, n: 62 },
+        { study: "17", treatment: "ind_counseling", events: 8, n: 90 },
+        { study: "18", treatment: "no_contact", events: 20, n: 234 },
+        { study: "18", treatment: "ind_counseling", events: 34, n: 237 },
+        { study: "19", treatment: "no_contact", events: 0, n: 20 },
+        { study: "19", treatment: "grp_counseling", events: 9, n: 20 },
+        { study: "20", treatment: "no_contact", events: 8, n: 116 },
+        { study: "20", treatment: "self_help", events: 19, n: 149 },
+        { study: "21", treatment: "no_contact", events: 95, n: 1107 },
+        { study: "21", treatment: "ind_counseling", events: 143, n: 1031 },
+        { study: "22", treatment: "no_contact", events: 15, n: 187 },
+        { study: "22", treatment: "ind_counseling", events: 36, n: 504 },
+        { study: "23", treatment: "no_contact", events: 78, n: 584 },
+        { study: "23", treatment: "ind_counseling", events: 73, n: 675 },
+        { study: "24", treatment: "no_contact", events: 69, n: 1177 },
+        { study: "24", treatment: "ind_counseling", events: 54, n: 888 }
       ];
       HAZARDS = [
         { study: "Ang", treat1: "Drug A", treat2: "Placebo", effect: 0.72, ci_lo: 0.55, ci_hi: 0.94 },
@@ -30620,12 +31326,33 @@ the same whatever the studies found, as when only one comparison has more than o
             { section: "split", cells: ["VKAs vs Aspirin", "8", "0.588", "0.467", "0.543", "65.2%", "1.257", "[0.777, 2.033]", ".328"] },
             // clubSandwich in R (CR2, Satterthwaite) for lm(x/SE ~ 1/SE); the interval is est ± qt(0.975, df) SE
             { section: "funnel", cells: ["All", "-0.008", "[-0.597, 0.580]", "0.270", "-0.030", "12.0", ".976", "19", "27"] },
-            { section: "studies", cells: ["AFASAK-I 1989", "Aspirin", "16", "336", "1.811", "[0.789, 4.158]"] }
+            { section: "studies", cells: ["AFASAK-I 1989", "Aspirin", "16", "336", "1.811", "[0.789, 4.158]"] },
+            { section: "contributions", cells: ["AFASAK-I 1989", "0.2%", "0.2%", "0.2%", "0.4%", "0.1%", "1.1%", "6.1%"] },
+            { section: "contributions", cells: ["ACTIVE (W) 2006", "0.3%", "0.3%", "0.3%", "0.7%", "21.0%", "1.7%", "0.2%"] },
+            { section: "contributions", cells: ["RE-LY 2009", "62.8%", "0.0%", "61.3%", "0.0%", "0.0%", "0.0%", "0.0%"] },
+            { section: "designs", cells: ["VKAs vs Aspirin vs Placebo/Control", "3", "4.355", "4", ".360", "5.197", "3", ".158"] },
+            { section: "designs", cells: ["VKAs vs Aspirin", "5", "6.528", "4", ".163", "2.019", "4", ".732"] },
+            { section: "designs", cells: ["VKAs vs Rivaroxaban \u1D43", "1", "\u2014", "0", "\u2014", "\u2014", "\u2014", "\u2014"] },
+            { section: "designs", cells: ["Aspirin vs Apixaban", "1", "\u2014", "0", "\u2014", "5.362", "4", ".252"] },
+            { section: "leaveOneOut", cells: ["Without study", "\u03C4\xB2", "I\xB2", "p inconsistency", "Comparison that changes most", "With all studies", "Without it", "Change in SEs"] },
+            { section: "leaveOneOut", cells: ["AFASAK-I 1989", "0.031", "29.4%", ".823", "Aspirin vs Placebo/Control", "0.760", "0.745", "-0.155"] },
+            { section: "leaveOneOut", cells: ["ACTIVE (W) 2006", "0.017", "15.0%", ".748", "VKAs vs Aspirin+Clopidogtrel", "0.693", "0.811", "+1.035"] },
+            // Without RE-LY two treatments are in no study, and no estimate of the others moves
+            { section: "leaveOneOut", cells: ["RE-LY 2009 \u1D43", "0.023", "22.5%", ".682", "No estimate changes", "\u2014", "\u2014", "0.000"] },
+            { section: "leaveOneOut", cells: ["ARISTOTLE 2011", "0.035", "27.1%", ".546", "VKAs vs Apixaban", "1.242", "1.190", "-0.289"] }
           ],
           says: [
+            { section: "leaveOneOut", text: "With all studies: \u03C4\xB2 = 0.023, I\xB2 = 22.5%, p of inconsistency = .682." },
+            { section: "leaveOneOut", text: "Study (treatments that only it has): RE-LY 2009 (Dabigatran 110mg and Dabigatran 150mg); ROCKET 2011 (Rivaroxaban)." },
+            { section: "leaveOneOut", text: "the one whose odds ratio moves by the most standard errors (SEs)" },
+            { section: "ranking", text: "It equals SUCRA, the surface under the cumulative ranking curve" },
+            { section: "ranks", text: "from their multivariate t-distribution with df = 16." },
             { section: "studies", text: "Left out: WASPO, 2007 (no arm has events)." },
             { section: "tests", text: "\u03C4\xB2 = 0.025 within designs" },
-            { section: "funnel", text: "the treatment that comes later in the data against the earlier one, below 0 lower ones." }
+            { section: "funnel", text: "the treatment that comes later in the data against the earlier one, below 0 lower ones." },
+            { section: "contributions", text: "The shares in a column add up to 100% (but for rounding)." },
+            { section: "designs", text: "With all designs, Q between designs is 5.592 (df = 5)." },
+            { section: "designs", text: "\u1D43 Without this design, Q between designs and its df are unchanged" }
           ]
         },
         {
@@ -30681,12 +31408,35 @@ the same whatever the studies found, as when only one comparison has more than o
             { section: "estimates", cells: ["C vs A", "1", "0.532", "[-0.474, 1.539]", ".300", "\u2014"] },
             { section: "estimates", cells: ["D vs A", "1", "0.369", "[-0.060, 0.798]", ".092", "\u2014"] },
             { section: "league", cells: ["A", "0.532 [-0.474, 1.539]", "A", "-0.071 [-0.629, 0.487]", "-0.369 [-0.798, 0.060]"] },
-            { section: "tests", cells: ["Total", "\u2014", "0", "\u2014"] }
+            { section: "tests", cells: ["Total", "\u2014", "0", "\u2014"] },
+            { section: "contributions", cells: ["Study", "C vs A", "B vs A", "D vs A"] },
+            { section: "contributions", cells: ["Study 1", "100.0%", "100.0%", "100.0%"] },
+            { section: "designs", cells: ["C vs A vs B vs D", "1", "\u2014", "0", "\u2014", "\u2014", "\u2014", "\u2014"] }
           ],
           says: [
             { section: "funnel", text: "Comparisons with A: there is no test, because it needs at least 3 studies, and only 1 has a point in this plot." },
             { section: "summary", text: "The network has no degrees of freedom left" },
+            { section: "designs", text: "There is only one design, so there are no other designs to compare: the last three columns are \u2014." },
+            { section: "leaveOneOut", text: "There is only one study, so without it nothing is left to analyse." },
             { section: "ranking", text: "The treatments are not ranked, because it was not said whether small or large values are better." }
+          ]
+        },
+        {
+          name: "network \u2014 Hasselblad 1998 (OR, large values better: rank probabilities)",
+          mode: "network",
+          rawData: SMOKING,
+          type: "OR",
+          opts: { method: "REML", smallIsGood: false, reference: "no_contact" },
+          expected: [
+            { section: "ranking", cells: ["1", "grp_counseling", "0.847"] },
+            { section: "ranks", cells: ["Treatment", "Rank 1", "Rank 2", "Rank 3", "Rank 4"] },
+            { section: "ranks", cells: ["grp_counseling", "64%", "26%", "9%", "1%"] },
+            { section: "ranks", cells: ["self_help", "6%", "18%", "65%", "11%"] },
+            { section: "ranks", cells: ["no_contact", "<1%", "<1%", "12%", "88%"] }
+          ],
+          says: [
+            { section: "ranks", text: "Rank 1 is the best: large values are better." },
+            { section: "ranks", text: "The probabilities are simulated: 100,000 draws of all the estimates together, from their normal distribution." }
           ]
         }
       ];
@@ -33112,9 +33862,9 @@ the same whatever the studies found, as when only one comparison has more than o
         const entries = exp.trimFill.L0 !== void 0 ? [["L0", exp.trimFill.L0], ["R0", exp.trimFill.R0], ["Q0", exp.trimFill.Q0]] : [["L0", exp.trimFill]];
         for (const [est, tf] of entries) {
           if (!tf) continue;
-          const { filled } = trimFill(studies, tauM, est);
-          const k0 = filled.length;
-          const adjustedRE = meta([...studies, ...filled], tauM).RE;
+          const { filled: filled2 } = trimFill(studies, tauM, est);
+          const k0 = filled2.length;
+          const adjustedRE = meta([...studies, ...filled2], tauM).RE;
           if (tf.k0 !== void 0) pbchkTrue(`trimFill.${est}.k0 = ${tf.k0}`, k0 === tf.k0);
           if (tf.adjustedRE !== void 0) pbchk(`trimFill.${est}.adjustedRE`, adjustedRE, tf.adjustedRE, 0.01);
         }
@@ -34419,8 +35169,8 @@ the same whatever the studies found, as when only one comparison has more than o
       ];
       for (const { mu, totalVar, se: se2, label } of cases) {
         const probs = selIntervalProbs(mu, totalVar, se2, zcuts, 1);
-        const total = probs.reduce((a, b) => a + b, 0);
-        schk(`sum (${label})`, total, 1, 1e-10);
+        const total2 = probs.reduce((a, b) => a + b, 0);
+        schk(`sum (${label})`, total2, 1, 1e-10);
       }
     }
     {
@@ -37640,11 +38390,11 @@ the same whatever the studies found, as when only one comparison has more than o
             const s = compute(d, bm.type);
             return { ...d, yi: s.yi, vi: s.vi };
           });
-          const { filled } = trimFill(studies, bm.tauMethod, bm.estimator);
-          const pooled = meta([...studies, ...filled], bm.tauMethod);
+          const { filled: filled2 } = trimFill(studies, bm.tauMethod, bm.estimator);
+          const pooled = meta([...studies, ...filled2], bm.tauMethod);
           const ex = bm.expected;
-          if (filled.length !== ex.k0) {
-            console.error(`  FAIL k0: got ${filled.length}, exp ${ex.k0}`);
+          if (filled2.length !== ex.k0) {
+            console.error(`  FAIL k0: got ${filled2.length}, exp ${ex.k0}`);
             tfBmPass = false;
           } else console.log(`  ok  k0 = ${ex.k0}`);
           tfBmChk(`b_tf`, pooled.RE, ex.b_tf);
@@ -38733,6 +39483,7 @@ the same whatever the studies found, as when only one comparison has more than o
           ]],
           ["fmtPct", fmtPct, [[41.133, "41.1%"], [100, "100.0%"], [0, "0.0%"], [-0, "0.0%"], [-0.01, "0.0%"], [NaN, "\u2014"], [null, "\u2014"]]],
           ["fmtWeight", fmtWeight, [[12.34, "12.3%"], [0.06, "0.1%"], [4e-3, "<0.1%"], [1e-9, "<0.1%"], [0, "0.0%"], [NaN, "\u2014"], [void 0, "\u2014"]]],
+          ["fmtWholePct", fmtWholePct, [[45.4, "45%"], [45.5, "46%"], [1, "1%"], [0.5, "1%"], [0.499, "<1%"], [1e-3, "<1%"], [0, "<1%"], [99, "99%"], [99.499, "99%"], [99.5, ">99%"], [99.999, ">99%"], [100, ">99%"], [NaN, "\u2014"], [void 0, "\u2014"]]],
           ["fmtIC", fmtIC, [[80.212, "80.21"], [-1e-3, "0.00"], [NaN, "\u2014"]]],
           ["fmtCount", fmtCount, [[12.4, "12"], [0, "0"], [1234567, sci("1.23", "\u2076")], [NaN, "\u2014"]]],
           ["fmtBF", fmtBF, [[3.5, "3.500"], [999.4, "999.400"], [999.9999, sci("1.00", "\xB3")], [1e3, sci("1.00", "\xB3")], [1e-3, "0.001"], [5e-4, sci("5.00", "\u207B\u2074")], [Infinity, "\u221E"], [NaN, "\u2014"]]],
@@ -39276,6 +40027,11 @@ the same whatever the studies found, as when only one comparison has more than o
     "net.forest": "Network forest plot",
     "net.league": "League table",
     "net.ranking": "P-scores",
+    "net.ranks": "Rank probabilities",
+    "net.rankogram": "Rankogram",
+    "net.contributions": "Study contributions",
+    "net.leaveOneOut": "Leave-one-out",
+    "net.designs": "Designs",
     "net.tests": "Heterogeneity and inconsistency",
     "net.split": "Direct and indirect evidence",
     "net.funnel": "Comparison-adjusted funnel plot",
@@ -42325,6 +43081,7 @@ the same whatever the studies found, as when only one comparison has more than o
   init_analysis();
   init_profiles();
   init_utils_html();
+  init_io();
   init_sections();
   init_plots();
   init_ui_a11y();
@@ -42530,7 +43287,7 @@ the same whatever the studies found, as when only one comparison has more than o
     }
   };
   var LOCKED = "Hazard ratios can only be analysed as reported effects, because the numbers of the arms do not give them. So Data cannot be changed for this measure.";
-  var networkState = { last: null, page: 0, pageSize: 30 };
+  var networkState = { last: null, page: 0, pageSize: 30, rankPage: 0 };
   var _stored = { arms: [], effects: [] };
   var _deps;
   var _timer2;
@@ -42899,12 +43656,16 @@ the same whatever the studies found, as when only one comparison has more than o
     if (isEmpty2 || errors.length) return failed();
     const method = el("netMethod").value, ciMethod = el("netCiMethod").value, alpha = _deps.getCiAlpha();
     const smallIsGood = { small: true, large: false }[el("netDirection").value] ?? null;
-    let res, inconsistency, ranking, funnel;
+    let res, inconsistency, contributions, designs, leaveOneOut2, ranking, ranks, funnel;
     try {
       res = networkMeta(arms.studies, { method, ciMethod, alpha });
       if (res.error) return failed(res.error);
       inconsistency = networkInconsistency(res);
+      contributions = networkContributions(res);
+      designs = networkDesigns(res);
+      leaveOneOut2 = networkLeaveOneOut(res, arms.studies);
       ranking = smallIsGood === null ? null : networkRanking(res, smallIsGood);
+      ranks = smallIsGood === null ? null : networkRanks(res, smallIsGood);
       funnel = networkFunnel(res, { comparisons: el("netFunnelComparisons").value, reference: res.treatments.indexOf(reference) });
     } catch (e) {
       return failed(`Error: ${e}`);
@@ -42929,7 +43690,11 @@ the same whatever the studies found, as when only one comparison has more than o
       arms,
       res,
       inconsistency,
+      contributions,
+      designs,
+      leaveOneOut: leaveOneOut2,
       ranking,
+      ranks,
       funnel,
       notRanked: ranking ? "" : toText(msgNotRanked()),
       excluded,
@@ -42942,10 +43707,24 @@ the same whatever the studies found, as when only one comparison has more than o
     _deps.onRunSuccess();
     return true;
   }
-  var AREAS = { summary: "networkSummary", estimates: "networkEstimates", league: "netLeague", ranking: "netRanking", tests: "netInconsistency", split: "netInconsistency", funnel: "netFunnel", studies: "netStudies" };
+  var AREAS = {
+    summary: "networkSummary",
+    estimates: "networkEstimates",
+    league: "netLeague",
+    ranking: "netRanking",
+    ranks: "netRanking",
+    contributions: "netContributions",
+    leaveOneOut: "netLeaveOneOut",
+    tests: "netInconsistency",
+    split: "netInconsistency",
+    designs: "netInconsistency",
+    funnel: "netFunnel",
+    studies: "netStudies"
+  };
   function clearNetworkResults() {
-    for (const id of [...new Set(Object.values(AREAS)), "networkGraph", "networkForestPlot", "netForestNav", "networkGraphNote", "networkForestNote", "networkFunnelPlot", "networkFunnelNote"]) el(id).innerHTML = "";
-    networkState.page = 0;
+    for (const id of [...new Set(Object.values(AREAS)), "networkGraph", "networkForestPlot", "netForestNav", "networkGraphNote", "networkForestNote", "networkRankPlot", "netRankNav", "networkRankNote", "networkFunnelPlot", "networkFunnelNote"]) el(id).innerHTML = "";
+    el("netRankogram").style.display = "none";
+    networkState.page = networkState.rankPage = 0;
   }
   var _pageSize = () => {
     const raw = el("netForestPageSize").value;
@@ -42968,10 +43747,29 @@ the same whatever the studies found, as when only one comparison has more than o
   function _drawForest() {
     _renderForestNav(_forestPage(networkState.page).totalPages);
   }
+  var _ranksPage = (page) => drawNetworkRanks(networkState.last, { page, theme: _deps.appState.plotTheme });
+  var _renderRankNav = makeNavRenderer({
+    navId: "netRankNav",
+    prevId: "netRankPrev",
+    nextId: "netRankNext",
+    plot: "rankogram",
+    note: (t) => `All ${t} treatments, on the same axis`,
+    getKAll: () => networkState.last?.res.treatments.length ?? "?",
+    getPage: () => networkState.rankPage,
+    setPage: (page) => {
+      networkState.rankPage = page;
+    },
+    redraw: _ranksPage
+  });
+  function _drawRanks() {
+    el("netRankogram").style.display = networkHasRankPlot(networkState.last) ? "" : "none";
+    _renderRankNav(_ranksPage(networkState.rankPage).totalPages);
+  }
   function redrawNetworkPlots() {
     if (!networkState.last) return;
     drawNetworkGraph(networkState.last, { theme: _deps.appState.plotTheme });
     _drawForest();
+    _drawRanks();
     _drawFunnel();
   }
   function _drawFunnel() {
@@ -43000,14 +43798,18 @@ the same whatever the studies found, as when only one comparison has more than o
       const kind2 = self ? "net-self" : t.textColumns?.includes(i) ? "net-text" : "";
       return `<td${kind2 ? ` class="${kind2}"` : ""}>${shown}</td>`;
     };
-    const kind = league ? " net-names net-league" : t.id === "tests" ? "" : " net-names";
+    const kind = league ? " net-names net-league" : t.id === "tests" ? "" : t.nameHeaders || t.id === "designs" ? " net-names net-heads" : " net-names";
     return `<div class="net-scroll"><table class="reg-table net-table${kind}" aria-label="${escapeHTML(t.title)}">
-    <thead><tr>${t.headers.map((h, i) => `<th scope="col"${i === named || t.textColumns?.includes(i) ? ' class="net-text"' : ""}>${league ? escapeHTML(h) : rich(h)}</th>`).join("")}</tr></thead>
+    <thead><tr>${t.headers.map((h, i) => `<th scope="col"${i === named || t.textColumns?.includes(i) ? ' class="net-text"' : ""}>${t.nameHeaders ? escapeHTML(h) : rich(h)}</th>`).join("")}</tr></thead>
     <tbody>${t.rows.map((row, r) => `<tr>${row.map((text, i) => cell(text, i, r)).join("")}</tr>`).join("")}</tbody>
   </table></div>`;
   }
-  var _block = (t) => `<h4 class="net-title">${escapeHTML(t.title)}${hBtn(t.help)}</h4>${t.rows.length ? _table(t) : ""}
+  var _block = (t) => `<h4 class="net-title">${escapeHTML(t.title)}${hBtn(t.help)}</h4>${t.csv ? `<div class="plot-export"><button type="button" class="export-btn" id="netCsv-${t.id}">CSV of all comparisons</button></div>` : ""}${t.rows.length ? _table(t) : ""}
   <p class="reg-note">${networkNoteLines(t).map(escapeHTML).join("<br>")}</p>`;
+  var _download = ({ file, data }) => {
+    const { headers, rows } = data();
+    downloadBlob(serializeCSV(headers, rows), file, "text/csv;charset=utf-8;");
+  };
   function _summary(t) {
     const badge = t.convergence ? `<div class="convergence-warning">\u26A0 ${escapeHTML(t.convergence.text)}</div>` : "";
     return `<h3>${escapeHTML(t.title)}${hBtn(t.help)}</h3>${badge}
@@ -43018,10 +43820,14 @@ the same whatever the studies found, as when only one comparison has more than o
   function _renderResults(args) {
     el("results").innerHTML = "";
     clearNetworkResults();
-    for (const t of networkTables(args)) el(AREAS[t.id]).insertAdjacentHTML("beforeend", t.id === "summary" ? _summary(t) : _block(t));
+    for (const t of networkTables(args)) {
+      el(AREAS[t.id]).insertAdjacentHTML("beforeend", t.id === "summary" ? _summary(t) : _block(t));
+      if (t.csv) el(`netCsv-${t.id}`).addEventListener("click", () => _download(t.csv));
+    }
     redrawNetworkPlots();
     el("networkGraphNote").textContent = networkGraphNote(args);
     el("networkForestNote").textContent = networkForestNote(args);
+    el("networkRankNote").textContent = networkHasRankPlot(args) ? networkRanksNote(args) : "";
     _funnelNote(args);
   }
 
@@ -44614,7 +45420,7 @@ the same whatever the studies found, as when only one comparison has more than o
     ));
     return { html, downloadHTML: mvDownloadHTML, openPrintPreview: mvOpenPrintPreview };
   }
-  var _networkReportArgs = () => ({ ...appState.reportArgs, plotTheme: appState.plotTheme, forestPage: { pageSize: networkState.pageSize, currentPage: networkState.page } });
+  var _networkReportArgs = () => ({ ...appState.reportArgs, plotTheme: appState.plotTheme, forestPage: { pageSize: networkState.pageSize, currentPage: networkState.page }, rankPage: { currentPage: networkState.rankPage } });
   async function _networkReportHTML(build) {
     const { buildNetworkReport: buildNetworkReport2, downloadHTML: downloadHTML2, openPrintPreview: openPrintPreview2 } = await getReport();
     const html = build(() => buildNetworkReport2(_networkReportArgs()));
@@ -46085,13 +46891,13 @@ the same whatever the studies found, as when only one comparison has more than o
       renderGoshInfo(result, inverseVarianceNote(appState.reportArgs, ""));
       announce("The GOSH plot is ready.");
     }
-    function onProgress(done, total) {
-      const pct = Math.round(done / total * 100);
+    function onProgress(done, total2) {
+      const pct = Math.round(done / total2 * 100);
       if (elBar) {
         elBar.value = pct;
       }
       if (elLabel) {
-        elLabel.textContent = `${done.toLocaleString()} / ${total.toLocaleString()} (${pct}%)`;
+        elLabel.textContent = `${done.toLocaleString()} / ${total2.toLocaleString()} (${pct}%)`;
       }
     }
     function onError(msg) {
@@ -46207,8 +47013,8 @@ the same whatever the studies found, as when only one comparison has more than o
     const { X: X2, modRows } = permutationDesign(reg), { modTests } = reg;
     const XTA = new Float64Array(X2.flat());
     const modColLens = new Int32Array(modRows.map((rows) => rows.length));
-    const onProgress = (done, total) => {
-      const pct = Math.round(done / total * 100);
+    const onProgress = (done, total2) => {
+      const pct = Math.round(done / total2 * 100);
       if (elBar) elBar.value = pct;
       if (elText) elText.textContent = `${pct}%`;
     };

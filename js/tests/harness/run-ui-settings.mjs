@@ -343,8 +343,8 @@ if (!PART || PART === "3") {
     ["netMethod", "ML", "(ML)", "τ² (ML) |", "Viechtbauer, W. (2005)"], ["netMethod", "DL", "(DL)", "τ² (DL) |", "Jackson, D., White, I. R., & Riley, R. D. (2013)"], ["netMethod", "PM", "(PM)", "τ² (PM) |", "Paule, R. C., & Mandel, J. (1982)"],
     ["netCiMethod", "t", "t-distribution", "95% CI, t-distribution (df = 16)", "Follmann, D. A., & Proschan, M. A. (1999)"], ["netCiLevel", "90", "90% CI", "| 90% CI |", "| 90% prediction interval |"],
     ["netCiLevel", "99", "99% CI", "| 99% CI |", "| 99% prediction interval |"], ["netReference", "Placebo/Control", "Reference treatment: Placebo/Control", "Reference treatment | Placebo/Control", "Estimates against Placebo/Control", "Network estimates against Placebo/Control", "Comparison-adjusted funnel plot, comparisons with Placebo/Control"],
-    ["netDirection", "small", "small values are better", "Ranking | small values are better", "Ranking by P-score | Rank | Treatment | P-score | 1 | Dabigatran 150mg"],
-    ["netDirection", "large", "large values are better", "Ranking | large values are better", "Ranking by P-score | Rank | Treatment | P-score | 1 | Placebo/Control"]]) {
+    ["netDirection", "small", "small values are better", "Ranking | small values are better", "Ranking by P-score (equal to SUCRA) | Rank | Treatment | P-score | 1 | Dabigatran 150mg", "Rank 1 is the best: small values are better."],
+    ["netDirection", "large", "large values are better", "Ranking | large values are better", "Ranking by P-score (equal to SUCRA) | Rank | Treatment | P-score | 1 | Placebo/Control", "Rank 1 is the best: large values are better."]]) {
     for (const [other, start] of Object.entries(START)) choose(other, start);
     choose(id, value);
     await run();
@@ -375,6 +375,16 @@ if (!PART || PART === "3") {
     chk("plotTheme: every plot of the report is drawn with it", paged.length === themed.length && paged.every((svg, i) => svg.outerHTML !== themed[i].outerHTML));
     choose("plotTheme", "default");
     choose("netForestPageSize", "30");
+    // With a direction there is the rankogram too, in the same style
+    const rankogram = list => list.filter(svg => svg.textContent.includes("Rankogram"));
+    choose("netDirection", "small"); await run();
+    const plain = rankogram(await plots());
+    choose("plotTheme", "bw");
+    const black = await plots();
+    chk("netDirection and plotTheme: the rankogram is in the report, drawn with the style", black.length === 4 && plain.length === 1 && rankogram(black).length === 1 && rankogram(black)[0].outerHTML !== plain[0].outerHTML
+      && rankogram(black)[0].querySelector("rect").getAttribute("fill") === "#ffffff", `${black.length} plots, ${plain.length} rankograms`);
+    choose("plotTheme", "default"); choose("netDirection", ""); await run();
+    chk("netDirection: without one no rankogram in the report, whatever was drawn before", !rankogram(await plots()).length);
     // The comparisons of the funnel plot: at once on the screen, and in both reports
     const funnel = () => `${$("networkFunnelPlot").textContent} ${screenText("networkFunnelNote")} ${screenText("netFunnel")}`, old = [funnel(), ...(await reports()).map(r => r[1])];
     choose("netFunnelComparisons", "all");

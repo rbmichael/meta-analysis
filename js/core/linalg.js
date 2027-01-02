@@ -9,6 +9,7 @@
 //   wls(X, y, w)              — weighted least squares; returns { beta, vcov, rankDeficient }
 //   wlsCholesky(X, y, w)      — wls via Cholesky (2× faster for SPD); falls back to wls
 //   separateHeavy(X, w)       — columns of X combined so that studies with far more weight than others do not hide them
+//   UNEVEN                    — the ratio of two weights from which wls() and separateHeavy() do that
 //   diagSE(vcov, s2)          — diagonal SEs: √max(0, vcov[j][j]·s2) for each j
 //   matInverse(A)             — Gauss-Jordan inverse; returns null if singular
 //   symmetricEigen(A)         — eigenvalues and eigenvectors of a symmetric matrix
@@ -42,7 +43,7 @@ export function wls(X, y, w) {
 // ratio of 1e14 the matrix even counts as singular). So the columns of X are combined to new ones, Z = X·T, in which the p studies with the most
 // weight are the rows of the identity matrix (Gauss-Jordan elimination with full pivoting): each has a cell of its own on the diagonal of Z'WZ.
 // rows: these studies. logDetT: log|det T|. Returns null if the weights are not so uneven.
-const UNEVEN = 1e6;
+export const UNEVEN = 1e6;
 export function separateHeavy(X, w) {
   const p = X[0].length;
   if (p < 2) return null;
@@ -78,6 +79,7 @@ export function separateHeavy(X, w) {
 // wls() for such weights: β = T·γ. free: for the studies with the most weight [study, 1 − leverage, residual], which are also lost as differences: the residual is
 // (1 − h)·(y − its prediction without the study). logDetV: log|(X'WX)⁻¹|, which vcov no longer determines if two studies have nearly all the weight
 function unevenWls(X, y, w) {
+  if (X[0].length === 1) return unevenMean(X, y, w);
   const separate = separateHeavy(X, w);
   if (!separate) return null;
   const { Z, T, rows, logDetT } = separate;
@@ -92,6 +94,18 @@ function unevenWls(X, y, w) {
   });
   const half = T.map(row => times(fit.vcov, row));
   return { beta: times(T, fit.beta), vcov: half.map(h => times(T, h)), rankDeficient: false, free, logDetV: 2 * logDetT + logDet(fit.vcov) };
+}
+
+// The same for a single column, which needs no other columns: only the study with the most weight, and its 1 − leverage and residual
+function unevenMean(X, y, w) {
+  const weight = i => w[i] * X[i][0] ** 2;
+  let i = 0, least = Infinity;
+  w.forEach((x, r) => { if (weight(r) > weight(i)) i = r; least = Math.min(least, x); });
+  if (!(w[i] > UNEVEN * least && least > 0 && w[i] < Infinity)) return null;
+  const fit = evenWls(X, y, w, matInverse), without = evenWls(X, y, w.map((x, r) => r === i ? 0 : x), matInverse);
+  if (fit.rankDeficient || without.rankDeficient) return null;
+  const f = 1 / (1 + weight(i) * without.vcov[0][0]);
+  return { ...fit, free: [[i, f, f * (y[i] - X[i][0] * without.beta[0])]], logDetV: Math.log(fit.vcov[0][0]) };
 }
 
 function evenWls(X, y, w, invert) {

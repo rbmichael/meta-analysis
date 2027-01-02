@@ -16,7 +16,7 @@ import { serializeSVG, withLightColours } from "../io/export.js";
 import { mvForestState, mvForestSVGs } from "../ui/ui-mv.js";
 import { computeStudies, runAnalysisHeadless, runNetworkHeadless } from "./analysis-headless.js";
 import { effectProfiles } from "../core/profiles.js";
-import { networkComparison } from "../stats/analysis.js";
+import { networkComparison, networkRanking, networkRanks } from "../stats/analysis.js";
 
 const NETWORKS = await (await fetch(new URL("./crosscheck_network.json", import.meta.url))).json();          // from R: scripts/crosscheck_network.R
 
@@ -328,15 +328,27 @@ const NETWORK_DATA = {
   ...Object.fromEntries([16, 17].map(t => [`${t} comparisons`, { measure: "HR", data: "effects", funnelOnly: true, rows: Array.from({ length: 2 * t }, (_, i) => effect(`s${i}`, longName(0), longName(i % t + 1), 0.6 + i % 5 / 10, 0.1 + i / 50)) }])),
   "every pair": { measure: "OR", rows: Array.from({ length: 8 }, (_, i) => Array.from({ length: i }, (_, j) => [arm(`${i} ${j}`, `T${i + 1}`, 5 + i, 60), arm(`${i} ${j}`, `T${j + 1}`, 6 + j, 70)])).flat(2) },
 };
+// The rankogram has the ranks of the run: the pages that it has, and what each panel of a page must show
+const ranked = new Map();                                                                  // dataset → its args with the ranks, which take a moment with many treatments
+function rankJobs(name, args, theme, job) {
+  if (!ranked.has(name)) {
+    const smallIsGood = args.smallIsGood ?? true;                                          // also for data that the other plots have without a direction
+    ranked.set(name, { ...args, smallIsGood, ranking: networkRanking(args.res, smallIsGood), ranks: networkRanks(args.res, smallIsGood) });
+  }
+  const own = ranked.get(name), { res, ranking, ranks } = own, t = res.treatments.length;
+  const panels = ranking.ranking.map(({ treatment }) => ({ name: res.treatments[treatment], p: ranks.ranks[treatment] }));
+  return Array.from({ length: Math.ceil(t / 24) }, (_, page) => job(`rankogram, page ${page + 1}`, "networkRankPlot", () => P.drawNetworkRanks(own, { theme, page }),
+    { ranks: { t, panels: panels.slice(24 * page, 24 * page + 24) } }));
+}
 function networkPlots(theme) {
   return Object.entries(NETWORK_DATA).flatMap(([name, { rows: typed, data = "arms", measure, ref, names, smallIsGood = null, alpha = 0.05, pageSize = 30, funnelOnly = false }]) => {
     const named = r => data === "effects" ? [r.treat1, r.treat2] : [r.treatment], sorted = ref?.treatments ?? [...new Set(typed.flatMap(named))], shown = new Map(sorted.map((t, i) => [t, names?.(i) ?? t])), of = i => shown.get(sorted[i]);
-    const rows = typed.map(r => ({ ...r, ...Object.fromEntries(["treatment", "treat1", "treat2"].filter(f => f in r).map(f => [f, shown.get(r[f]) ?? r[f]])) })), args = runNetworkHeadless(rows, measure, { data, alpha, smallIsGood, reference: of(0) });
+    const rows = typed.map(r => ({ ...r, ...Object.fromEntries(["treatment", "treat1", "treat2"].filter(f => f in r).map(f => [f, shown.get(r[f]) ?? r[f]])) })), args = runNetworkHeadless(rows, measure, { data, alpha, smallIsGood, reference: of(0), plotsOnly: true });
     if (args.error) throw new Error(`${name}: ${args.error}`);
     const used = rows.filter(r => !ref?.leftOut?.some(l => l.study === r.study));
     const job = (what, id, draw, where) => { draw(); const svg = document.getElementById(id).cloneNode(true); return [`network ${what}, ${name}, ${theme}`, svg, where]; };
     const funnels = ["reference", "all"].map(comparisons => {
-      const first = of(ref?.order[0] ?? 0), run = runNetworkHeadless(rows, measure, { data, alpha, reference: first, comparisons });
+      const first = of(ref?.order[0] ?? 0), run = runNetworkHeadless(rows, measure, { data, alpha, reference: first, comparisons, plotsOnly: true });
       return job(`funnel plot, ${comparisons}`, "networkFunnelPlot", () => P.drawNetworkFunnel(run, { theme }), ref && funnelInR(ref, comparisons, of, [...new Set(used.map(r => r.study))], { x: measure === "MD" || measure === "RD" || measure === "SMD" ? same : Math.log, y: same, z: alpha === 0.1 ? 1.644854 : 1.959964 }));
     });
     if (funnelOnly) return funnels;
@@ -358,7 +370,7 @@ function networkPlots(theme) {
         ...at, rows: inOrder.slice(page * pageSize, (page + 1) * pageSize).flatMap(t => {
           const [e, lo, hi, predLow, predHigh] = byName.get(t), hasPI = Number.isFinite(predLow);
           return [{ name: t, offset: hasPI ? -4 : 0, lines: [[lo, hi]], marks: [e] }, ...(hasPI ? [{ name: t, again: true, offset: 6, lines: [[predLow, predHigh]], ticks: true, marks: [] }] : [])];
-        }) })), ...funnels];
+        }) })), ...rankJobs(name, args, theme, job), ...funnels];
   });
 }
 // The funnel plot of R: each point is the effect of the treatment that is later in the table (ref.order) minus the earlier one, or of the other one minus the first. The line of the
@@ -607,6 +619,44 @@ function checkGraph(svg, { nodes, pairs }, say) {
   }
 }
 
+// The rankogram against its numbers: a panel for each treatment with its whole name above it, and a bar for each rank as high as its probability, from the 0% of the axis of its row
+function checkRanks(svg, { t, panels }, say) {
+  const box = el => el.getBoundingClientRect(), middle = el => { const r = box(el); return [(r.left + r.right) / 2, (r.top + r.bottom) / 2]; };
+  const drawn = [...svg.querySelectorAll(".rank-panel")], columns = Math.min(4, t), scale = svg.getScreenCTM().a;
+  if (drawn.length !== panels.length) return say(`${drawn.length} panels, not ${panels.length}`);
+  // The ticks of an axis: [text, place]
+  const ticksOf = axis => [...axis.parentNode.querySelectorAll(".tick")].map(tick => [tick.textContent, middle(tick.querySelector("line"))]);
+  const bars = drawn.flatMap(g => [...g.querySelectorAll(".rank-bar")].map(box));
+  let level;                                                                               // the 0% and 100% of the row
+  panels.forEach(({ name, p }, i) => {
+    const g = drawn[i], [rankAxis, shareAxis] = [...g.querySelectorAll(".domain")], text = g.querySelector(".net-name"), own = [...g.querySelectorAll(".rank-bar")];
+    if (text.textContent !== name) say(`panel ${i + 1} is "${text.textContent}", not "${name}"`);
+    if (i % columns === 0) {
+      const ticks = shareAxis ? ticksOf(shareAxis) : [];
+      if (ticks.map(k => k[0]).join() !== "0%,25%,50%,75%,100%") return say(`${name}: no axis from 0 to 100%`);
+      level = [ticks[0][1][1], ticks.at(-1)[1][1]];
+    } else if (shareAxis) say(`${name}: a second axis in its row`);
+    const [zero, full] = level, height = zero - full, plot = box(rankAxis);
+    if (!(height > 60 * scale)) say(`${name}: ${height} px for the bars`);
+    if (own.length !== t) return say(`${name}: ${own.length} bars, not ${t}`);
+    const named = box(text);
+    if (named.bottom > full + 1 || Math.abs((named.left + named.right) / 2 - (plot.left + plot.right) / 2) > 2) say(`${name}: the name is not above its panel`);
+    if (bars.some(b => b.height > 0 && b.left < named.right && named.left < b.right && b.top < named.bottom && named.top < b.bottom)) say(`${name}: a bar covers the name`);
+    const band = (plot.right - plot.left) / t;
+    own.forEach((bar, r) => {
+      const b = box(bar), style = getComputedStyle(bar);
+      // The axis lines stand half a px lower than the bars, to be sharp
+      if (Math.abs(b.height - p[r] * height) > 0.05 || Math.abs(b.bottom - zero) > scale) say(`${name}, rank ${r + 1}: a bar of ${b.height} px from ${b.bottom - zero} px, not ${p[r] * height} px`);
+      if (Math.abs((b.left + b.right) / 2 - plot.left - (r + 0.5) * band) > 1 || b.width > band || b.width < 0.5 * Math.min(band, 36 * scale)) say(`${name}, rank ${r + 1}: the bar is not in its place`);
+      if (style.fill === "none" || +style.fillOpacity < 0.5 || /rgba\(.*, 0\)/.test(style.fill)) say(`${name}, rank ${r + 1}: the bar cannot be seen`);
+    });
+    const ticks = ticksOf(rankAxis), numbers = ticks.map(k => +k[0]);
+    if (numbers[0] !== 1 || numbers.at(-1) !== t || numbers.some((v, j) => j && v <= numbers[j - 1]) || ticks.some(([label, [x]]) => Math.abs(x - middle(own[+label - 1])[0]) > 1)) say(`${name}: ticks ${numbers.join(" ")}`);
+    const labels = [...g.querySelectorAll(".rank-hit")].map(h => h.getAttribute("aria-label"));
+    if (labels.length !== t || !labels.every((label, r) => label.startsWith(`${name}, rank ${r + 1} of ${t}: `))) say(`${name}: its points`);
+  });
+}
+
 export function auditSheet() {
   const problems = [];
   for (const svg of document.querySelectorAll("#plotSheet > svg")) {
@@ -618,6 +668,8 @@ export function auditSheet() {
       if (by > 1) say(`"${what}" is ${Math.ceil(by)} px outside`);
     }
     texts.forEach((a, i) => texts.slice(0, i).forEach(b => { if (!apart(a.at, b.at)) say(`"${b.what}" and "${a.what}" overlap`); }));
+
+    if (expected.get(svg)?.ranks) { checkRanks(svg, expected.get(svg).ranks, say); continue; }
 
     const axes = [...new Set([...svg.querySelectorAll(".tick")].map(t => t.parentNode))].map(axis => ({ ticks: ticks(axis), line: axis.querySelector(".domain")?.getBoundingClientRect() })).filter(a => a.ticks.length);
     for (const { ticks } of axes) {

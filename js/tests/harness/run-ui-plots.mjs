@@ -456,11 +456,11 @@ await gosh();
 
 console.log("--- Network mode: the graph and the forest plot ---");
 {
-  const { networkState } = await import("../../ui/ui-network.js"), { drawNetworkForest } = await import("../../plots/plots.js"), { effectProfiles } = await import("../../core/profiles.js");
+  const { networkState } = await import("../../ui/ui-network.js"), { drawNetworkForest, drawNetworkRanks } = await import("../../plots/plots.js"), { effectProfiles } = await import("../../core/profiles.js");
   const { collectPagedSVGs, liveSVG } = await import("../../io/export.js");
   const NETWORKS = JSON.parse(readFileSync(new URL("../crosscheck_network.json", import.meta.url))).networks;
   const rowsOf = name => { const { rows: r } = NETWORKS.find(n => n.name === name); return r.study.map((_, i) => [r.study[i], r.treatment[i], r.events[i], r.n[i]]); };
-  const linde = rowsOf("Linde 2016"), graph = $("networkGraph"), forest = $("networkForestPlot"), funnel = $("networkFunnelPlot"), PLOTS = [graph, forest, funnel], nav = () => $("netForestNav").textContent;
+  const linde = rowsOf("Linde 2016"), graph = $("networkGraph"), forest = $("networkForestPlot"), rank = $("networkRankPlot"), funnel = $("networkFunnelPlot"), PLOTS = [graph, forest, rank, funnel], nav = () => $("netForestNav").textContent;
   const namesOf = svg => [...svg.querySelectorAll(".net-name")].map(t => t.textContent), title = svg => [...svg.querySelectorAll("text")][0].textContent;
   // The rows of the table of estimates, and those of the forest plot: name, direct studies, estimate with CI, prediction interval
   const tableRows = () => [...$("networkEstimates").querySelectorAll("tbody tr")].map(tr => [...tr.cells].map(c => c.textContent)).map(([name, k, est, ci, , pi]) => [name.split(" vs ")[0], k, `${est} ${ci}`, pi].join(" | "));
@@ -469,6 +469,8 @@ console.log("--- Network mode: the graph and the forest plot ---");
   fillNetwork("OR", linde);
   choose("netDirection", "large");
   await run();
+  chk("the rankogram: a panel for each treatment, in the order of the forest plot and the reference among them, with a bar for each rank", title(rank) === "Rankogram: probability of each rank" && $("netRankogram").style.display === "" && namesOf(rank).length === 22
+    && namesOf(rank).filter(name => namesOf(forest).includes(name)).join() === namesOf(forest).join() && rank.querySelectorAll(".rank-bar").length === 22 * 22 && $("netRankNav").textContent === "" && $("networkRankNote").textContent.includes("large values are better"), `${namesOf(rank).length} ${$("netRankNav").textContent}`);
   chk("both are drawn, with a title and a line that says what the marks mean", title(graph) === "Network graph — 93 studies, 22 treatments" && title(forest).startsWith("Network estimates vs ") && namesOf(graph).length === 22 && namesOf(forest).length === 21
     && $("networkGraphNote").textContent.includes("width of a line = number of studies") && $("networkForestNote").textContent.includes("(large values are better)"), `${title(graph)} / ${title(forest)}`);
   chk("the forest plot has the numbers of the table, in its order", drawnRows(forest).join() === tableRows().join() && tableRows().length === 21, drawnRows(forest).slice(0, 2).join(" / "));
@@ -488,6 +490,17 @@ console.log("--- Network mode: the graph and the forest plot ---");
     points[0].focus(); press("ArrowRight");
     chk("the funnel plot: one Tab stop, → to the next point, with its tooltip", length > 5 && focused() === points[1] && tooltipShown() && /Odds ratio: .*Direct estimate: .*Ratio of the two: .*SE \(log scale\): /.test($("tooltip").textContent), `${length} ${$("tooltip").textContent}`);
     focused().blur();
+  }
+  {
+    const points = pointsOf(rank), first = namesOf(rank)[0];
+    points[0].focus(); press("ArrowRight"); press("ArrowRight");
+    chk("the rankogram: one Tab stop, → from rank to rank, with its tooltip", points.length === 22 * 22 && focused() === points[2] && tooltipShown() && $("tooltip").textContent.startsWith(`${first}, rank 3 of 22: `) && /: (<1|>99|\d+)%$/.test($("tooltip").textContent), `${points.length} ${$("tooltip").textContent}`);
+    press("End");
+    chk("  to the last rank of the last treatment", focused() === points.at(-1) && $("tooltip").textContent.startsWith(`${namesOf(rank).at(-1)}, rank 22 of 22: `), $("tooltip").textContent);
+    focused().blur();
+    document.querySelector('[data-target="networkRankPlot"][data-format="svg"]').id = "rankSVG";
+    const saved = await download("rankSVG");
+    chk("the rankogram as an SVG file, with every name and bar", namesOf(rank).every(t => saved.includes(t.replace(/&/g, "&amp;"))) && saved.split('class="rank-bar"').length === 22 * 22 + 1);
   }
   choose("netForestPageSize", "20");
   const pageOne = namesOf(forest), width = forest.getAttribute("width");
@@ -512,7 +525,41 @@ console.log("--- Network mode: the graph and the forest plot ---");
   choose("netForestPageSize", "30");
   choose("netReference", "SSRI"); await run();
   chk("another reference: every other treatment against it", title(forest) === "Network estimates vs SSRI — sorted by P-score" && namesOf(forest).length === 21 && !namesOf(forest).includes("SSRI") && drawnRows(forest).join() === tableRows().join(), title(forest));
-  const empty = () => PLOTS.every(svg => !svg.childElementCount) && ["netForestNav", "networkGraphNote", "networkForestNote", "networkFunnelNote", "netFunnel"].every(id => !$(id).textContent);
+  // More than 24 treatments: the rankogram has pages
+  {
+    const star = Array.from({ length: 29 }, (_, i) => [[`S${i}`, "Placebo", 5 + i % 4, 40 + 7 * i], [`S${i}`, `Treatment ${i + 1}`, 4 + i % 7, 40 + 9 * i]]).flat();
+    const pages = () => $("netRankNav").textContent;
+    fillNetwork("OR", star); await run();
+    const first = namesOf(rank);
+    chk("30 treatments: the rankogram has two pages of the same axis, the first with 24 panels", first.length === 24 && pages().includes("Page 1 of 2") && pages().includes("All 30 treatments, on the same axis") && title(rank).endsWith("(page 1 of 2)"), `${first.length} ${pages()}`);
+    $("netRankNext").click();
+    const second = namesOf(rank);
+    chk("  Next shows the other 6, with their points", second.length === 6 && !second.some(name => first.includes(name)) && pages().includes("Page 2 of 2") && oneStop(rank) && pointsOf(rank).length === 6 * 30, `${second.length} ${pages()}`);
+    const forestPage = nav(); press("ArrowLeft"); press("ArrowRight"); press("ArrowLeft");
+    chk("  ← and → do not turn it: they are the forest plot's", pages().includes("Page 2 of 2") && namesOf(rank).join() === second.join() && nav() === forestPage, `${pages()} ${nav()}`);
+    choose("plotTheme", "bw");
+    chk("  another plot style keeps its page", rank.querySelector("rect")?.getAttribute("fill") === "#ffffff" && pages().includes("Page 2 of 2") && namesOf(rank).join() === second.join(), pages());
+    choose("plotTheme", "default");
+    const all = collectPagedSVGs("networkRankPlot", drawNetworkRanks, [networkState.last], { currentPage: networkState.rankPage, theme: "default" });
+    chk("  every page can go into a report, and the page on the screen comes back", all.length === 2 && all.every(s => !s.includes("tabindex")) && namesOf(rank).join() === second.join() && pages().includes("Page 2 of 2"), all.length);
+    const div = document.createElement("div");
+    div.innerHTML = await report();
+    const written = [...div.querySelectorAll("svg")].filter(svg => svg.querySelector(".rank-panel"));
+    chk("  the report has both pages, and the page on the screen stays", written.length === 2 && namesOf(rank).join() === second.join() && pages().includes("Page 2 of 2"), `${written.length} ${pages()}`);
+    await run();
+    chk("  a run goes back to page 1", pages().includes("Page 1 of 2") && namesOf(rank).join() === first.join(), pages());
+    $("netRankNext").click();
+    choose("netDirection", ""); await run();
+    chk("  without a direction there is no rankogram, no box and no buttons", $("netRankogram").style.display === "none" && !rank.childElementCount && !pages() && !$("networkRankNote").textContent, $("netRankogram").outerHTML.slice(0, 300));
+    choose("plotTheme", "bw");
+    chk("  also after a change of the plot style", $("netRankogram").style.display === "none" && !rank.childElementCount && !pages());
+    choose("plotTheme", "default");
+    choose("netDirection", "large"); await run();
+    chk("  and with one it is back, at page 1", $("netRankogram").style.display === "" && namesOf(rank).length === 24 && pages().includes("Page 1 of 2"), pages());
+    fillNetwork("OR", linde); await run();
+    chk("  fewer treatments again: one page, no buttons", namesOf(rank).length === 22 && !pages() && !title(rank).includes("(page"), `${pages()} ${title(rank)}`);
+  }
+  const empty = () => PLOTS.every(svg => !svg.childElementCount) && $("netRankogram").style.display === "none" && ["netForestNav", "networkGraphNote", "networkForestNote", "netRankNav", "networkRankNote", "networkFunnelNote", "netFunnel"].every(id => !$(id).textContent);
   $("netTableBody").replaceChildren(); $("netAddRow").click();
   await run();
   chk("a run that fails leaves nothing of them", !networkState.last && empty());

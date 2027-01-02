@@ -22,6 +22,7 @@
 //                        calculated one, whose rounding errors it would show. "1.5 × 10⁻⁷" only below 1e-6 and from 1e21 up
 //   fmtPct(v)          — I², shrinkage, rates, R²: 1 decimal and %
 //   fmtWeight(w)       — as fmtPct(), but "<0.1%" for a weight above 0 that would be 0.0%
+//   fmtWholePct(v)     — a simulated probability in %: a whole number, and "<1%" and ">99%" at the ends, never 0% or 100%
 //   fmtIC(v)           — AIC, BIC, AICc: 2 decimals
 //   fmtCount(n)        — whole number, such as a fail-safe N
 //   fmtBF(bf)          — Bayes factor: scientific from 1,000 up and below 0.001
@@ -87,6 +88,8 @@ export function fmtReported(v) {
 export const fmtPct = v => hasValue(v) ? fmt(v, 1) + "%" : NONE;
 
 export const fmtWeight = w => w > 0 && fmt(w, 1) === "0.0" ? "<0.1%" : fmtPct(w);
+
+export const fmtWholePct = v => !hasValue(v) ? NONE : Math.round(v) < 1 ? "<1%" : Math.round(v) > 99 ? ">99%" : `${Math.round(v)}%`;
 
 export const fmtIC = v => fmt(v, 2);
 

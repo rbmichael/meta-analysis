@@ -5,6 +5,9 @@
 // SEs of all three pairs; then rma.mv(y, V, mods = ~ X - 1, random = ~ factor(arm) | study, struct = "CS", rho = 0.5), and netmeta() with the τ² of rma.mv() (0.0314019) for
 // the P-scores, the direct estimates and, with decomp.design(), the tests. The CIs of the study table: exp(log(HR) ± 1.959964 SE).
 // The cells are R's numbers, shown as the app shows them: ratios are exp() of R's effects, and "A vs B" turns R's sign where R has B minus A.
+// Contributions (in %), designs and leave-one-out of Dogliotti, and the rank probabilities of "Hasselblad 1998": js/tests/crosscheck_network_studies.json.
+// With one study every share is 100%. R's ranks there take small values as better, so the ranks with large values better are read backwards; the cells are far
+// from where a whole percent rounds the other way.
 
 const DOGLIOTTI = [
   { study: 'AFASAK-I 1989', treatment: 'VKAs', events: 9, n: 335 },
@@ -60,6 +63,60 @@ const ONE_STUDY = [
   { study: 'Study 1', treatment: 'D', mean: 0.479283, sd: 0.659, n: 26 },
 ];
 
+// Smoking cessation (Hasselblad 1998)
+const SMOKING = [
+  { study: '1', treatment: 'no_contact', events: 75, n: 731 },
+  { study: '1', treatment: 'ind_counseling', events: 363, n: 714 },
+  { study: '2', treatment: 'no_contact', events: 9, n: 140 },
+  { study: '2', treatment: 'ind_counseling', events: 23, n: 140 },
+  { study: '2', treatment: 'grp_counseling', events: 10, n: 138 },
+  { study: '3', treatment: 'no_contact', events: 2, n: 106 },
+  { study: '3', treatment: 'ind_counseling', events: 9, n: 205 },
+  { study: '4', treatment: 'no_contact', events: 58, n: 549 },
+  { study: '4', treatment: 'ind_counseling', events: 237, n: 1561 },
+  { study: '5', treatment: 'no_contact', events: 0, n: 33 },
+  { study: '5', treatment: 'ind_counseling', events: 9, n: 48 },
+  { study: '6', treatment: 'self_help', events: 20, n: 49 },
+  { study: '6', treatment: 'ind_counseling', events: 16, n: 43 },
+  { study: '7', treatment: 'no_contact', events: 3, n: 100 },
+  { study: '7', treatment: 'ind_counseling', events: 31, n: 98 },
+  { study: '8', treatment: 'no_contact', events: 1, n: 31 },
+  { study: '8', treatment: 'ind_counseling', events: 26, n: 95 },
+  { study: '9', treatment: 'self_help', events: 11, n: 78 },
+  { study: '9', treatment: 'ind_counseling', events: 12, n: 85 },
+  { study: '9', treatment: 'grp_counseling', events: 29, n: 170 },
+  { study: '10', treatment: 'no_contact', events: 6, n: 39 },
+  { study: '10', treatment: 'ind_counseling', events: 17, n: 77 },
+  { study: '11', treatment: 'no_contact', events: 79, n: 702 },
+  { study: '11', treatment: 'self_help', events: 77, n: 694 },
+  { study: '12', treatment: 'no_contact', events: 18, n: 671 },
+  { study: '12', treatment: 'self_help', events: 21, n: 535 },
+  { study: '13', treatment: 'no_contact', events: 64, n: 642 },
+  { study: '13', treatment: 'ind_counseling', events: 107, n: 761 },
+  { study: '14', treatment: 'ind_counseling', events: 12, n: 76 },
+  { study: '14', treatment: 'grp_counseling', events: 20, n: 74 },
+  { study: '15', treatment: 'ind_counseling', events: 9, n: 55 },
+  { study: '15', treatment: 'grp_counseling', events: 3, n: 26 },
+  { study: '16', treatment: 'self_help', events: 7, n: 66 },
+  { study: '16', treatment: 'grp_counseling', events: 32, n: 127 },
+  { study: '17', treatment: 'no_contact', events: 5, n: 62 },
+  { study: '17', treatment: 'ind_counseling', events: 8, n: 90 },
+  { study: '18', treatment: 'no_contact', events: 20, n: 234 },
+  { study: '18', treatment: 'ind_counseling', events: 34, n: 237 },
+  { study: '19', treatment: 'no_contact', events: 0, n: 20 },
+  { study: '19', treatment: 'grp_counseling', events: 9, n: 20 },
+  { study: '20', treatment: 'no_contact', events: 8, n: 116 },
+  { study: '20', treatment: 'self_help', events: 19, n: 149 },
+  { study: '21', treatment: 'no_contact', events: 95, n: 1107 },
+  { study: '21', treatment: 'ind_counseling', events: 143, n: 1031 },
+  { study: '22', treatment: 'no_contact', events: 15, n: 187 },
+  { study: '22', treatment: 'ind_counseling', events: 36, n: 504 },
+  { study: '23', treatment: 'no_contact', events: 78, n: 584 },
+  { study: '23', treatment: 'ind_counseling', events: 73, n: 675 },
+  { study: '24', treatment: 'no_contact', events: 69, n: 1177 },
+  { study: '24', treatment: 'ind_counseling', events: 54, n: 888 },
+];
+
 const HAZARDS = [
   { study: 'Ang', treat1: 'Drug A', treat2: 'Placebo', effect: 0.72, ci_lo: 0.55, ci_hi: 0.94 },
   { study: 'Berg', treat1: 'Drug B', treat2: 'Placebo', effect: 0.58, ci_lo: 0.46, ci_hi: 0.73 },
@@ -111,9 +168,31 @@ export default [
       // clubSandwich in R (CR2, Satterthwaite) for lm(x/SE ~ 1/SE); the interval is est ± qt(0.975, df) SE
       { section: 'funnel', cells: ['All', '-0.008', '[-0.597, 0.580]', '0.270', '-0.030', '12.0', '.976', '19', '27'] },
       { section: 'studies', cells: ['AFASAK-I 1989', 'Aspirin', '16', '336', '1.811', '[0.789, 4.158]'] },
+      { section: 'contributions', cells: ['AFASAK-I 1989', '0.2%', '0.2%', '0.2%', '0.4%', '0.1%', '1.1%', '6.1%'] },
+      { section: 'contributions', cells: ['ACTIVE (W) 2006', '0.3%', '0.3%', '0.3%', '0.7%', '21.0%', '1.7%', '0.2%'] },
+      { section: 'contributions', cells: ['RE-LY 2009', '62.8%', '0.0%', '61.3%', '0.0%', '0.0%', '0.0%', '0.0%'] },
+      { section: 'designs', cells: ['VKAs vs Aspirin vs Placebo/Control', '3', '4.355', '4', '.360', '5.197', '3', '.158'] },
+      { section: 'designs', cells: ['VKAs vs Aspirin', '5', '6.528', '4', '.163', '2.019', '4', '.732'] },
+      { section: 'designs', cells: ['VKAs vs Rivaroxaban ᵃ', '1', '—', '0', '—', '—', '—', '—'] },
+      { section: 'designs', cells: ['Aspirin vs Apixaban', '1', '—', '0', '—', '5.362', '4', '.252'] },
+      { section: 'leaveOneOut', cells: ['Without study', 'τ²', 'I²', 'p inconsistency', 'Comparison that changes most', 'With all studies', 'Without it', 'Change in SEs'] },
+      { section: 'leaveOneOut', cells: ['AFASAK-I 1989', '0.031', '29.4%', '.823', 'Aspirin vs Placebo/Control', '0.760', '0.745', '-0.155'] },
+      { section: 'leaveOneOut', cells: ['ACTIVE (W) 2006', '0.017', '15.0%', '.748', 'VKAs vs Aspirin+Clopidogtrel', '0.693', '0.811', '+1.035'] },
+      // Without RE-LY two treatments are in no study, and no estimate of the others moves
+      { section: 'leaveOneOut', cells: ['RE-LY 2009 ᵃ', '0.023', '22.5%', '.682', 'No estimate changes', '—', '—', '0.000'] },
+      { section: 'leaveOneOut', cells: ['ARISTOTLE 2011', '0.035', '27.1%', '.546', 'VKAs vs Apixaban', '1.242', '1.190', '-0.289'] },
     ],
-    says: [{ section: 'studies', text: 'Left out: WASPO, 2007 (no arm has events).' }, { section: 'tests', text: 'τ² = 0.025 within designs' },
-      { section: 'funnel', text: 'the treatment that comes later in the data against the earlier one, below 0 lower ones.' }],
+    says: [
+      { section: 'leaveOneOut', text: 'With all studies: τ² = 0.023, I² = 22.5%, p of inconsistency = .682.' },
+      { section: 'leaveOneOut', text: 'Study (treatments that only it has): RE-LY 2009 (Dabigatran 110mg and Dabigatran 150mg); ROCKET 2011 (Rivaroxaban).' },
+      { section: 'leaveOneOut', text: 'the one whose odds ratio moves by the most standard errors (SEs)' },
+      { section: 'ranking', text: 'It equals SUCRA, the surface under the cumulative ranking curve' },
+      { section: 'ranks', text: 'from their multivariate t-distribution with df = 16.' },
+      { section: 'studies', text: 'Left out: WASPO, 2007 (no arm has events).' }, { section: 'tests', text: 'τ² = 0.025 within designs' },
+      { section: 'funnel', text: 'the treatment that comes later in the data against the earlier one, below 0 lower ones.' },
+      { section: 'contributions', text: 'The shares in a column add up to 100% (but for rounding).' },
+      { section: 'designs', text: 'With all designs, Q between designs is 5.592 (df = 5).' },
+      { section: 'designs', text: 'ᵃ Without this design, Q between designs and its df are unchanged' }],
   },
   {
     name: 'network — reported hazard ratios (two three-arm studies, one of them with a misfit, CIs and SEs, a study left out)',
@@ -166,11 +245,34 @@ export default [
       { section: 'estimates', cells: ['D vs A', '1', '0.369', '[-0.060, 0.798]', '.092', '—'] },
       { section: 'league', cells: ['A', '0.532 [-0.474, 1.539]', 'A', '-0.071 [-0.629, 0.487]', '-0.369 [-0.798, 0.060]'] },
       { section: 'tests', cells: ['Total', '—', '0', '—'] },
+      { section: 'contributions', cells: ['Study', 'C vs A', 'B vs A', 'D vs A'] },
+      { section: 'contributions', cells: ['Study 1', '100.0%', '100.0%', '100.0%'] },
+      { section: 'designs', cells: ['C vs A vs B vs D', '1', '—', '0', '—', '—', '—', '—'] },
     ],
     says: [
       { section: 'funnel', text: 'Comparisons with A: there is no test, because it needs at least 3 studies, and only 1 has a point in this plot.' },
       { section: 'summary', text: 'The network has no degrees of freedom left' },
+      { section: 'designs', text: 'There is only one design, so there are no other designs to compare: the last three columns are —.' },
+      { section: 'leaveOneOut', text: 'There is only one study, so without it nothing is left to analyse.' },
       { section: 'ranking', text: 'The treatments are not ranked, because it was not said whether small or large values are better.' },
+    ],
+  },
+  {
+    name: 'network — Hasselblad 1998 (OR, large values better: rank probabilities)',
+    mode: 'network',
+    rawData: SMOKING,
+    type: 'OR',
+    opts: { method: 'REML', smallIsGood: false, reference: 'no_contact' },
+    expected: [
+      { section: 'ranking', cells: ['1', 'grp_counseling', '0.847'] },
+      { section: 'ranks', cells: ['Treatment', 'Rank 1', 'Rank 2', 'Rank 3', 'Rank 4'] },
+      { section: 'ranks', cells: ['grp_counseling', '64%', '26%', '9%', '1%'] },
+      { section: 'ranks', cells: ['self_help', '6%', '18%', '65%', '11%'] },
+      { section: 'ranks', cells: ['no_contact', '<1%', '<1%', '12%', '88%'] },
+    ],
+    says: [
+      { section: 'ranks', text: 'Rank 1 is the best: large values are better.' },
+      { section: 'ranks', text: 'The probabilities are simulated: 100,000 draws of all the estimates together, from their normal distribution.' },
     ],
   },
 ];

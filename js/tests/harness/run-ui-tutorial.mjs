@@ -112,7 +112,7 @@ console.log("--- Step 8: a network ---");
   const better = [...$("netDirection").options].find(o => words.includes(`choose ${o.textContent}`));
   choose("netDirection", better?.value ?? "");
   await run();
-  const unknownNames = namesIn(step(8)).filter(n => ![...page(), ...inPreview, "Estimates against VKAs"].includes(n));
+  const unknownNames = namesIn(step(8)).filter(n => ![...page(), ...inPreview, ...[...document.querySelectorAll("[data-results-of=network] h3, [data-results-of=network] h4")].map(h => h.textContent.replace("?", "").trim()), "Estimates against VKAs"].includes(n));
   chk("every name in bold is on the page", namesIn(step(8)).length > 8 && !unknownNames.length, unknownNames.join("; "));
   chk("  and the heading of the estimates", [...$("networkSection").querySelectorAll("h2, h3, h4")].some(h => h.textContent.startsWith("Estimates against VKAs")));
 
@@ -139,6 +139,48 @@ console.log("--- Step 8: a network ---");
   const [direct, indirect, p] = [f3(Math.exp(turn * split.dir[s])), f3(Math.exp(turn * split.ind[s])), pText(split.p[s])];
   chk("direct against indirect, Aspirin vs VKAs, is R's", words.includes(`an odds ratio of ${direct} and the rest of the network ${indirect} (p = ${p})`) && all.includes(`Aspirin vs VKAs8${direct}${indirect}`), `${direct} ${indirect} ${p}`);
   chk("no test finds a conflict", split.p.every(x => x === null || x > 0.05) && ref.Q.random.p > 0.05);
+
+  console.log("--- Step 8: where the results come from ---");
+  // R: js/tests/crosscheck_network_studies.json (scripts/crosscheck_network_studies.R): contributions, designs and leave-one-out of the same network
+  const more = JSON.parse(read("js/tests/crosscheck_network_studies.json")).networks.find(n => n.network === "Dogliotti 2014" && n.measure === "OR");
+  const index = (a, b) => pair(a, b), study = name => more.studies.indexOf(name), f1 = x => x.toFixed(1);
+  const share = (name, t) => f1(100 * more.contributions.REML[study(name)][index(t, "VKAs")]);
+  const [w, a, r] = [share("ACTIVE (W) 2006", "Aspirin+Clopidogtrel"), share("ACTIVE (A) 2006", "Aspirin+Clopidogtrel"), share("RE-LY 2009", "Dabigatran 150mg")];
+  chk("the shares are R's", words.includes(`ACTIVE (W) 2006 has ${w}% and ACTIVE (A) 2006 has ${a}%`) && words.includes(`RE-LY 2009 has ${r}% of Dabigatran 150mg`), `${w} ${a} ${r}`);
+  chk("  and ACTIVE (A) 2006 has no VKAs", !data.study.some((s, i) => s === "ACTIVE (A) 2006" && data.treatment[i] === "VKAs"));
+  // A row of a table in an area of the page: the first cell is the name, and `n` cells tell two tables of one area apart
+  const cellsOf = (id, name, n) => [...$(id).querySelectorAll("tbody tr")].map(tr => [...tr.cells].map(c => c.textContent.trim())).find(c => c.length === n && c[0].replace(/\s*[ᵃᵇᶜᵈᵉᶠᵍ]+$/, "") === name) ?? [];
+  const column = name => [...$("netContributions").querySelectorAll("thead th")].findIndex(th => th.textContent.trim() === `${name} vs VKAs`);
+  for (const [name, t, x] of [["ACTIVE (W) 2006", "Aspirin+Clopidogtrel", w], ["ACTIVE (A) 2006", "Aspirin+Clopidogtrel", a], ["RE-LY 2009", "Dabigatran 150mg", r]])
+    chk(`  on screen: ${name}, ${t}`, cellsOf("netContributions", name, 8)[column(t)]?.startsWith(x), cellsOf("netContributions", name, 8).join(" | "));
+
+  const rowsLoo = more.leaveOneOut.REML, most = rowsLoo.reduce((m, x, i) => Math.abs(x.largest.change) > Math.abs(rowsLoo[m].largest.change) ? i : m, 0), top = rowsLoo[most].largest;
+  const two = [ref.treatments[ref.pairs.a[top.pair]], ref.treatments[ref.pairs.b[top.pair]]];
+  const loo = [f3(Math.exp(-top.from)), f3(Math.exp(-top.to))], size = Math.abs(top.change).toFixed(3);
+  chk("the largest change without a study is R's", more.studies[most] === "ACTIVE (A) 2006" && two.join() === "Aspirin,Aspirin+Clopidogtrel"
+    && words.includes("without ACTIVE (A) 2006, the only study that compares Aspirin+Clopidogtrel with Aspirin directly")
+    && words.includes(`goes from ${loo[0]} to ${loo[1]}, which is ${size} standard errors`), `${more.studies[most]} ${two} ${loo} ${size}`);
+  chk("  and it is the only direct study", more.designs.find(d => d.treatments.map(i => ref.treatments[i]).sort().join() === two.join()).k === 1);
+  const looRow = cellsOf("netLeaveOneOut", "ACTIVE (A) 2006", 8);
+  chk("  and on screen", looRow[4] === "Aspirin+Clopidogtrel vs Aspirin" && looRow[5] === loo[0] && looRow[6] === loo[1] && looRow[7].endsWith(size), looRow.join(" | "));
+
+  const design = more.designs.find(d => d.treatments.map(i => ref.treatments[i]).sort().join() === "Aspirin,VKAs"), q = design.without;
+  const left = `${f3(q.Q)} (df = ${q.df}), p = ${pText(q.p)}`, all2 = `${f3(ref.Q.between.Q)} (df = ${ref.Q.between.df})`;
+  chk("Q between designs without VKAs against Aspirin is R's", design.k === 5 && words.includes(`With all designs it is ${all2}`) && words.includes(`it is ${left}`) && words.includes(`p = ${pText(ref.Q.between.p)} for all designs`), `${design.k}; ${all2}; ${left}`);
+  const dRow = cellsOf("netInconsistency", "VKAs vs Aspirin", 8);
+  chk("  and on screen", dRow.slice(5).join() === [f3(q.Q), String(q.df), pText(q.p)].join(), dRow.join(" | "));
+
+  // R 4.6.1, netmeta 3.9-0: the arms of the file without WASPO, 2007 as d;
+  //   net <- netmeta(pairwise(treat = treatment, event = events, n = n, studlab = study, data = d, sm = "OR"), method.tau = "REML", reference.group = "VKAs")
+  //   set.seed(1); rankogram(net, nsim = 2e6, common = FALSE, small.values = "desirable")$ranking.matrix.random
+  const RANKS = { "Dabigatran 150mg": [67.07, 21.64, 9.33, 1.62, 0.32, 0.02, 0, 0], Rivaroxaban: [19.62, 33.37, 26.87, 13.78, 6.02, 0.35, 0, 0], Apixaban: [11.95, 30.88, 34.72, 17.24, 5.10, 0.10, 0, 0],
+    "Dabigatran 110mg": [1.35, 13.79, 23.29, 30.05, 28.54, 2.93, 0.06, 0], "Placebo/Control": [0, 0, 0, 0, 0, 0.12, 1.91, 97.97] };
+  const whole = x => `${Math.round(x)}%`, spread = RANKS["Dabigatran 110mg"].slice(1, 5), first = whole(RANKS["Dabigatran 150mg"][0]), last = whole(RANKS["Placebo/Control"][7]);
+  chk("the probabilities of the ranks are R's", words.includes(`Dabigatran 150mg is first with a probability of ${first}, and no other treatment with more than 20%`) && Object.entries(RANKS).every(([t, p]) => t === "Dabigatran 150mg" || p[0] < 20) && words.includes(`at the last rank, ${last}`)
+    && spread.every(x => x > 10) && words.includes("spread over the second to the fifth rank"), `${first} ${last} ${spread}`);
+  chk("  and on screen", cellsOf("netRanking", "Dabigatran 150mg", 9)[1] === first && ref.treatments.every(t => t === "Dabigatran 150mg" || parseFloat(cellsOf("netRanking", t, 9)[1].replace("<", "")) <= 20) && cellsOf("netRanking", "Placebo/Control", 9)[8] === last,
+    ["Dabigatran 150mg", "Rivaroxaban", "Placebo/Control"].map(t => cellsOf("netRanking", t, 9).join(" | ")).join("; "));
+  chk("  and the rankogram is drawn", $("networkRankPlot").childElementCount > 0);
 }
 
 console.log("--- Step 9: hazard ratios and the funnel plot ---");

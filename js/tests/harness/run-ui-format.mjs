@@ -240,7 +240,9 @@ await checkForm("network, odds ratios");
 {
   const row = (id, first, upTo) => cells(id, first)?.slice(0, upTo).join(" | ");
   await sameInReports("network", [["an estimate", row("networkEstimates", "Placebo/Control vs VKAs")], ["a row of the league table", row("netLeague", "Placebo/Control", 4)],
-    ["a P-score", row("netRanking", "1")], ["a test", row("netInconsistency", "Between designs (inconsistency)")], ["a study arm", row("netStudies", "AFASAK-I 1989")]]);
+    ["a P-score", row("netRanking", "1")], ["the contributions of a study", row("netContributions", "AFASAK-I 1989", 5)], ["a test", row("netInconsistency", "Between designs (inconsistency)")],
+    ["a design", row("netInconsistency", "VKAs vs Aspirin vs Placebo/Control")], ["a study arm", row("netStudies", "AFASAK-I 1989")],
+    ["a row of the leave-one-out table", row("netLeaveOneOut", "ACTIVE (W) 2006")], ["a row of the rank probabilities", row("netRanking", "VKAs", 6)]]);
   const [, , estimate, interval] = cells("networkEstimates", "Placebo/Control vs VKAs");
   chk("network: the estimate of the table is in the forest plot", svgTexts($("networkSection")).join(" ").includes(`${estimate} ${interval}`), `${estimate} ${interval}`);
 }

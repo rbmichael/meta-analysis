@@ -110,11 +110,13 @@ export const CITATIONS = {
   NET: `Rücker, G. (2012). Network meta-analysis, electrical networks and graph theory. <em>Research Synthesis Methods, 3</em>(4), 312–324. <a href="https://doi.org/10.1002/jrsm.1058">https://doi.org/10.1002/jrsm.1058</a>`,
   NET_MULTIARM: `Rücker, G., &amp; Schwarzer, G. (2014). Reduce dimension or reduce weights? Comparing two approaches to multi-arm studies in network meta-analysis. <em>Statistics in Medicine, 33</em>(25), 4353–4369. <a href="https://doi.org/10.1002/sim.6236">https://doi.org/10.1002/sim.6236</a>`,
   NET_RANK: `Rücker, G., &amp; Schwarzer, G. (2015). Ranking treatments in frequentist network meta-analysis works without resampling methods. <em>BMC Medical Research Methodology, 15</em>, 58. <a href="https://doi.org/10.1186/s12874-015-0060-8">https://doi.org/10.1186/s12874-015-0060-8</a>`,
+  NET_PROB: `Salanti, G., Ades, A. E., &amp; Ioannidis, J. P. A. (2011). Graphical methods and numerical summaries for presenting results from multiple-treatment meta-analysis: An overview and tutorial. <em>Journal of Clinical Epidemiology, 64</em>(2), 163–171. <a href="https://doi.org/10.1016/j.jclinepi.2010.03.016">https://doi.org/10.1016/j.jclinepi.2010.03.016</a>`,
   NET_DL: `Jackson, D., White, I. R., &amp; Riley, R. D. (2013). A matrix-based method of moments for fitting the multivariate random effects model for meta-analysis and meta-regression. <em>Biometrical Journal, 55</em>(2), 231–245. <a href="https://doi.org/10.1002/bimj.201200152">https://doi.org/10.1002/bimj.201200152</a>`,
   NET_Q: `Krahn, U., Binder, H., &amp; König, J. (2013). A graphical tool for locating inconsistency in network meta-analyses. <em>BMC Medical Research Methodology, 13</em>, 35. <a href="https://doi.org/10.1186/1471-2288-13-35">https://doi.org/10.1186/1471-2288-13-35</a>`,
   NET_DESIGN: `Higgins, J. P. T., Jackson, D., Barrett, J. K., Lu, G., Ades, A. E., &amp; White, I. R. (2012). Consistency and inconsistency in network meta-analysis: Concepts and models for multi-arm studies. <em>Research Synthesis Methods, 3</em>(2), 98–110. <a href="https://doi.org/10.1002/jrsm.1044">https://doi.org/10.1002/jrsm.1044</a>`,
   NET_FUNNEL: `Chaimani, A., Higgins, J. P. T., Mavridis, D., Spyridonos, P., &amp; Salanti, G. (2013). Graphical tools for network meta-analysis in STATA. <em>PLoS ONE, 8</em>(10), e76654. <a href="https://doi.org/10.1371/journal.pone.0076654">https://doi.org/10.1371/journal.pone.0076654</a>`,
   NET_SPLIT: `Dias, S., Welton, N. J., Caldwell, D. M., &amp; Ades, A. E. (2010). Checking consistency in mixed treatment comparison meta-analysis. <em>Statistics in Medicine, 29</em>(7–8), 932–944. <a href="https://doi.org/10.1002/sim.3767">https://doi.org/10.1002/sim.3767</a>`,
+  RILEY: `Riley, R. D., Ensor, J., Jackson, D., &amp; Burke, D. L. (2018). Deriving percentage study weights in multi-parameter meta-analysis models: With application to meta-regression, network meta-analysis and one-stage individual participant data models. <em>Statistical Methods in Medical Research, 27</em>(10), 2885–2905. <a href="https://doi.org/10.1177/0962280216688033">https://doi.org/10.1177/0962280216688033</a>`,
   NET_SHARE: `König, J., Krahn, U., &amp; Binder, H. (2013). Visualizing the flow of evidence in network meta-analysis and characterizing mixed treatment comparisons. <em>Statistics in Medicine, 32</em>(30), 5414–5429. <a href="https://doi.org/10.1002/sim.6001">https://doi.org/10.1002/sim.6001</a>`,
 
   // Bayesian analysis
@@ -218,7 +220,7 @@ export function collectCitations(args, plotShown = () => false) {
 export const mvCitations = () => ["MV", "MV2", "MV3", "Q", "I2", "REML", "AIC", "BIC"];
 
 // The model, then only what the run did: without degrees of freedom there is no τ², Q, I² or prediction interval, and a test or a ranking that was not made has no paper
-export function networkCitations({ method, res, ranking, funnel, inconsistency: inc }) {
+export function networkCitations({ method, res, ranking, ranks, funnel, inconsistency: inc, contributions, designs, leaveOneOut }) {
   const keys = new Set(["NET"]), add = (...names) => names.forEach(name => keys.add(name));
   if (res.designs.some(d => d.treatments.length > 2)) add("NET_MULTIARM");
   if (res.df > 0) add(ESTIMATOR[method], ...method === "DL" ? ["NET_DL"] : [], "Q", "I2", "PI");
@@ -231,7 +233,15 @@ export function networkCitations({ method, res, ranking, funnel, inconsistency: 
     if (inc.comparisons.some(c => c.k && !c.reason)) add("NET_SPLIT");                     // direct against indirect
     if (inc.comparisons.some(c => c.k && c.reason !== "one_design")) add("NET_SHARE");     // a share of direct evidence is shown
   }
+  if (!contributions.error) add("RILEY");                                                 // the table of contributions has numbers
+  if (!designs.error && designs.designs.some(d => !d.within.reason || !d.without.reason)) add("NET_Q");   // Q of a design, or without it
+  // The tests of the leave-one-out table: those of the network, without one study
+  for (const { reason, df, random } of leaveOneOut.studies) if (!reason && df > 0) {
+    add(ESTIMATOR[method], ...method === "DL" ? ["NET_DL"] : [], "I2");
+    if (!random.reason) add("NET_DESIGN", ...df > random.df ? ["DL", "NET_DL"] : []);
+  }
   if (ranking) add("NET_RANK");
+  if (ranks && !ranks.error) add("NET_PROB");                                             // the table of rank probabilities has numbers
   if (!funnel.error) add("NET_FUNNEL", ...funnel.test.reason ? [] : ["EGGER", "CR2"]);
   return [...keys];
 }

@@ -6,6 +6,21 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.16.0] — 2027-01-02
+
+### Added
+- **Study contributions** in Network mode: the share of each study in each estimate, as its share of the variance (Riley et al., 2018), in a table against the reference and in a CSV file of every comparison of two treatments. They are not the numbers of CINeMA or of netmeta's `netcontrib()`, which follow the flow of evidence.
+- **Q of each design** in Network mode: the heterogeneity within each design, and the inconsistency between designs that is left without it (Krahn et al., 2013).
+- **Leave-one-out** in Network mode: for each study, τ², I², the test of inconsistency and the comparison that changes most without it, with a note where a treatment is lost or the network falls apart.
+- **Rank probabilities and rankogram** in Network mode: the probability of each rank for every treatment, simulated with a fixed seed, as a table and as a plot with SVG, PNG and TIFF export (Salanti et al., 2011), if it is chosen which values are better. The P-scores are now labelled as equal to SUCRA.
+- **Reports and help:** all of these are in the HTML, Word and PDF reports, with their references; new guide topics and help texts, and a part of the [tutorial](docs/tutorial.md).
+- **Published results:** the app is now also checked against the study weights of a network in Riley et al. (2018) and the Q of each design in Krahn et al. (2013), which makes 41 published meta-analyses.
+
+### Fixed
+- **Network mode, two treatments:** the heterogeneity results (τ² of DerSimonian and Laird, I²) were wrong if the SE of one study was vastly smaller than all others, because of rounding: by a few millionths at a million times, by up to 7% in our tests at 100 million times. Ordinary data give the same results as before.
+
+---
+
 ## [1.15.0] — 2027-01-02
 
 ### Added

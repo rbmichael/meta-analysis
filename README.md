@@ -12,7 +12,7 @@ A browser-based meta-analysis tool. No installation, no server, no dependencies 
 
 The numerical results are checked against R, mostly the package [metafor](https://github.com/wviechtb/metafor); where metafor has no such method, against other packages (such as `puniform`, `bayesmeta` and `genodds`) or R's own `lm()`. The pipeline:
 
-1. `Rscript scripts/generate.R` — runs 156 named R/metafor blocks and writes `benchmark_reference.json`. `Rscript scripts/crosscheck.R` adds metafor results for random data and 24 published datasets, which the test suite also checks; `Rscript scripts/crosscheck_glmm.R` does the same for the GLMM, and `Rscript scripts/crosscheck_glmm_reg.R` for meta-regression with a GLMM. `Rscript scripts/crosscheck_cluster.R` does it for effects in clusters, with clubSandwich, robumeta and metafor, and `Rscript scripts/crosscheck_convert.R` for means and SDs from medians, SEs and CIs, and `Rscript scripts/crosscheck_network.R` for network meta-analysis, with netmeta and metafor. The suite also checks the app against the results reported by 39 published meta-analyses ([`docs/published-results.md`](docs/published-results.md)).
+1. `Rscript scripts/generate.R` — runs 156 named R/metafor blocks and writes `benchmark_reference.json`. `Rscript scripts/crosscheck.R` adds metafor results for random data and 24 published datasets, which the test suite also checks; `Rscript scripts/crosscheck_glmm.R` does the same for the GLMM, and `Rscript scripts/crosscheck_glmm_reg.R` for meta-regression with a GLMM. `Rscript scripts/crosscheck_cluster.R` does it for effects in clusters, with clubSandwich, robumeta and metafor, and `Rscript scripts/crosscheck_convert.R` for means and SDs from medians, SEs and CIs, and `Rscript scripts/crosscheck_network.R` for network meta-analysis, with netmeta and metafor, and `Rscript scripts/crosscheck_network_studies.R` for its contributions, designs, leave-one-out and rank probabilities, also with mvtnorm. The suite also checks the app against the results reported by 41 published meta-analyses ([`docs/published-results.md`](docs/published-results.md)).
 2. `node scripts/diff_benchmarks.mjs` — compares every block against `js/tests/benchmarks.js` within documented tolerances. Exit 0 = all match.
 3. `node scripts/run_tests.mjs` — full test suite (benchmarks, unit tests, reports, plots, and the page itself). Exit 0 required before every release.
 
@@ -129,10 +129,13 @@ A **Network** mode compares three or more treatments in one model, from direct a
 Studies with three treatments or more are used with the correlation of their comparisons (Rücker & Schwarzer, 2014). With reported effects such a study needs a row for every pair of its treatments, and the SEs of the pairs give the correlation. A study that cannot be used is named, with the reason.
 
 - **Model** — random effects, one τ² for all comparisons: REML (default), ML, DL (Jackson et al., 2013) or PM; normal or t intervals; prediction intervals
-- **Results** — every treatment against a reference, a league table of all pairs (network and direct estimates), P-scores (Rücker & Schwarzer, 2015), and τ² and I² with Q-profile confidence intervals (Viechtbauer, 2007)
-- **Inconsistency** — Q within and between designs (Krahn et al., 2013), the test of the design-by-treatment interaction model (Higgins et al., 2012), and direct against indirect evidence for each comparison (Dias et al., 2010; König et al., 2013), with the reason where there is no test
+- **Results** — every treatment against a reference, a league table of all pairs (network and direct estimates), and τ² and I² with Q-profile confidence intervals (Viechtbauer, 2007)
+- **Ranking** — P-scores, which equal SUCRA (Rücker & Schwarzer, 2015), and the probability of each rank, simulated with a fixed seed, as a table and as a plot, the rankogram (Salanti et al., 2011)
+- **Inconsistency** — Q within and between designs (Krahn et al., 2013), also for each design (Q within it, and the inconsistency that is left without it), the test of the design-by-treatment interaction model (Higgins et al., 2012), and direct against indirect evidence for each comparison (Dias et al., 2010; König et al., 2013), with the reason where there is no test
+- **Study contributions** — the share of each study in each estimate (Riley et al., 2018), in a table against the reference and in a CSV file of every comparison
+- **Leave-one-out** — the analysis without each study: τ², I², the test of inconsistency and the comparison that changes most, with a note where a treatment is lost or the network falls apart
 - **Small-study effects** — comparison-adjusted funnel plot (Chaimani et al., 2013), for the comparisons with the reference or for all of them, with Egger's test and a robust SE that allows for studies with several points; where a test could not say anything, the reason instead. The plot means something only if the direction of the comparisons stands for an assumption, and asymmetry does not prove publication bias
-- **Plots and reports** — network graph, forest plot and funnel plot; all results in the HTML and Word reports and in print
+- **Plots and reports** — network graph, forest plot, rankogram and funnel plot; all results in the HTML and Word reports and in print
 - **Data** — typed, or imported from a CSV file with one row per arm or per comparison, which can also be exported; saved in sessions and in the browser; an example file with study arms is `comparisons/data/network_data.csv`
 
 Study arms and reported effects cannot be combined in one network. There is no common-effect model and no network meta-regression. The comparison rests on transitivity, which the app cannot test (see the guide). Checked against the R package netmeta and metafor's `rma.mv()`, and against published results (Balduzzi et al., 2023; Rücker & Schwarzer, 2015).
@@ -202,6 +205,7 @@ All plots export as SVG, PNG, or TIFF. Log-scale effect types label the axis in 
 | RoB summary | Stacked bar chart showing domain-level rating distributions. |
 | Network graph | Treatments on a circle in the order of the table: the area of a circle is its number of participants (or of studies, if there is no n), the width of a line the number of studies that compare the two. Network mode. |
 | Network forest plot | Network estimate of each treatment against the reference, with CI and prediction interval, sorted by P-score if a direction is chosen. Log axis for ratios. Paginated. Network mode. |
+| Rankogram | The probability of each rank: one panel for each treatment in the order of the P-scores, a bar for each rank, the same axis from 0 to 100%. Only if it is chosen which values are better. Paginated. Network mode. |
 | Comparison-adjusted funnel plot | Each comparison of a study against the direct estimate of that comparison, by SE, with the line of the test of small-study effects. Comparisons with the reference, or all. Network mode. |
 | GOSH plot | Fixed-effect μ̂ and I² for every non-empty subset of studies. All subsets for k ≤ 15, a random sample for k = 16 to 30. |
 | Profile likelihood (τ²) | Profile log-likelihood curve for τ² with a CI from likelihood-ratio inversion (LRT). x-axis toggles between τ² and τ. ML/REML only. |
@@ -400,6 +404,7 @@ git checkout offline
 - Pustejovsky, J. E. (2026). *clubSandwich: Cluster-robust (sandwich) variance estimators with small-sample corrections*. R package. https://CRAN.R-project.org/package=clubSandwich
 - Raudenbush, S. W. (1994). Random effects models. In H. Cooper & L. V. Hedges (Eds.), *The handbook of research synthesis* (pp. 301–321). Russell Sage Foundation.
 - Riley, R. D., Abrams, K. R., Sutton, A. J., Lambert, P. C., & Thompson, J. R. (2007). Bivariate random-effects meta-analysis and the estimation of between-study correlation. *BMC Medical Research Methodology, 7*, 3.
+- Riley, R. D., Ensor, J., Jackson, D., & Burke, D. L. (2018). Deriving percentage study weights in multi-parameter meta-analysis models: With application to meta-regression, network meta-analysis and one-stage individual participant data models. *Statistical Methods in Medical Research, 27*(10), 2885–2905.
 - Robins, J. M., Breslow, N., & Greenland, S. (1986). Estimators of the Mantel-Haenszel variance consistent in both sparse data and large-strata limiting models. *Biometrics, 42*(2), 311–323.
 - Robinson, G. K. (1991). That BLUP is a good thing: The estimation of random effects. *Statistical Science, 6*(1), 15–32.
 - Rosenthal, R. (1979). The file drawer problem and tolerance for null results. *Psychological Bulletin, 86*(3), 638–641.
@@ -410,6 +415,7 @@ git checkout offline
 - Rücker, G., & Schwarzer, G. (2015). Ranking treatments in frequentist network meta-analysis works without resampling methods. *BMC Medical Research Methodology, 15*, 58.
 - Rücker, G., Schwarzer, G., & Carpenter, J. (2008). Arcsine test for publication bias in meta-analyses with binary outcomes. *Statistics in Medicine, 27*(5), 746–763.
 - Rücker, G., Schwarzer, G., Carpenter, J., & Olkin, I. (2009). Why add anything to nothing? The arcsine difference as a measure of treatment effect in meta-analysis with zero cells. *Statistics in Medicine, 28*(5), 721–738.
+- Salanti, G., Ades, A. E., & Ioannidis, J. P. A. (2011). Graphical methods and numerical summaries for presenting results from multiple-treatment meta-analysis: An overview and tutorial. *Journal of Clinical Epidemiology, 64*(2), 163–171.
 - Sato, T., Greenland, S., & Robins, J. M. (1989). On the variance estimator for the Mantel-Haenszel risk difference. *Biometrics, 45*(4), 1323–1324.
 - Schwarz, G. (1978). Estimating the dimension of a model. *Annals of Statistics, 6*(2), 461–464.
 - Senior, A. M., Viechtbauer, W., & Nakagawa, S. (2020). Revisiting and expanding the meta-analysis of variation: The log coefficient of variation ratio. *Research Synthesis Methods, 11*(4), 553–567.
@@ -462,7 +468,7 @@ git checkout offline
 
 If you use FOSMA in published work, please cite:
 
-> Michael, R. B. (2027). *Free and Open-Source Meta-Analysis (FOSMA): a browser-based meta-analysis tool* (Version 1.15.0). Zenodo. https://doi.org/10.5281/zenodo.20470389
+> Michael, R. B. (2027). *Free and Open-Source Meta-Analysis (FOSMA): a browser-based meta-analysis tool* (Version 1.16.0). Zenodo. https://doi.org/10.5281/zenodo.20470389
 
 This DOI covers all versions and resolves to the latest. To cite one exact version, use its own DOI from the Zenodo page (v1.0.0: `10.5281/zenodo.20470390`).
 
@@ -473,7 +479,7 @@ BibTeX:
   author    = {Michael, R. B.},
   title     = {Free and Open-Source Meta-Analysis ({FOSMA}): a browser-based meta-analysis tool},
   year      = {2027},
-  version   = {1.15.0},
+  version   = {1.16.0},
   publisher = {Zenodo},
   doi       = {10.5281/zenodo.20470389},
   url       = {https://doi.org/10.5281/zenodo.20470389}

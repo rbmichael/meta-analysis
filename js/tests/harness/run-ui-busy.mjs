@@ -6,8 +6,10 @@
 // What is put up and taken down, and when. That it appears only after a wait, moves while the page is blocked and
 // keeps out what is clicked and typed meanwhile needs a real browser: scripts/browser_checks.mjs, check "busy".
 // =============================================================================
-import { $, window, until, choose, cell, fill, fillMV, run, report, download, chk, finish } from "./ui-test-env.mjs";
+import { $, window, until, choose, cell, fill, fillMV, fillNetwork, run, report, download, chk, finish } from "./ui-test-env.mjs";
 import { effectProfiles } from "../../core/profiles.js";
+import { networkExample } from "../../ui/network-examples.js";
+import { networkState } from "../../ui/ui-network.js";
 
 const overlay = $("busyOverlay"), announced = () => $("announcer").textContent;
 const shown = () => !overlay.hidden;
@@ -164,6 +166,30 @@ chk("Word report", r.seen?.shown && r.seen.text === "Making the Word report…" 
 opened = null;
 r = await duringReport(async () => { $("exportReportPDF").click(); await until("print", () => opened?.shownAtPrint !== undefined); });
 chk("report to print", r.seen?.shown && r.seen.text === "Making the report for printing…" && opened.shownAtPrint === false, JSON.stringify(r.seen));
+
+console.log("\n===== Network mode =====");
+// Leave-one-out and the rank probabilities take a second with many studies. What their areas hold, and whether the overlay is up, when it is written there
+let writes = [];
+for (const id of ["netLeaveOneOut", "netRanking"]) { const area = $(id); area.insertAdjacentHTML = (where, html) => { writes.push({ id, shown: shown(), html }); window.Element.prototype.insertAdjacentHTML.call(area, where, html); }; }
+fillNetwork("OR", networkExample("OR").map(r => [r.study, r.treatment, r.events, r.n]));
+choose("netDirection", "small");
+seen = await during(run);
+chk("a run: up with its text, then gone", seen?.shown && seen.text === "Calculating…" && !shown() && $("outputPlaceholder").style.display === "none", JSON.stringify(seen));
+chk("  still up when the leave-one-out table and the rank probabilities are written, once each", writes.length === 3 && writes.every(w => w.shown) && writes.some(w => w.id === "netLeaveOneOut" && w.html.includes("Without study")) && writes.some(w => w.id === "netRanking" && w.html.includes("Probability of each rank")),
+  JSON.stringify(writes.map(w => [w.id, w.shown])));
+const { leaveOneOut, ranks } = networkState.last;
+writes = [];
+choose("plotTheme", "cochrane");
+choose("netForestPageSize", "20");
+$("netForestNext")?.click();
+choose("netFunnelComparisons", "all");
+chk("  and they are neither calculated nor written again for a plot style, a page or the menu of a plot", leaveOneOut?.studies.length > 1 && ranks?.ranks.length > 1
+  && networkState.last.leaveOneOut === leaveOneOut && networkState.last.ranks === ranks && !writes.length, `${writes.length}`);
+choose("plotTheme", "default");
+r = await duringReport(report);
+chk("HTML report", r.seen?.shown && r.seen.text === "Making the HTML report…" && !shown() && r.result.includes("Leave-one-out") && r.result.includes("Probability of each rank"), JSON.stringify(r.seen));
+r = await duringReport(() => download("exportReportDOCX"));
+chk("Word report", r.seen?.shown && r.seen.text === "Making the Word report…" && !shown(), JSON.stringify(r.seen));
 $("modeStandard").click();
 
 console.log("\n===== A GLMM with many studies =====");

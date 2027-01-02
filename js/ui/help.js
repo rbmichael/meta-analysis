@@ -1751,7 +1751,51 @@ export const HELP = {
     title: "P-scores",
     body:  "A P-score is the mean, over all other treatments, of the certainty that this one is better: near 1 if it is almost certainly better " +
            "than all others, near 0 if almost certainly worse. It needs to know whether small or large values are better.\n\n" +
+           "It equals SUCRA, the surface under the cumulative ranking curve, and needs no simulation (Rücker & Schwarzer, 2015).\n\n" +
            "A P-score shows neither the size nor the certainty of a difference. A treatment can rank first although the differences are small and uncertain.",
+  },
+
+  "net.ranks": {
+    title: "Rank probabilities",
+    body:  "For each treatment, the probability of each rank in percent, from the best (rank 1) to the worst, given the estimates and their uncertainty " +
+           "(Salanti et al., 2011). The numbers come from 100,000 simulated draws with a fixed seed, so a value can be about 0.3 points from the exact one before it is rounded.\n\n" +
+           "A treatment with an imprecise estimate can have a high probability of being best and also of being worst. The ranks say nothing about the size " +
+           "of the differences. The mean rank of a treatment carries the same information as its P-score.",
+  },
+
+  "net.rankogram": {
+    title: "Rankogram",
+    body:  "The rank probabilities as a plot: one panel for each treatment, in the order of the P-scores, with a bar for each rank from the best (rank 1, on the left) to the worst. " +
+           "Every panel has the same axis, from 0 to 100% (Salanti et al., 2011).\n\n" +
+           "One tall bar means that the rank of the treatment is clear; several bars of similar height mean that it is uncertain. Point at a bar, or go to it with the arrow keys, " +
+           "to read its probability.",
+  },
+
+  "net.leaveOneOut": {
+    title: "Leave-one-out (network)",
+    body:  "The analysis without each study in turn, with the same settings: τ², I², the test of inconsistency, and the comparison whose estimate moves " +
+           "the most, with its estimate from all studies and without this one.\n\n" +
+           "Change in SEs is that move divided by the standard error with all studies. A large change is a reason to look at the study, not to leave it out. " +
+           "With many studies, some noticeable changes are expected by chance.\n\n" +
+           "Without a study, a treatment can be left in no study, or the network can fall into parts: the notes below the table say so.",
+  },
+
+  "net.contributions": {
+    title: "Study contributions",
+    body:  "How much each study counts for each network estimate: its share of the variance of the estimate, in percent (Riley et al., 2018). The shares for one comparison " +
+           "add up to 100%. With two treatments they are the ordinary weights of a random-effects meta-analysis.\n\n" +
+           "A study can count for a comparison that it does not include, through the indirect evidence. The shares depend on τ² and on the whole network. A large " +
+           "share does not show that the study is of good quality.\n\n" +
+           "The table has the comparisons with the reference treatment, and the CSV file every comparison. CINeMA and the function netcontrib() of netmeta give other " +
+           "numbers: they follow the flow of evidence.",
+  },
+
+  "net.designs": {
+    title: "Designs: heterogeneity and inconsistency",
+    body:  "For each design, the set of treatments that one study compares: Q within it (heterogeneity between its studies), and the Q between designs that is left " +
+           "when it is taken out. Both are calculated with τ² = 0.\n\n" +
+           "If Q between designs falls much more than its df when a design is taken out, that design takes part in the inconsistency. A small p without a design means " +
+           "inconsistency among the others. With many designs some large falls are expected by chance. A — in the last three columns has a note that says why.",
   },
 
   "net.tests": {

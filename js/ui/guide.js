@@ -3944,8 +3944,8 @@ message below the table names the parts.</p>
 <p><strong>Settings:</strong> the measure, the kind of data, the τ² estimator (<a href="#guide-network-assumptions">one τ² for all
 comparisons</a>), the CI method and CI width, the reference treatment, and whether small or large values are better, which
 is needed only to <a href="#guide-network-ranking">rank the treatments</a>. See also
-<a href="#guide-network-results">reading the results</a>, <a href="#guide-network-inconsistency">direct and indirect
-evidence</a> and the <a href="#guide-network-funnel">funnel plot</a>.</p>
+<a href="#guide-network-results">reading the results</a>, <a href="#guide-network-contributions">contributions of studies</a>,
+<a href="#guide-network-leave-one-out">leave-one-out</a>, <a href="#guide-network-inconsistency">direct and indirect evidence</a> and the <a href="#guide-network-funnel">funnel plot</a>.</p>
 
 <p><strong>The network graph</strong> shows which treatments have been compared: a circle for each treatment, with an
 area according to its participants (for rate ratios and reported effects, its studies), and a line for each pair that at least one study
@@ -3954,7 +3954,7 @@ compares, with a width according to the number of studies.</p>
 <p><strong>Limits of this version:</strong> study arms and reported effects cannot be combined in one network, and medians
 cannot be used; random effects only,
 without a common-effect, Mantel-Haenszel or GLMM model; no network meta-regression or components; no net
-heat plot, contribution of studies or rank probabilities (SUCRA).</p>`,
+heat plot.</p>`,
         citations: [
           "Dias, S., Welton, N. J., Caldwell, D. M., &amp; Ades, A. E. (2010). Checking consistency in mixed treatment comparison meta-analysis. <em>Statistics in Medicine, 29</em>(7–8), 932–944.",
           "Rücker, G. (2012). Network meta-analysis, electrical networks and graph theory. <em>Research Synthesis Methods, 3</em>(4), 312–324.",
@@ -4019,7 +4019,7 @@ direct ones, from the studies that compare the two. A comparison without direct 
 which is then entirely indirect.</p>
 
 <p><strong>Intervals.</strong> Confidence intervals and p-values use the normal distribution, or, with the t-distribution
-setting, t with the df of Q, also for the tests of direct against indirect evidence and the P-scores. A
+setting, t with the df of Q, also for the tests of direct against indirect evidence, the P-scores and the rank probabilities. A
 <strong>prediction interval</strong> is where the effect in a new study is expected to lie:
 estimate ± t × √(SE² + τ²), with t from the t-distribution with the df of Q. This uses t also when the confidence
 intervals are normal. Standard mode differs: it uses z for the prediction interval with the normal CI method, and t with
@@ -4049,16 +4049,33 @@ used by more than 0.15 SE: check its values.</p>`,
       },
       {
         id: "guide-network-ranking",
-        title: "Network meta-analysis: ranking by P-score",
+        title: "Network meta-analysis: ranking the treatments",
         body: `<p>A <strong>P-score</strong> ranks the treatments (Rücker &amp; Schwarzer, 2015). For one treatment, take the
 certainty that it is better than each other one, which is one minus the one-sided p-value, and average these values. It
-lies between 0 (certainly the worst) and 1 (certainly the best), and the mean over all treatments is 0.5. It is a
-frequentist version of SUCRA.</p>
+lies between 0 (certainly the worst) and 1 (certainly the best), and the mean over all treatments is 0.5. It equals
+SUCRA, the surface under the cumulative ranking curve, and needs no simulation (Rücker &amp; Schwarzer, 2015).</p>
 
 <p>If small values are better, the certainty that A is better than B is Φ(−d/SE), with d the estimate of A minus B and Φ
 the normal distribution function. In the <a href="#guide-network">example</a> with A against C −1.0, B against C −0.6 and
 SE 0.2 each, the P-score of A is [Φ(1.0/0.2) + Φ(0.4/0.283)]/2 = 0.96, that of B 0.54 and that of C 0.001. With t intervals
 the t-distribution is used.</p>
+
+<h4>Rank probabilities</h4>
+<p>The table <em>Probability of each rank</em> gives, for each treatment, the probability that it is first (the best),
+second, and so on to last (Salanti et al., 2011). The app draws all effects together 100,000 times from the normal
+distribution of the estimates, or with t intervals from the multivariate t-distribution with the df of Q, ranks the
+treatments in each draw, and counts. The seed is fixed, so a repeated run gives the same numbers, and a value can be
+about 0.3 points from the exact one before it is rounded. Like the P-scores, the ranks are shown only once you have chosen which values are
+better.</p>
+
+<p>The mean rank of a treatment and its P-score carry the same information: with n treatments and mean rank r, the
+P-score is (n − r)/(n − 1). SUCRA is the mean, over the ranks 1 to n − 1, of the probability of that rank or a better one,
+which is the same number.</p>
+
+<p>The <strong>rankogram</strong> below the table shows the same probabilities as a plot (Salanti et al., 2011): one panel for
+each treatment, in the order of the P-scores, with a bar for each rank and the same axis from 0 to 100% in every panel. One
+tall bar means that the rank is clear; several bars of similar height mean that it is uncertain. With more than 24 treatments
+the plot has pages, turned with the buttons below it, and the reports have every page.</p>
 
 <p><strong>How to read it.</strong></p>
 <ul>
@@ -4068,9 +4085,69 @@ the t-distribution is used.</p>
   <li>Small differences between P-scores mean little. If all are near 0.5, the treatments look alike.</li>
   <li>P-scores follow the estimates closely and add little to the estimates with their intervals, which you should always
   report (Rücker &amp; Schwarzer, 2015).</li>
+  <li>The probability of being best alone can mislead: a treatment with few data or wide intervals can have a high
+  probability of being first, and also of being last. Look at all its ranks, and at the estimates.</li>
+  <li>Ranks say nothing about the size of the differences: the first and the second treatment can be almost equally good.</li>
 </ul>`,
         citations: [
           "Rücker, G., &amp; Schwarzer, G. (2015). Ranking treatments in frequentist network meta-analysis works without resampling methods. <em>BMC Medical Research Methodology, 15</em>, 58.",
+          "Salanti, G., Ades, A. E., &amp; Ioannidis, J. P. A. (2011). Graphical methods and numerical summaries for presenting results from multiple-treatment meta-analysis: An overview and tutorial. <em>Journal of Clinical Epidemiology, 64</em>(2), 163–171.",
+        ],
+      },
+      {
+        id: "guide-network-contributions",
+        title: "Network meta-analysis: contributions of studies",
+        body: `<p>The <strong>contribution</strong> of a study to a network estimate is its weight in that estimate: its share of the variance of the
+estimate (Riley et al., 2018). The shares for one comparison add up to 100%. With only two treatments they are the ordinary weights of a
+random-effects meta-analysis. With more treatments a study can also count for a comparison that it does not include, through the indirect
+evidence.</p>
+
+<p>For the comparison c of two treatments, with the estimates θ̂ of all treatments:</p>
+<pre>share of study s = Σ<sub>i</sub> w<sub>i</sub> (x<sub>i</sub>′g)² / Var(c′θ̂)
+g = Var(θ̂) c,  w<sub>i</sub> = 1 / (v<sub>i</sub> + τ²)</pre>
+<p>Here i runs over the effects of study s: those of a study with several arms are first combined into independent ones. v<sub>i</sub> is
+the variance of effect i, x<sub>i</sub> says which treatments it compares, and τ² is that of the network.</p>
+
+<p><strong>What the app shows.</strong> The table <em>Study contributions</em> has a row for each study and a column for each treatment against
+the reference. The button above it saves every comparison of two treatments as a CSV file, in percent.</p>
+
+<p><strong>How to read it.</strong></p>
+<ul>
+  <li>A large share means that the estimate rests much on that study. It is not a sign that the study is good: check its quality, and whether
+  it is like the others (<a href="#guide-network-assumptions">transitivity</a>).</li>
+  <li>The shares depend on τ² and on the whole network. A change of the estimator, or a study more or less, can change the shares of
+  all the others.</li>
+  <li>CINeMA and the function <code>netcontrib()</code> of the R package netmeta give other numbers. They follow the flow of evidence through
+  the network, which can be split up in more than one way. Do not mix the two.</li>
+</ul>`,
+        citations: [
+          "Riley, R. D., Ensor, J., Jackson, D., &amp; Burke, D. L. (2018). Deriving percentage study weights in multi-parameter meta-analysis models: With application to meta-regression, network meta-analysis and one-stage individual participant data models. <em>Statistical Methods in Medical Research, 27</em>(10), 2885–2905.",
+        ],
+      },
+      {
+        id: "guide-network-leave-one-out",
+        title: "Network meta-analysis: leave-one-out",
+        body: `<p>The table <em>Leave-one-out</em> repeats the analysis without each study in turn, with the same settings: τ² is
+estimated again. Each row gives τ², I², the p-value of the test of inconsistency (that of the
+<a href="#guide-network-inconsistency">design-by-treatment interaction model</a>, Higgins et al., 2012) and, of all
+comparisons, the one whose estimate moves the most. The move is measured in standard errors of the analysis with all studies:</p>
+<pre>change = (estimate without the study − estimate with all studies) / SE with all studies</pre>
+<p>Ratios are compared on the log scale. The line below the table gives the values with all studies.</p>
+
+<p><strong>How to read it.</strong></p>
+<ul>
+  <li>A large change is a reason to look at the study: its data, its quality, and whether it is like the others
+  (<a href="#guide-network-assumptions">transitivity</a>). It is not a reason to leave it out.</li>
+  <li>With many studies, some of them are expected to move an estimate noticeably by chance.</li>
+  <li>Removing a study can also remove a treatment, or the only study of a design and with it a loop. The p-value of the
+  test is then about another set of comparisons, so a higher p-value does not show that the study caused the
+  inconsistency.</li>
+  <li>Without a study the network can fall into parts, or τ² can fail to converge: the row then has no numbers, and a note
+  says why.</li>
+  <li>Only the comparison that moves the most is named. A study can also move others.</li>
+</ul>`,
+        citations: [
+          "Higgins, J. P. T., Jackson, D., Barrett, J. K., Lu, G., Ades, A. E., &amp; White, I. R. (2012). Consistency and inconsistency in network meta-analysis: Concepts and models for multi-arm studies. <em>Research Synthesis Methods, 3</em>(2), 98–110.",
         ],
       },
       {
@@ -4084,6 +4161,17 @@ the same set of treatments differ) and Q between designs (inconsistency: the des
 Both are calculated with τ² = 0. The last row is the test of the design-by-treatment interaction model (Higgins et al.,
 2012), which allows for heterogeneity within designs. Its τ² is estimated by the method of moments (Jackson et al., 2013),
 whatever estimator is chosen.</p>
+
+<p><strong>By design.</strong> The table <em>Designs: heterogeneity and inconsistency</em> has a row for each design: Q within it, with its df
+and p, and the Q between designs that is left when the design is taken out (Krahn et al., 2013), both with τ² = 0. Compare the second with
+Q between designs of all designs, in the table above it. Taking out a design also takes away degrees of freedom, so read Q together with
+df: if Q falls much more than df, that design takes part in the inconsistency. Look at its studies, and also at those of the designs in the
+same loop, as the conflict is between them. A small p without a design speaks not against that design, but for inconsistency among the
+others. With many designs, some large falls are expected by chance.</p>
+
+<p>The last three columns are — if Q and df stay the same, because the design is part of no loop and says nothing about inconsistency. If no
+inconsistency is left to test without a design, df is 0, and Q and p are —. If the other designs fall into parts, Q and df are the sums over
+the parts. Q within a design with only one study cannot be calculated.</p>
 
 <p><strong>Direct against indirect evidence</strong> for each comparison with direct evidence. The direct estimate
 d<sub>d</sub>, with variance V<sub>d</sub>, pools the studies that compare the two, with the τ² of the network. The indirect
@@ -4203,6 +4291,11 @@ export const HELP_TO_GUIDE = {
   "net.forest":       "guide-network-results",
   "net.league":       "guide-network-results",
   "net.ranking":      "guide-network-ranking",
+  "net.ranks":        "guide-network-ranking",
+  "net.rankogram":    "guide-network-ranking",
+  "net.contributions": "guide-network-contributions",
+  "net.leaveOneOut":  "guide-network-leave-one-out",
+  "net.designs":      "guide-network-inconsistency",
   "net.tests":        "guide-network-inconsistency",
   "net.split":        "guide-network-inconsistency",
   "net.funnel":       "guide-network-funnel",

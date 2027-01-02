@@ -18,7 +18,7 @@ import { meta, influenceDiagnostics, baujat, blupMeta, pCurve, pUniform,
          metaRegression, profileLikTau2, bayesMeta, cumulativeMeta, compute } from "../../stats/analysis.js";
 import { goshCompute } from "../../stats/gosh.js";
 import { effectProfiles } from "../../core/profiles.js";
-import { networkForestNote, networkGraphNote, networkTables, regressionBubbleNote } from "../../io/sections.js";
+import { networkForestNote, networkGraphNote, networkOrder, networkRanksNote, networkTables, regressionBubbleNote } from "../../io/sections.js";
 import { textWidth, wrapText } from "../../plots/plotHelpers.js";
 import {
   drawForest, drawFunnel,
@@ -30,7 +30,7 @@ import {
   drawGoshPlot, drawProfileLikTau2,
   drawBayesTauPosterior, drawBayesMuPosterior,
   drawQQPlot, drawRadialPlot, setTooltipElement,
-  drawPCurve, drawPUniform, drawNetworkGraph, drawNetworkForest, drawNetworkFunnel,
+  drawPCurve, drawPUniform, drawNetworkGraph, drawNetworkForest, drawNetworkRanks, drawNetworkFunnel,
 } from "../../plots/plots.js";
 import { PLOT_THEMES } from "../../plots/plotThemes.js";
 import { HELP } from "../../ui/help.js";
@@ -335,6 +335,83 @@ function networkChecks(expect, smoke) {
   expect('graph: the note speaks of the studies that are used', $$('#networkGraph .net-line').length === 2 && networkGraphNote(uneven).includes('No line: none of the studies used compares them directly.'));
   expect('runNetworkHeadless(): an unknown reference is an error, and it takes the messages of the page', /reference "D"/.test(runNetworkHeadless(odd, 'OR', { reference: 'D' }).error) && uneven.reference === 0 && !uneven.messages.length
     && runNetworkHeadless(odd, 'OR', { messages: ['m'], excluded: ['e'], notRanked: 'r' }).messages[0] === 'm');
+
+  // The rankogram: a panel for each treatment in the order of the ranking, a bar for each rank as high as its probability, on an axis from 0 to 100%
+  const R_RANKS = JSON.parse(readFileSync(new URL('../crosscheck_network_studies.json', import.meta.url), 'utf8'));
+  const at = el => el.getAttribute('transform')?.match(/\(([-\d.]+),([-\d.]+)/).slice(1).map(Number) ?? [0, 0];
+  const panelsDrawn = () => $$('#networkRankPlot .rank-panel').map(g => ({
+    g, at: at(g), name: g.querySelector('.net-name').textContent, bars: [...g.querySelectorAll('.rank-bar')], hits: [...g.querySelectorAll('.rank-hit')],
+    // The two axes of a panel: that of the ranks below, that of the probabilities only in the first panel of a row
+    axes: [...g.querySelectorAll('.domain')].map(d => [...d.parentNode.querySelectorAll('.tick')].map(t => ({ text: t.textContent, at: at(t) }))),
+  }));
+  const percent = p => Math.round(100 * p) < 1 ? '<1%' : Math.round(100 * p) > 99 ? '>99%' : `${Math.round(100 * p)}%`;
+  // wanted(name) → the probability of each rank. slack(p): how far from it a bar may be
+  const rankPlaces = (what, args, { theme = 'default', page = 0, wanted, slack = () => 1e-9 } = {}) => {
+    const T = PLOT_THEMES[theme], t = args.res.treatments.length, order = networkOrder(args).map(i => args.res.treatments[i]), own = order.slice(24 * page, 24 * page + 24), columns = Math.min(4, t);
+    smoke(`drawNetworkRanks ${what}, theme=${theme}, page ${page + 1}`, 'networkRankPlot', () => drawNetworkRanks(args, { theme, page }));
+    const panels = panelsDrawn(), wrong = [], rows = [...new Set(panels.map(p => p.at[1]))];
+    if (panels.map(p => p.name).join() !== own.join()) wrong.push(`panels: ${panels.map(p => p.name)}`);
+    // Rows of four (or of all treatments, if fewer), from the left, and the columns of each row one below the other
+    if (!panels.every((p, i) => p.at[1] === rows[Math.floor(i / columns)] && p.at[0] === panels[i % columns].at[0] && (!(i % columns) || p.at[0] >= panels[i - 1].at[0] + 160 + 10))) wrong.push('the places of the panels');
+    // The height of the bars of 100%, from the ticks of 0% and 100%: a bar begins at the foot of the panel, this far down
+    const y = panels.find(p => p.axes.length === 2)?.axes[1] ?? [], zero = y[0]?.at[1], full = zero - y.at(-1)?.at[1];
+    panels.forEach((p, i) => {
+      if (p.axes.length !== (i % columns ? 1 : 2) || (p.axes[1] && (p.axes[1].map(k => k.text).join() !== '0%,25%,50%,75%,100%' || p.axes[1].some((k, j) => !near(k.at[1], zero - full * j / 4, 1e-6))))) wrong.push(`${p.name}: the axis of the probabilities`);
+      const grid = [...p.g.querySelectorAll('.rank-grid')].map(l => num(l, 'y1')).join();
+      if (grid !== [0.25, 0.5, 0.75, 1].map(v => full * (1 - v)).join()) wrong.push(`${p.name}: the lines at 25, 50, 75 and 100% are at ${grid}`);
+      const want = wanted(p.name), band = 160 / t;
+      if (p.bars.length !== t || p.hits.length !== t) { wrong.push(`${p.name}: ${p.bars.length} bars, ${p.hits.length} points`); return; }
+      p.bars.forEach((bar, r) => {
+        const h = num(bar, 'height'), q = h / full, x = num(bar, 'x') + num(bar, 'width') / 2, hit = p.hits[r];
+        if (!near(num(bar, 'y') + h, full, 1e-6) || !near(q, want[r], slack(want[r])) || (want[r] === 0 && h !== 0)) wrong.push(`${p.name}, rank ${r + 1}: a bar of ${q}, not ${want[r]}`);
+        if (!near(x, (r + 0.5) * band, 1e-6) || num(bar, 'width') > band || bar.getAttribute('fill') !== T.accent) wrong.push(`${p.name}, rank ${r + 1}: the place or look of the bar`);
+        const label = hit.getAttribute('aria-label');
+        // A simulated probability is a number of draws out of 100,000: without the noise of the height, which could round it the other way
+        if (label !== `${p.name}, rank ${r + 1} of ${t}: ${percent(Math.round(q * 1e5) / 1e5)}` || !near(num(hit, 'x'), r * band, 1e-6) || !near(num(hit, 'width'), band, 1e-6) || num(hit, 'y') !== 0 || !near(num(hit, 'height'), full, 1e-6)) wrong.push(`${p.name}, rank ${r + 1}: its point, "${label}"`);
+      });
+      // Ticks of the ranks: the first and the last, at the middle of their bars, and apart from each other; every rank if all have room
+      const ticks = p.axes[0].map(k => ({ r: +k.text, x: k.at[0] })), room = (a, b) => (b - a) * band >= (textWidth(String(a), 10) + textWidth(String(b), 10)) / 2 + 3;
+      const all = Array.from({ length: t }, (_, j) => j + 1), fits = all.every((r, j) => !j || room(all[j - 1], r));
+      if (ticks[0]?.r !== 1 || ticks.at(-1)?.r !== t || !ticks.every((k, j) => near(k.x, (k.r - 0.5) * band, 1) && (!j || room(ticks[j - 1].r, k.r))) || (fits && ticks.length !== t) || (!fits && ticks.length < 3)) wrong.push(`${p.name}: ticks ${ticks.map(k => k.r)}`);
+    });
+    const title = texts('networkRankPlot')[0], pages = Math.ceil(t / 24);
+    if (title !== `Rankogram: probability of each rank${pages > 1 ? ` (page ${page + 1} of ${pages})` : ''}`) wrong.push(`title: ${title}`);
+    if (['Rank', 'Probability'].some(word => texts('networkRankPlot').filter(x => x === word).length !== 1)) wrong.push('the titles of the axes');
+    if ($$('#networkRankPlot [tabindex="0"]').length !== 1 || $$('#networkRankPlot [tabindex]').length !== own.length * t) wrong.push('the Tab stop');
+    if (theme === 'bw' && !$$('#networkRankPlot *').flatMap(e => [e.getAttribute('fill'), e.getAttribute('stroke')]).filter(c => c?.startsWith('#')).every(c => /^#(..)\1\1$/.test(c))) wrong.push('colours');
+    expect(`rankogram, ${what}, ${theme}, page ${page + 1}: every panel, bar, tick and tooltip${wrong.length ? ` (${wrong.slice(0, 3).join('; ')})` : ''}`, !wrong.length);
+    return { width: num($$('#networkRankPlot')[0], 'width'), full, panels };
+  };
+  const own = args => name => args.ranks.ranks[args.res.treatments.indexOf(name)];
+  // Networks of 2, 3, 5 and 10 treatments against the probabilities of R, which takes small values as better: exact, or simulated
+  for (const [network, measure] of [['two treatments', 'OR'], ['loop, one study each', 'MD'], ['Franchini 2012', 'MD'], ['Senn 2013', 'MD']]) {
+    const entry = R_RANKS.networks.find(n => n.network === network && n.from === 'analyses'), R = entry.ranks;
+    for (const smallIsGood of [true, false]) {
+      const { args } = load(network, measure, { smallIsGood, reference: undefined }), draws = R.exact ? 0 : 1 / R.draws;
+      const wanted = name => { const p = R.normal[entry.treatments.indexOf(name)]; return smallIsGood ? p : [...p].reverse(); };
+      for (const theme of smallIsGood ? Object.keys(PLOT_THEMES) : ['default']) rankPlaces(`${network}, ${smallIsGood ? 'small' : 'large'} is better`, args, { theme, wanted, slack: p => 5 * Math.sqrt(p * (1 - p) * (1 / 1e5 + draws)) + 1e-9 });
+    }
+  }
+  // 8 and 22 treatments, and 30 in two pages: the bars are those of the ranks of the run
+  const wide = load('Linde 2016', 'OR', { smallIsGood: false }).args;
+  const star = runNetworkHeadless(Array.from({ length: 29 }, (_, i) => [{ study: `S${i}`, treatment: 'T00', events: 5 + i % 4, n: 40 + 7 * i }, { study: `S${i}`, treatment: `T${String(i + 1).padStart(2, '0')}`, events: 4 + i % 7, n: 40 + 9 * i }]).flat(), 'OR', { smallIsGood: true });
+  for (const theme of Object.keys(PLOT_THEMES)) {
+    rankPlaces('Dogliotti', args, { theme, wanted: own(args) });
+    rankPlaces('Linde', wide, { theme, wanted: own(wide) });
+    const one = rankPlaces('30 treatments', star, { theme, wanted: own(star) }), two = rankPlaces('30 treatments', star, { theme, page: 1, wanted: own(star) });
+    expect(`rankogram, ${theme}: pages of 24 and 6, as wide as each other and with the same axis`, one.panels.length === 24 && two.panels.length === 6 && one.width === two.width && one.full === two.full && drawNetworkRanks(star, { theme }).totalPages === 2);
+  }
+  expect('rankogram: all pages together on one, if the size asks for it', drawNetworkRanks(star, { pageSize: Infinity }).totalPages === 1 && panelsDrawn().length === 30);
+  expect('rankogram: its note says which side is better', networkRanksNote(star).includes('small values are better') && networkRanksNote(wide).includes('large values are better'));
+  const unranked = load('Dogliotti 2014', 'OR').args;
+  for (const [what, none] of [['without a direction', unranked], ['with ranks that could not be calculated', { ...args, ranks: { error: 'x', ranks: [] } }]]) {
+    drawNetworkRanks(args);
+    const { totalPages } = drawNetworkRanks(none);
+    expect(`no rankogram ${what}: nothing is left of the one before`, totalPages === 1 && !$$('#networkRankPlot *').length);
+  }
+  const nameful = runNetworkHeadless([arm('1', nasty, 5), arm('1', 'B', 8), arm('2', 'B', 9), arm('2', 'C', 4), arm('3', nasty, 9), arm('3', 'C', 7)], 'OR', { smallIsGood: true });
+  drawNetworkRanks(nameful);
+  expect('rankogram: a name with signs of HTML is text, and whole', !$$('#networkRankPlot img').length && panelsDrawn().some(p => p.name === nasty && p.hits.every(h => h.getAttribute('aria-label').startsWith(`${nasty}, rank `))));
 
   const word = 'Pneumonoultramicroscopicsilicovolcanoconiosis', wrapped = wrapText(`a ${word} b`, 60, 11);
   expect('wrapText(): the lines are the text, and none is too wide', wrapped.join('') === `a ${word} b` && wrapped.length > 3 && wrapped.every(l => textWidth(l.trimEnd(), 11) <= 60) && wrapText('', 60, 11).join() === '');
@@ -643,7 +720,7 @@ export function runPlotTests() {
     'cumulativeFunnelPlot', 'pCurvePlot', 'pUniformPlot', 'orchardPlot',
     'caterpillarPlot', 'blupPlot', 'baujatPlot', 'labbePlot',
     'robTrafficLight', 'robSummary', 'goshPlot', 'profileLikTau2Plot',
-    'bayesTauPlot', 'bayesMuPlot', 'qqPlot', 'radialPlot', 'networkGraph', 'networkForestPlot', 'networkFunnelPlot',
+    'bayesTauPlot', 'bayesMuPlot', 'qqPlot', 'radialPlot', 'networkGraph', 'networkForestPlot', 'networkRankPlot', 'networkFunnelPlot',
   ];
   SVG_IDS.forEach(id => makeSvg(id, 600, 450));
   const bubbleContainer1 = makeContainer('bubble-year');

@@ -655,7 +655,8 @@
 .net-names thead th:first-child { position: sticky; left: 0; z-index: 1; background: var(--bg-elevated); }
 .net-table td.net-text { white-space: normal; min-width: 7em; overflow-wrap: break-word; text-align: left; }
 /* The league table: names over and beside it, and the diagonal between the two kinds of estimates */
-.net-league thead th { white-space: normal; min-width: 7em; overflow-wrap: break-word; vertical-align: bottom; }
+.net-league thead th,
+.net-heads thead th { white-space: normal; min-width: 7em; overflow-wrap: break-word; vertical-align: bottom; }
 .net-league td,
 .net-league thead th:not(:first-child) { text-align: center; }
 .net-league td.net-self { white-space: normal; overflow-wrap: break-word; font-weight: 600; background: var(--bg-th); }

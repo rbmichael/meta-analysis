@@ -9,6 +9,7 @@
 // -------
 //   permTestSync(params) → PermResult | { error: string }
 //   permPval(dist, observed), permModPval(result, m, observed) → p-values, for the screen and both reports
+//   mulberry32(seed) → function that gives random numbers in [0, 1); also for the ranks in network.js
 //
 //   params: {
 //     yi:       number[]   — effect sizes (k)
@@ -44,7 +45,7 @@ import { tau2Core_DL, tau2Core_HS, tau2Core_HE, tau2Core_REML, tau2Core_ML, tau2
 // ---------------------------------------------------------------------------
 // Mulberry32 PRNG (same as gosh.js / perm.worker.js)
 // ---------------------------------------------------------------------------
-function mulberry32(seed) {
+export function mulberry32(seed) {
   let s = seed >>> 0;
   return function () {
     s = (s + 0x6D2B79F5) >>> 0;
