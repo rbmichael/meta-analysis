@@ -15,7 +15,9 @@
 //   networkInconsistency(res)        Q within and between designs, the random-effects test, and direct against indirect evidence for every comparison
 //   networkContributions(res)        the share of each study in the evidence for every comparison
 //   networkDesigns(res)              for each design: Q within it, and Q between designs without it
+//   networkLeaveOneOut(res, studies) what changes without each study: τ², I², the test of inconsistency, and the comparison that changes most
 //   networkRanking(res, smallIsGood) P-scores, from best to worst
+//   networkRanks(res, smallIsGood)   the probability of every rank for every treatment
 //   networkFunnel(res, opts)         points of the comparison-adjusted funnel plot, and the test of small-study effects
 //
 // The arm values
@@ -53,21 +55,27 @@
 // study. With g = Var(θ̂)c and the independent effects i of the study, that part is Σwᵢ(xᵢ′g)², wᵢ = 1/(vᵢ + τ²). The shares are never negative and add up to 1, and with two treatments they
 // are the usual weights wᵢ/Σw. They are not the contributions of CINeMA and of netmeta's netcontrib(), which follow the flow of evidence and depend on how it is split up.
 //
+// Ranks
+// -----
+// The probability of each rank (Salanti et al. 2011), from 100,000 draws of all effects together from N(θ̂, Var(θ̂)); with t intervals from the multivariate t-distribution with the df of Q. So
+// each difference has the distribution that the P-scores use, and a mean rank r among t treatments gives the P-score (t − r)/(t − 1), which is also SUCRA (Rücker & Schwarzer 2015).
+//
 // Funnel plot
 // -----------
 // Comparison-adjusted (Chaimani et al. 2013): x is the effect of a pair of arms minus the direct estimate of that comparison, so that all comparisons have their centre at 0, and y its
 // SE. The test is Egger's regression of the points, x/SE on 1/SE, with a robust SE (CR2, Satterthwaite df) in which a study is a cluster, because the points of a multi-arm study depend
 // on each other.
 //
-// Dependencies: utils.js, constants.js, linalg.js, regression.js (tau2_metaReg, typicalVariance, qProfileLimits), robust.js (robustWlsResult), pubbias.js (eggerTest). The last three
+// Dependencies: utils.js, constants.js, linalg.js, perm.js (mulberry32), regression.js (tau2_metaReg, typicalVariance, qProfileLimits), robust.js (robustWlsResult), pubbias.js (eggerTest). The last three
 // imports are circular (regression → analysis → network → regression) but safe: they are only called inside function bodies.
 // =============================================================================
 
 import { hedgesJ, normalCritical, normalSF, tCDF, tCritical, chiSquareCDF } from "../core/utils.js";
 import { MIN_VAR } from "../core/constants.js";
-import { wls, separateHeavy, cholFactor, jacobiEigen, symmetricEigen } from "../core/linalg.js";
+import { wls, separateHeavy, UNEVEN, matInverse, cholFactor, jacobiEigen, symmetricEigen } from "../core/linalg.js";
 import { tau2_metaReg, typicalVariance, qProfileLimits } from "./regression.js";
 import { robustWlsResult } from "./robust.js";
+import { mulberry32 } from "./perm.js";
 import { eggerTest } from "./pubbias.js";
 
 const dot = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) s += a[i] * b[i]; return s; };
@@ -409,6 +417,18 @@ function regress(X, y, w) {
   if (rankDeficient) return null;
   return { beta, vcov, free, Q: y.reduce((s, yi, i) => s + w[i] * (yi - dot(X[i], beta)) ** 2, 0) };
 }
+// The same, { beta, vcov } or null, without column b of X. For weights that are not too unequal the sums over the effects are the same for every b and made only once, in the order of wls():
+// the result is that of regress() to the last digit
+function regressions(X, y, w) {
+  if (Math.max(...w) > UNEVEN * Math.min(...w)) return b => regress(X.map(row => without(row, b)), y, w);
+  const p = X[0].length, XWX = matrix(p, p, () => 0), XWy = Array(p).fill(0);
+  X.forEach((row, i) => { for (let j = 0; j < p; j++) { const x = w[i] * row[j]; XWy[j] += x * y[i]; for (let l = j; l < p; l++) XWX[j][l] += x * row[l]; } });
+  for (let j = 0; j < p; j++) for (let l = 0; l < j; l++) XWX[j][l] = XWX[l][j];
+  return b => {
+    const vcov = matInverse(without(XWX, b).map(row => without(row, b))), right = without(XWy, b);
+    return vcov && { beta: vcov.map(row => dot(row, right)), vcov };
+  };
+}
 // Q-profile interval of τ² (qProfileLimits()), with Q of the regression with the weights 1/(v + τ²). The search starts at the typical variance, so the limits are as accurate
 // for tiny units as for huge ones. [NaN, NaN] if a number that it needs cannot be calculated
 function qProfileInterval(X, y, v, df, alpha, typical) {
@@ -455,6 +475,10 @@ const noNetwork = (error, more = {}) => ({
  *   blocks         one per study, see independentEffects(): the data of the model as independent effects
  */
 export function networkMeta(studies, { method = "REML", ciMethod = "normal", alpha = 0.05 } = {}) {
+  return fitNetwork(studies, method, ciMethod, alpha, true);
+}
+// intervals: false leaves out the interval of τ², which takes half of the time; tauCI and I2CI are then NaN. Everything else is the same, to the last digit
+function fitNetwork(studies, method, ciMethod, alpha, intervals) {
   if (!METHODS.includes(method)) return noNetwork(`The τ² estimator of a network must be ${METHODS.slice(0, -1).join(", ")} or ${METHODS.at(-1)} (got "${method}").`);
   if (!CI_METHODS.includes(ciMethod)) return noNetwork(`The confidence intervals of a network must be "normal" or "t" (got "${ciMethod}").`);
   if (!(Number.isFinite(alpha) && alpha > 0 && alpha < 1)) return noNetwork(`alpha must be between 0 and 1 (got ${alpha}).`);
@@ -484,15 +508,16 @@ export function networkMeta(studies, { method = "REML", ciMethod = "normal", alp
   const fixed = regress(Z, y, w0);
   if (!fixed) return tooExtreme();
   const typical = df > 0 ? typicalVariance(w0, Z, fixed.vcov, fixed.free) : NaN, Q = df > 0 ? fixed.Q : 0;
-  const tauCI = df > 0 && found.converged ? qProfileInterval(Z, y, v, df, alpha, typical) : [NaN, NaN];
+  const tauCI = intervals && df > 0 && found.converged ? qProfileInterval(Z, y, v, df, alpha, typical) : [NaN, NaN];
 
   // ---- Estimates ----
   // One regression for each treatment, against which it gives the effects of all others. From a single one, the SE of a comparison of two others would be a difference
   // of variances, which can be far larger than the result
   const w = v.map(x => 1 / (x + tau2)), est = matrix(t, t, () => 0), se = matrix(t, t, () => 0), cov = Array.from({ length: t }, () => []);
+  const against = regressions(X, y, w);
   let theta, vcov;
   for (let b = 0; b < t; b++) {
-    const fit = regress(X.map(row => without(row, b)), y, w);
+    const fit = against(b);
     if (!fit) return tooExtreme();
     const effect = withZero(fit.beta, b), variance = withZero(fit.vcov.map((row, i) => row[i]), b);
     if (b === 0) { theta = effect; vcov = [Array(t).fill(0), ...fit.vcov.map(row => [0, ...row])]; }
@@ -640,6 +665,58 @@ export function networkDesigns(res) {
   };
 }
 
+// ================= LEAVE-ONE-OUT =================
+// Two changes are equal if they differ by less than this, in SEs, or relative if they are above 1 SE: such differences are only rounding errors (up to 1e-8 with very unequal variances),
+// and with them the choice would depend on the order of the rows
+const EQUAL_CHANGE = 1e-7;
+/**
+ * What changes without each study? The same analysis (the estimator of res) of the other studies.
+ * @param {Object}   res     - from networkMeta()
+ * @param {Object[]} studies - those that res was made from, in the same order
+ * @returns {{ error?: string, reason: null|"one_study", studies: Object[] }} error: absent, or why there is no result: an error of res, or other studies than those of res. reason "one_study":
+ *   there is no study but one. `studies` is empty in both cases. Otherwise one element per study, in their order. Treatments are numbers, their position in res.treatments:
+ *   study       its name
+ *   k, df       studies that are left, and the df of their Q; df is NaN with reason "parts", and can be with "extreme"
+ *   tau2, I2    without the study. With df = 0 nothing can be said about heterogeneity: tau2 = 0 and I2 is NaN
+ *   random      as in networkInconsistency(): the test between designs that allows for heterogeneity within them, { Q, df, p, tau2, reason }. reason "one_design": nothing to test, df = 0,
+ *               Q = 0 and p is NaN. "extreme": the numbers are too extreme for it, and all are NaN
+ *   largest     of all comparisons of the treatments that are left, the one that changes most: { a, b, from, to, seTo, change }. The effects are a minus b, with a before b in res.treatments:
+ *               from of all studies and to without this one, with its SE; change = (to − from)/SE, the SE being that of all studies. If several change equally (EQUAL_CHANGE), the
+ *               first in the order first–second, first–third, …, second–third, … treatment. It can be 0 but for rounding errors, for example if the study was the only one with a treatment
+ *   lost        the treatments that are only in this study: the results are for the others
+ *   parts       the treatments that are left, as the other studies connect them: one part, or more with reason "parts"
+ *   reason      null, or why there are no results: all numbers but k (and df) are then NaN, and a and b are null
+ *                 "parts"           the others fall into separate parts
+ *                 "no_convergence"  their τ² did not converge
+ *                 "extreme"         the numbers are too extreme to calculate with
+ * If τ² of res itself did not converge, its estimates (`from`) and SEs are those of the last step, as everywhere else.
+ */
+export function networkLeaveOneOut(res, studies) {
+  if (res.error) return { error: res.error, reason: null, studies: [] };
+  if (studies.length !== res.k || studies.some((s, i) => s.study !== res.blocks[i].study)) return { error: "These are not the studies of this network.", reason: null, studies: [] };
+  if (res.k === 1) return { reason: "one_study", studies: [] };
+  const numberOf = new Map(res.treatments.map((name, i) => [name, i])), noTest = { Q: NaN, df: NaN, p: NaN, tau2: NaN, reason: "extreme" };
+  return {
+    reason: null,
+    studies: studies.map((left, i) => {
+      // The treatments of the others can have other numbers, if their first row is in the study that is left out
+      const m = fitNetwork(studies.filter((_, j) => j !== i), res.method, res.ciMethod, res.alpha, false), place = new Map(m.treatments.map((name, j) => [numberOf.get(name), j]));
+      const base = { study: left.study, k: res.k - 1, df: m.df, lost: upTo(res.treatments.length).filter(a => !place.has(a)), parts: m.parts.map(p => p.map(name => numberOf.get(name)).sort((a, b) => a - b)) };
+      const none = reason => ({ ...base, tau2: NaN, I2: NaN, random: { ...noTest, reason: null }, largest: { a: null, b: null, from: NaN, to: NaN, seTo: NaN, change: NaN }, reason });
+      if (m.error) return none(m.parts.length > 1 ? "parts" : "extreme");
+      if (!m.convergence.converged) return none("no_convergence");
+
+      const order = [...place.keys()].sort((a, b) => a - b), changes = order.flatMap((a, x) => order.slice(x + 1).map(b => {
+        const from = res.est[a][b], p = place.get(a), q = place.get(b), to = m.est[p][q];
+        return { a, b, from, to, seTo: m.se[p][q], change: (to - from) / res.se[a][b] };
+      }));
+      const most = changes.reduce((x, c) => Math.max(x, Math.abs(c.change)), 0);
+      if (!Number.isFinite(most) || m.df > 0 && !Number.isFinite(m.I2)) return none("extreme");
+      return { ...base, tau2: m.tau2, I2: m.I2, random: designTests(m)?.random ?? noTest, largest: changes.find(c => Math.abs(c.change) >= most - EQUAL_CHANGE * Math.max(1, most)), reason: null };
+    }),
+  };
+}
+
 // The studies with both treatments: Σwy/Σw of the differences between the two arms, w = 1/(v + τ²): { est, v }
 function directEvidence({ blocks, tau2 }, a, b) {
   let sum = 0, weights = 0;
@@ -751,6 +828,67 @@ export function networkRanking(res, smallIsGood) {
   const others = res.treatments.length - 1, rounded = x => Math.round(x * 1e12);
   const ranking = res.est.map((row, a) => ({ treatment: a, score: row.reduce((s, est, b) => b === a ? s : s + upperTail(res, (smallIsGood ? est : -est) / res.se[a][b]), 0) / others }));
   return { smallIsGood, ranking: ranking.sort((p, q) => rounded(q.score) - rounded(p.score) || p.treatment - q.treatment) };
+}
+
+// All effects together as centre + factor·z, z independent and standard normal: the coefficients of the regression are drawn. With very unequal variances these are the comparisons of the
+// most precise studies (see fitNetwork()), so that every difference keeps its digits. Returns null unless every difference has the estimate and the SE of res,
+// also after the rounding of the effects themselves, which are drawn first: at most 1% of the SE
+function jointDistribution({ blocks, tau2, treatments: { length: t }, est, se }) {
+  const X = designMatrix(blocks, upTo(t).slice(1)), w = blocks.flatMap(b => b.v.map(v => 1 / (v + tau2))), { Z, T } = separateHeavy(X, w) ?? { Z: X, T: matrix(t - 1, t - 1, (i, j) => +(i === j)) };
+  const fit = regress(Z, blocks.flatMap(b => b.y), w), L = fit && cholFactor(fit.vcov);
+  if (!L) return null;
+  const columns = transpose(L.map(row => Array.from(row))), centre = [0, ...T.map(row => dot(row, fit.beta))], factor = [Array(t - 1).fill(0), ...T.map(row => columns.map(c => dot(row, c)))];
+  const rounding = upTo(t).map(a => Number.EPSILON * Math.max(Math.abs(centre[a]), ...factor[a].map(Math.abs)));
+  const fits = (a, b) => Math.max(rounding[a], rounding[b]) < 0.01 * se[a][b] && Math.abs((centre[a] - centre[b] - est[a][b]) / se[a][b]) < 1e-6 && Math.abs(Math.hypot(...factor[a].map((x, j) => (x - factor[b][j]) / se[a][b])) - 1) < 1e-6;
+  return upTo(t).every(a => upTo(a).every(b => fits(a, b))) ? { centre, factor } : null;
+}
+
+const RANK_DRAWS = 1e5, RANK_SEED = 12345;
+/**
+ * The probability of every rank for every treatment: see "Ranks" at the top. Always the same for the same res, as the draws have a fixed seed.
+ * @param {Object}  res         - from networkMeta()
+ * @param {boolean} smallIsGood - are small values of the outcome better? As in networkRanking(): anything but true or false is an error
+ * @returns {{ error?: string, smallIsGood: boolean|null, draws: number, ranks: number[][] }}
+ *   error        absent, or why there is no result: an error of res, no direction, or numbers that are too extreme. `ranks` is then empty and draws is 0. Without convergence of τ² there are
+ *                ranks, as there are P-scores: with the τ² of the last step
+ *   draws        how many there were. The standard error of a probability p is √(p(1 − p)/draws): at most 0.0016
+ *   ranks[a][r]  the probability that treatment a (its position in `treatments`) has rank r + 1; the first is the best. Each row and each column adds up to 1
+ */
+export function networkRanks(res, smallIsGood) {
+  const { error, smallIsGood: direction } = networkRanking(res, smallIsGood), none = error => ({ error, smallIsGood: direction, draws: 0, ranks: [] });
+  if (error) return none(error);
+  const joint = jointDistribution(res), t = res.treatments.length, p = t - 1;
+  if (!joint) return none("The probabilities of the ranks could not be calculated: the numbers are too extreme.");
+
+  const random = mulberry32(RANK_SEED);
+  let spare = NaN;
+  const normal = () => {                                                      // Box & Muller: two at a time
+    if (!Number.isNaN(spare)) { const x = spare; spare = NaN; return x; }
+    const r = Math.sqrt(-2 * Math.log(1 - random())), angle = 2 * Math.PI * random();
+    spare = r * Math.sin(angle);
+    return r * Math.cos(angle);
+  };
+  // √(χ²/df), by the rejection method of Marsaglia & Tsang (2000) for gamma variables, which needs a shape of at least 1: with df = 1 that of 3 df times U²
+  const shape = res.df / 2 + (res.df === 1), d = shape - 1 / 3, c = 1 / Math.sqrt(9 * d);
+  const chi = () => {
+    for (;;) {
+      const x = normal(), v = (1 + c * x) ** 3;
+      if (v > 0 && Math.log(1 - random()) < x * x / 2 + d * (1 - v + Math.log(v))) return Math.sqrt(2 * d * v * (res.df === 1 ? (1 - random()) ** 2 : 1) / res.df);
+    }
+  };
+
+  // A draw from the t-distribution is centre + factor·z/chi. Times chi, that has the same order
+  const sign = smallIsGood ? 1 : -1, centre = Float64Array.from(joint.centre, x => sign * x), factor = Float64Array.from(joint.factor.flat(), x => sign * x);
+  const z = new Float64Array(p), value = new Float64Array(t), better = new Int32Array(t), counts = matrix(t, t, () => 0), isT = res.dist === "t";
+  for (let draw = 0; draw < RANK_DRAWS; draw++) {
+    for (let j = 0; j < p; j++) z[j] = normal();
+    const scale = isT ? chi() : 1;
+    for (let a = 0; a < t; a++) { let x = scale * centre[a]; for (let j = 0; j < p; j++) x += factor[a * p + j] * z[j]; value[a] = x; }
+    better.fill(0);
+    for (let a = 1; a < t; a++) for (let b = 0; b < a; b++) better[value[b] < value[a] ? a : b]++;
+    for (let a = 0; a < t; a++) counts[a][better[a]]++;
+  }
+  return { smallIsGood, draws: RANK_DRAWS, ranks: counts.map(row => row.map(n => n / RANK_DRAWS)) };
 }
 
 // ================= FUNNEL PLOT =================

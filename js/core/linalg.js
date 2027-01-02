@@ -9,6 +9,7 @@
 //   wls(X, y, w)              — weighted least squares; returns { beta, vcov, rankDeficient }
 //   wlsCholesky(X, y, w)      — wls via Cholesky (2× faster for SPD); falls back to wls
 //   separateHeavy(X, w)       — columns of X combined so that studies with far more weight than others do not hide them
+//   UNEVEN                    — the ratio of two weights from which wls() and separateHeavy() do that
 //   diagSE(vcov, s2)          — diagonal SEs: √max(0, vcov[j][j]·s2) for each j
 //   matInverse(A)             — Gauss-Jordan inverse; returns null if singular
 //   symmetricEigen(A)         — eigenvalues and eigenvectors of a symmetric matrix
@@ -42,7 +43,7 @@ export function wls(X, y, w) {
 // ratio of 1e14 the matrix even counts as singular). So the columns of X are combined to new ones, Z = X·T, in which the p studies with the most
 // weight are the rows of the identity matrix (Gauss-Jordan elimination with full pivoting): each has a cell of its own on the diagonal of Z'WZ.
 // rows: these studies. logDetT: log|det T|. Returns null if the weights are not so uneven.
-const UNEVEN = 1e6;
+export const UNEVEN = 1e6;
 export function separateHeavy(X, w) {
   const p = X[0].length;
   if (p < 2) return null;

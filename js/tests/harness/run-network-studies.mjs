@@ -1,16 +1,19 @@
 // =============================================================================
-// run-network-studies.mjs — where the results of a network come from: the contribution of each study, and what each design says about inconsistency
+// run-network-studies.mjs — where the results of a network come from: the contribution of each study, what each design says about inconsistency, what changes without
+// each study, and the probabilities of the ranks
 //
-//   node js/tests/harness/run-network-studies.mjs       (about 5 s, also part of run_tests.mjs)
+//   node js/tests/harness/run-network-studies.mjs [1|2|3]     1: against R (about 5 s), 2: random networks of arm data, against exact numbers and in other forms (about 10 s), 3: reported effects, SMD, two
+//                                                             treatments and special cases (about 6 s), none: all. Also part of run_tests.mjs
 //
 // Reference values: js/tests/crosscheck_network_studies.json, written by scripts/crosscheck_network_studies.R; its `about` says what the fields mean. The results of the networks
 // themselves are compared in run-network.mjs, and the printed numbers of Riley et al. (2018) and Krahn et al. (2013) in run-published.mjs.
 // =============================================================================
 import { readFileSync } from "node:fs";
-import { networkArms, networkContrasts, networkMeta, networkInconsistency, networkContributions, networkDesigns, compute, meta } from "../../stats/analysis.js";
+import { networkArms, networkContrasts, networkMeta, networkInconsistency, networkContributions, networkDesigns, networkLeaveOneOut, networkRanks, networkRanking, compute, meta, leaveOneOut } from "../../stats/analysis.js";
 
 const read = name => JSON.parse(readFileSync(new URL(`../${name}`, import.meta.url), "utf8"));
 const known = read("crosscheck_network.json"), { networks, cases } = read("crosscheck_network_studies.json");
+const PART = process.argv[2], is = part => !PART || PART === part;
 let checks = 0, failed = 0, shown = 0;
 function claim(where, ok, got = "") {
   checks++;
@@ -35,6 +38,13 @@ const shuffled = a => { const b = [...a]; for (let i = b.length - 1; i > 0; i--)
 
 // The limits. Q relative to the larger of 1 and Q
 const SHARE = 1e-6, SUM = 1e-8, Q = 1e-9, Q_UNEVEN = 1e-7;
+// Leave-one-out: change, in SEs of the full network, τ² and SE, relative, and I², in points: a τ² that is wrong by 1e-5 changes it by up to 0.00025
+const CHANGE = 1e-6, TAU2 = 1e-5, I2 = 3e-4;
+// Q of the test with random effects, of the networks for which rma.mv() is less exact than 1e-9: without study 11, R's Q of "random MD 3" (very unequal variances) is 1.1e-8 too small, relative. Against
+// exact integers the app is within 1e-9 there too (againstExactWithout())
+const Q_OF_R = { "random MD 3": 2e-8 };
+// Ranks: 5 standard errors of the simulation, here and in R, and of at least one draw: a probability of 1e-7 is 0 in most simulations, and 1e-5 in some
+const DRAWS = 1e5, rankLimit = (p, draws = Infinity) => 5 * Math.sqrt(Math.max(0, p * (1 - p)) * (1 / DRAWS + 1 / draws) + 1 / DRAWS ** 2);
 
 // ---- What holds for every network: a number for everything, or a reason ----
 const numbers = ({ Q, df, p }) => [Q, df, p].every(Number.isFinite), noNumbers = ({ Q, df, p }) => [Q, df, p].every(Number.isNaN), nothing = ({ Q, df, p }) => Q === 0 && df === 0 && Number.isNaN(p);
@@ -61,7 +71,39 @@ function whole(where, m, studies) {
   }
   const all = d.designs.map(x => x.within);
   near(`${where}: sum of Q within`, sum(all.map(x => x.Q)), inc.within.Q, Q * Math.max(1, inc.within.Q)); claim(`${where}: sum of the df within`, sum(all.map(x => x.df)) === inc.within.df);
-  return { c, d, inc };
+  return { c, d, inc, l: wholeWithout(where, m, studies) };
+}
+// Without each study: to the last digit what networkMeta() and networkInconsistency() give for the other studies, although their interval of τ² is not calculated
+const wanted = { results: 0, parts: 0, lost: 0, oneStudy: 0, noDf: 0, otherOrder: 0, noChange: 0 };
+function wholeWithout(where, m, studies) {
+  const l = networkLeaveOneOut(m, studies), names = list => list.map(i => m.treatments[i]);
+  claim(`${where}: leave-one-out, an error`, !l.error, l.error); if (l.error) return null;
+  if (studies.length === 1) { wanted.oneStudy++; same(`${where}: without the only study`, l, { reason: "one_study", studies: [] }); return l; }
+  claim(`${where}: leave-one-out, studies`, l.reason === null && l.studies.length === studies.length);
+  l.studies.forEach((got, i) => {
+    const at = `${where}, without study ${i + 1}`, rest = studies.filter((_, j) => j !== i), n = networkMeta(rest, { method: m.method, ciMethod: m.ciMethod, alpha: m.alpha }), left = new Set(rest.flatMap(s => s.arms.map(a => a.treatment)));
+    same(`${at}: name and number of studies`, [got.study, got.k], [studies[i].study, rest.length]);
+    same(`${at}: lost treatments`, names(got.lost), m.treatments.filter(x => !left.has(x))); wanted.lost += got.lost.length > 0;
+    same(`${at}: parts`, got.parts.map(names).map(p => p.sort()).sort(), n.parts.map(p => [...p].sort()).sort());
+    const reason = n.parts.length > 1 ? "parts" : n.error ? "extreme" : n.convergence.converged ? null : "no_convergence";
+    claim(`${at}: reason`, got.reason === reason, `${got.reason}, not ${reason}`);
+    if (reason) {
+      wanted.parts += reason === "parts";
+      claim(`${at}: no numbers`, [got.tau2, got.I2, got.random.Q, got.random.df, got.random.p, got.random.tau2, got.largest.from, got.largest.to, got.largest.seTo, got.largest.change].every(Number.isNaN) && got.largest.a === null && got.largest.b === null, JSON.stringify(got));
+      return;
+    }
+    wanted.results++; wanted.noDf += n.df === 0; wanted.otherOrder += n.treatments.join("|") !== m.treatments.filter(x => left.has(x)).join("|");
+    claim(`${at}: τ², I² and df`, got.tau2 === n.tau2 && Object.is(got.I2, n.I2) && got.df === n.df && Number.isNaN(got.I2) === (n.df === 0), `: ${got.tau2}, ${n.tau2}`);
+    const { random } = networkInconsistency(n); claim(`${at}: test of inconsistency`, Object.keys(random).every(f => Object.is(got.random[f], f === "reason" && Number.isNaN(random.Q) ? "extreme" : random[f])), JSON.stringify([got.random, random]));
+    // The largest change, in the order of the table, looked for by name
+    let most = 0; const list = [];
+    for (const a of m.treatments) for (const b of m.treatments) if (m.treatments.indexOf(a) < m.treatments.indexOf(b) && left.has(a) && left.has(b)) {
+      const full = [a, b].map(x => m.treatments.indexOf(x)), other = [a, b].map(x => n.treatments.indexOf(x)), from = m.est[full[0]][full[1]], to = n.est[other[0]][other[1]];
+      list.push({ a: full[0], b: full[1], from, to, seTo: n.se[other[0]][other[1]], change: (to - from) / m.se[full[0]][full[1]] }); most = Math.max(most, Math.abs(list.at(-1).change));
+    }
+    same(`${at}: largest change`, got.largest, list.find(x => most - Math.abs(x.change) <= 1e-7 * Math.max(1, most))); wanted.noChange += most < 1e-9;
+  });
+  return l;
 }
 
 // ---- Against R ----
@@ -97,7 +139,64 @@ function againstDesigns(where, want, { d, inc }, no) {
     if (reason === "same_df") { near(`${at}, reference: the same Q`, inc.between.Q, ref.without.Q, Q * Math.max(1, ref.without.Q)); claim(`${at}, reference: the same df`, ref.without.df === inc.between.df); }
   }
 }
-for (const entry of networks) {
+const without = { results: 0, parts: 0, lost: 0, ties: 0, noChange: 0, noTau2: 0 };
+function againstWithout(where, want, { l }, m, entry, no) {
+  claim(`${where}, reference: leave-one-out`, want.length === entry.studies.length && l.studies.length === want.length);
+  const names = list => sorted((list ?? []).map(i => no[i])), key = list => sorted(list).join();
+  want.forEach((ref, s) => {
+    const at = `${where}, without ${entry.studies[s]}`, got = l.studies[s];
+    same(`${at}: lost`, got.lost, names(ref.lost)); without.lost += !!ref.lost;
+    if (ref.parts) { without.parts++; claim(`${at}: falls apart`, got.reason === "parts"); same(`${at}: parts`, got.parts.map(key).sort(), ref.parts.map(p => key(names(p))).sort()); return; }
+    claim(`${at}: k, df, reason`, got.k === ref.k && got.df === ref.df && got.reason === null && got.parts.length === 1, JSON.stringify(got));
+    without.results++; without.noTau2 += ref.tau2 === 0;
+    near(`${at}: τ²`, got.tau2, ref.tau2, TAU2 * ref.tau2); if (ref.tau2) worst["τ² without a study against R, relative"] = Math.max(worst["τ² without a study against R, relative"] ?? 0, Math.abs(got.tau2 / ref.tau2 - 1));
+    if (ref.df) near(`${at}: I²`, got.I2, ref.I2, I2, "its I², points"); else claim(`${at}: no I²`, Number.isNaN(got.I2) && ref.I2 === null);
+    near(`${at}: Q, random effects`, got.random.Q, ref.random.Q, (Q_OF_R[entry.network] ?? Q) * Math.max(1, ref.random.Q), entry.network in Q_OF_R ? `its Q (random effects) in ${entry.network}` : "its Q (random effects)");
+    claim(`${at}: df of it`, got.random.df === ref.random.df && got.random.reason === (ref.random.df ? null : "one_design")); near(`${at}: τ² within designs`, got.random.tau2, ref.random.tau2, 1e-9 * ref.random.tau2);
+    if (ref.random.p === null) claim(`${at}: no p`, Number.isNaN(got.random.p)); else near(`${at}: p`, got.random.p, ref.random.p, Q_OF_R[entry.network] ?? Q, "its p");
+    // The comparison of the file is a minus b by character code, that of the app by the order of the table
+    const { largest } = ref, p = no[entry.pairs.a[largest.pair]], q = no[entry.pairs.b[largest.pair]], sign = p < q ? 1 : -1, se = m.se[p][q];
+    same(`${at}: comparison that changes most`, [got.largest.a, got.largest.b], [Math.min(p, q), Math.max(p, q)]); if (got.largest.a !== Math.min(p, q) || got.largest.b !== Math.max(p, q)) return;
+    without.ties += !!ref.ties && Math.abs(largest.change) > 1e-3; without.noChange += Math.abs(largest.change) < 1e-9;
+    near(`${at}: change`, got.largest.change, sign * largest.change, CHANGE, "largest change, SEs");
+    near(`${at}: before`, got.largest.from, sign * largest.from, CHANGE * se); near(`${at}: after`, got.largest.to, sign * largest.to, CHANGE * se); near(`${at}: SE after`, got.largest.seTo, largest.seTo, CHANGE * largest.seTo);
+  });
+}
+
+// ---- Ranks ----
+// SUCRA as Salanti et al. (2011, section 3.3) define it: the sum of the cumulative probabilities of the ranks but the last, divided by their number
+const sucra = row => row.slice(0, -1).reduce(([total, cumulative], p) => [total + cumulative + p, cumulative + p], [0, 0])[0] / (row.length - 1);
+// Their Table 1: the probabilities of the ranks 1 to 4 of A, B, C and D, and the SUCRA printed below them, in %
+for (const [name, row, printed] of [["A", [0.25, 0.25, 0.25, 0.25], 50], ["B", [0.5, 0.25, 0.25, 0], 75], ["C", [0.25, 0.5, 0.25, 0], 67], ["D", [0, 0, 0.25, 0.75], 8]]) claim(`Salanti et al., Table 1, SUCRA of ${name}`, Math.round(100 * sucra(row)) === printed, sucra(row));
+const ranked = { exact: 0, simulated: 0, t: 0, scores: 0 };
+// Each row and column adds up to 1, the other direction turns the ranks round, and SUCRA is the P-score, which does not come from the draws
+function wholeRanks(where, m) {
+  freeze(m);
+  const r = networkRanks(m, true), t = m.treatments.length;
+  claim(`${where}: ranks, an error`, !r.error && r.draws === DRAWS && r.smallIsGood === true, r.error); if (r.error) return null;
+  claim(`${where}: ranks, size`, r.ranks.length === t && r.ranks.every(row => row.length === t && row.every(p => p >= 0 && p <= 1)));
+  for (const i of upTo(t)) { near(`${where}: row ${i} of the ranks`, sum(r.ranks[i]), 1, 1e-12); near(`${where}: column ${i} of the ranks`, sum(r.ranks.map(row => row[i])), 1, 1e-12); }
+  for (const { treatment, score } of networkRanking(m, true).ranking) {
+    const row = r.ranks[treatment], mean = sum(row.map((p, i) => p * i)), se = Math.sqrt(sum(row.map((p, i) => p * (i - mean) ** 2)) / DRAWS + 1 / DRAWS ** 2) / (t - 1), off = Math.abs(sucra(row) - score) / se;
+    ranked.scores++; claim(`${where}: SUCRA and P-score of ${m.treatments[treatment]}`, off <= 5, `: ${sucra(row)}, ${score}`); worst["SUCRA against P-score, simulation SEs"] = Math.max(worst["SUCRA against P-score, simulation SEs"] ?? 0, off);
+  }
+  return r.ranks;
+}
+function sameRanks(where, got, want, draws, kind) {
+  got.forEach((row, a) => row.forEach((p, i) => {
+    const limit = rankLimit(want[a][i], draws); near(`${where}, treatment ${a}, rank ${i + 1}`, p, want[a][i], limit); worst[kind] = Math.max(worst[kind] ?? 0, 5 * Math.abs(p - want[a][i]) / limit);
+  }));
+}
+function againstRanks(where, entry, fit, no) {
+  for (const ciMethod of ["normal", "t"]) {
+    const m = fit({ ciMethod }), got = wholeRanks(`${where}, ${ciMethod}`, m), { ranks } = entry; if (!got || !ranks) continue;
+    const want = ranks[m.dist === "t" ? "t" : "normal"], at = `${where}, ranks, ${ciMethod}`;            // with df = 0 there is only the normal distribution
+    claim(`${at}, reference`, want?.length === entry.treatments.length && want.every(row => row.length === want.length));
+    sameRanks(at, entry.treatments.map((_, i) => got[no[i]]), want, ranks.exact ? Infinity : ranks.draws, ranks.exact ? "ranks against exact ones, simulation SEs" : "ranks against netmeta and mvtnorm, simulation SEs");
+    ranked[ranks.exact ? "exact" : "simulated"]++; ranked.t += m.dist === "t";
+  }
+}
+if (is("1")) for (const entry of networks) {
   const { network, measure, from } = entry, data = freeze(dataOf(entry)), name = `${network}, ${measure}, ${from}`;
   claim(`${name}: error`, !data.error, data.error);
   same(`${name}: studies`, data.studies.map(s => s.study), entry.studies);
@@ -108,14 +207,20 @@ for (const entry of networks) {
     if (!result) continue;
     againstContributions(where, shares, result, entry, no);
     againstDesigns(where, entry.designs, result, no);
+    if (entry.leaveOneOut?.[method]) againstWithout(where, entry.leaveOneOut[method], result, m, entry, no); else claim(`${where}, reference: leave-one-out`, m.k === 1);
+    if (method === "REML") againstRanks(where, entry, opts => networkMeta(data.studies, { method, ...opts }), no);
   }
 }
-claim("compared with R", networks.length === 42 && compared.shares > 5000 && compared.designs > 250 && compared.without > 100 && compared.same > 30 && compared.parts >= 4 && compared.lost > 20 && compared.zero > 10, JSON.stringify(compared));
+if (is("1")) {
+  claim("leave-one-out compared with R", without.results > 600 && without.parts >= 2 && without.lost > 15 && without.ties >= 4 && without.noChange > 10 && without.noTau2 > 50, JSON.stringify(without));
+  claim("ranks compared with R", ranked.exact >= 50 && ranked.simulated === 4 && ranked.t >= 25 && ranked.scores > 400, JSON.stringify(ranked));
+  claim("compared with R", networks.length === 42 && compared.shares > 5000 && compared.designs > 250 && compared.without > 100 && compared.same > 30 && compared.parts >= 4 && compared.lost > 20 && compared.zero > 10, JSON.stringify(compared));
+}
 
 // ---- The same network in another form ----
 // Arms of the table in the other order, studies in another one, other names, another treatment first, other units: the same shares and the same Q.
 // place: study i of the first is study place(i) of the second; name: the name of a treatment in the second. uneven: with SDs over 8 decades Q has the limit of run-network.mjs for such data
-function sameOrigins(where, m, n, { place = i => i, name = x => x, uneven = false } = {}) {
+function sameOrigins(where, m, n, { place = i => i, name = x => x, uneven = false, studies } = {}) {
   if (m.error || n.error) return claim(`${where}: error`, false, m.error ?? n.error);
   const c = networkContributions(m), d = networkContributions(n), no = m.treatments.map(x => n.treatments.indexOf(name(x))), key = list => sorted(list).join();
   claim(`${where}: error`, !c.error && !d.error && no.every(i => i >= 0)); if (c.error || d.error) return;
@@ -130,17 +235,31 @@ function sameOrigins(where, m, n, { place = i => i, name = x => x, uneven = fals
     }
     same(`${at}: lost and parts`, [sorted(y.lost), y.parts.map(key).sort()], [sorted(x.lost.map(i => no[i])), x.parts.map(part => key(part.map(i => no[i]))).sort()]);
   }
+  // Without each study. If several comparisons change equally, the first of the table is another one
+  const l = networkLeaveOneOut(m, studies[0]), o = networkLeaveOneOut(n, studies[1]);
+  claim(`${where}: leave-one-out`, !l.error && !o.error && l.studies.length === o.studies.length); if (l.error || o.error) return;
+  const unit = Math.max(...n.se.flat()) / Math.max(...m.se.flat());
+  l.studies.forEach((x, s) => {
+    const y = o.studies[place(s)], at = `${where}, without study ${s}`, { largest: p } = x, { largest: q } = y;
+    same(`${at}: df, reasons, lost and parts`, [y.k, y.df, y.reason, y.random.df, y.random.reason, sorted(y.lost), y.parts.map(key).sort()], [x.k, x.df, x.reason, x.random.df, x.random.reason, sorted(x.lost.map(i => no[i])), x.parts.map(part => key(part.map(i => no[i]))).sort()]);
+    if (x.reason) return;
+    if (x.df) near(`${at}: I²`, y.I2, x.I2, I2, "I² without a study, other order, names or units"); if (!x.random.reason) near(`${at}: Q`, y.random.Q, x.random.Q, (uneven ? Q_UNEVEN : Q) * Math.max(1, x.random.Q));
+    const sign = no[p.a] < no[p.b] ? 1 : -1, equal = q.a === Math.min(no[p.a], no[p.b]) && q.b === Math.max(no[p.a], no[p.b]), limit = CHANGE * Math.max(1, Math.abs(p.change));
+    near(`${at}: size of the largest change`, Math.abs(q.change), Math.abs(p.change), limit); if (!equal) { tied.other++; return; }
+    tied.same++; near(`${at}: largest change`, q.change, sign * p.change, limit, "largest change, other order, names or units"); near(`${at}: after`, q.to / unit / m.se[p.a][p.b], sign * p.to / m.se[p.a][p.b], limit);
+  });
 }
+const tied = { same: 0, other: 0 };
 const withFirst = (studies, name) => studies.map(s => ({ ...s, arms: s.arms.map(arm => arm.treatment === name ? { ...arm, place: -1, row: -1 } : arm) }));
 const inUnits = (studies, unit) => studies.map(x => ({ ...x, arms: x.arms.map(arm => ({ ...arm, yi: unit * arm.yi, ...(x.variances ? {} : { vi: unit ** 2 * arm.vi }) })), variances: x.variances?.map(row => row.map(v => unit ** 2 * v)) }));
 function relations(where, rows, readRows, method, uneven) {
-  const { studies } = readRows(rows), fit = studies => networkMeta(studies, { method }), m = fit(studies), fields = rows[0].treatment === undefined ? ["treat1", "treat2"] : ["treatment"];
+  const { studies } = readRows(rows), fit = studies => networkMeta(studies, { method }), m = fit(studies), related = (at, others, more) => sameOrigins(`${where}, ${at}`, m, fit(others), { uneven, studies: [studies, others], ...more }), fields = rows[0].treatment === undefined ? ["treat1", "treat2"] : ["treatment"];
   const names = new Map(shuffled(m.treatments).map((x, i) => [x, ["constructor", "__proto__", "2", "1", "a, b"][i] ?? `T${i}`])), back = readRows([...rows].reverse()).studies, order = shuffled(upTo(m.k));
-  sameOrigins(`${where}, reversed`, m, fit(back), { place: i => back.findIndex(s => s.study === studies[i].study), uneven });                      // so b − a comes from the regression against the other treatment
-  sameOrigins(`${where}, other order of the studies`, m, fit(order.map(i => studies[i])), { place: i => order.indexOf(i), uneven });
-  sameOrigins(`${where}, other names`, m, fit(readRows(rows.map(r => ({ ...r, study: `toString ${r.study}`, ...Object.fromEntries(fields.map(f => [f, names.get(r[f])])) }))).studies), { name: x => names.get(x), uneven });
-  for (const name of m.treatments) { const n = fit(withFirst(studies, name)); claim(`${where}, ${name} first`, n.treatments[0] === name); sameOrigins(`${where}, ${name} first`, m, n, { uneven }); }
-  for (const unit of [1e-30, 1e30]) sameOrigins(`${where}, times ${unit}`, m, fit(inUnits(studies, unit)), { uneven });
+  related("reversed", back, { place: i => back.findIndex(s => s.study === studies[i].study) });                      // so b − a comes from the regression against the other treatment
+  related("other order of the studies", order.map(i => studies[i]), { place: i => order.indexOf(i) });
+  related("other names", readRows(rows.map(r => ({ ...r, study: `toString ${r.study}`, ...Object.fromEntries(fields.map(f => [f, names.get(r[f])])) }))).studies, { name: x => names.get(x) });
+  for (const name of m.treatments) { const others = withFirst(studies, name); claim(`${where}, ${name} first`, fit(others).treatments[0] === name); related(`${name} first`, others); }
+  for (const unit of [1e-30, 1e30]) related(`times ${unit}`, inUnits(studies, unit));
 }
 
 // Without a design: the same as the analysis of the other studies, each part of the network alone
@@ -168,15 +287,20 @@ const inverse = A => {                                                       // 
   for (let c = 0; c < n; c++) { const pivot = M[c][c]; M[c] = M[c].map(x => (x << BITS) / pivot); for (let r = 0; r < n; r++) if (r !== c) { const f = M[r][c]; M[r] = M[r].map((x, j) => x - times(f, M[c][j])); } }
   return M.map(row => row.slice(n));
 };
+const trace = A => A.reduce((sum, row, i) => sum + row[i], 0n), over = (a, b) => (a << BITS) / b, whole1 = x => BigInt(x) * ONE, atLeast0 = x => x > 0n ? x : 0n;
+// C: ΣW − (what the fit takes), the derivative of the expected value of Q with respect to τ²: tr(W·B) − tr(Var(θ̂)·X′W·B·WX), so that τ² of DerSimonian & Laird is (Q − df)/C
 function exactFit(studies, treatments, tau2) {                               // all effects against the first treatment
   const own = studies.map(({ arms, shared = 0, variances }) => {
     const m = arms.length - 1, y = make(m, 1, i => big(arms[i + 1].yi) - big(arms[0].yi)), S = (p, q) => big(variances[p.index][q.index]);
-    const M = make(m, m, (i, j) => (i === j ? tau2 : tau2 / 2n) + (variances ? (S(arms[0], arms[i + 1]) + S(arms[0], arms[j + 1]) - S(arms[i + 1], arms[j + 1])) / 2n : big(arms[0].vi) + (i === j ? big(arms[i + 1].vi) : 0n) + times(big(shared), times(y[i][0], y[j][0]))));
+    const B = make(m, m, (i, j) => i === j ? ONE : ONE / 2n), M = make(m, m, (i, j) => times(tau2, B[i][j]) + (variances ? (S(arms[0], arms[i + 1]) + S(arms[0], arms[j + 1]) - S(arms[i + 1], arms[j + 1])) / 2n : big(arms[0].vi) + (i === j ? big(arms[i + 1].vi) : 0n) + times(big(shared), times(y[i][0], y[j][0]))));
     const at = (arm, j) => arm.treatment === treatments[j + 1] ? ONE : 0n, X = make(m, treatments.length - 1, (i, j) => at(arms[i + 1], j) - at(arms[0], j)), W = inverse(M), XW = product(turned(X), W);
-    return { X, W, y, XWX: product(XW, X), XWy: product(XW, y) };
+    return { X, W, B, y, XW, XWX: product(XW, X), XWy: product(XW, y) };
   });
   const vcov = inverse(addAll(own.map(s => s.XWX))), theta = product(vcov, addAll(own.map(s => s.XWy))), square = (v, W) => product(product(turned(v), W), v)[0][0];
+  const of = a => a ? theta[a - 1][0] : 0n, cov = (a, b) => a && b ? vcov[a - 1][b - 1] : 0n;
   return {
+    est: (a, b) => of(a) - of(b), variance: (a, b) => cov(a, a) + cov(b, b) - 2n * cov(a, b),
+    C: () => own.reduce((sum, { W, B }) => sum + trace(product(W, B)), 0n) - trace(product(vcov, addAll(own.map(({ XW, B }) => product(product(XW, B), turned(XW)))))),
     Q: own.reduce((sum, { X, W, y }) => { const fit = product(X, theta); return sum + square(y.map(([x], i) => [x - fit[i][0]]), W); }, 0n),
     share: (a, b) => { const c = make(treatments.length - 1, 1, i => (i + 1 === a ? ONE : 0n) - (i + 1 === b ? ONE : 0n)), g = product(vcov, c), all = product(turned(c), g)[0][0]; return own.map(({ X, W }) => number((square(product(X, g), W) << BITS) / all)); },
   };
@@ -195,6 +319,29 @@ function againstExact(where, m, studies) {
   });
 }
 
+// Without each study, with τ² of DerSimonian & Laird, which has a formula, or the one of the app. That of the test with random effects always has it
+function againstExactWithout(where, m, studies, dl = true) {
+  const l = networkLeaveOneOut(m, studies), full = exactFit(studies, m.treatments, big(m.tau2)), kind = "without a study against exact values";
+  l.studies.forEach((got, s) => {
+    if (got.reason) return;
+    const at = `${where}, without study ${s}: exact`, rest = studies.filter((_, i) => i !== s), numbers = upTo(m.treatments.length).filter(i => !got.lost.includes(i)), names = numbers.map(i => m.treatments[i]), at0 = exactFit(rest, names, 0n), moments = (Q, df, C) => df ? atLeast0(over(Q - whole1(df), C)) : 0n;
+    const tau2 = dl ? moments(at0.Q, got.df, at0.C()) : big(got.tau2), typical = got.df ? over(whole1(got.df), at0.C()) : 0n, exact = exactFit(rest, names, tau2);
+    if (got.df) { near(`${at} τ²`, got.tau2, number(tau2), TAU2 * number(tau2 + typical / 1000n)); near(`${at} I²`, got.I2, 100 * number(over(tau2, tau2 + typical)), I2, `I² ${kind}`); }
+    const groups = new Map(); for (const study of rest) { const set = names.filter(x => study.arms.some(a => a.treatment === x)), id = set.join("|"); if (!groups.has(id)) groups.set(id, { set, own: [] }); groups.get(id).own.push(study); }
+    const designs = [...groups.values()].map(({ set, own }) => ({ set, own, df: (own.length - 1) * (set.length - 1) })), dfWithin = sum(designs.map(d => d.df)), fits = designs.filter(d => d.df).map(d => exactFit(d.own, d.set, 0n)), add = list => list.reduce((a, x) => a + x, 0n);
+    const within = moments(add(fits.map(f => f.Q)), dfWithin, dfWithin ? add(fits.map(f => f.C())) : ONE), wantQ = got.df > dfWithin ? number(exactFit(rest, names, within).Q - add(designs.filter(d => d.df).map(d => exactFit(d.own, d.set, within).Q))) : 0;
+    claim(`${at} df of Q`, got.random.df === got.df - dfWithin); near(`${at} Q, random effects`, got.random.Q, wantQ, (dl ? Q_UNEVEN : Q) * Math.max(1, wantQ)); worst[`Q (random effects) ${kind}, relative`] = Math.max(worst[`Q (random effects) ${kind}, relative`] ?? 0, Math.abs(got.random.Q - wantQ) / Math.max(1, wantQ));
+    const changes = numbers.flatMap((a, x) => numbers.slice(x + 1).map((b, y) => ({ a, b, change: number(exact.est(x, x + 1 + y) - full.est(a, b)) / Math.sqrt(number(full.variance(a, b))) }))), own = changes.find(c => c.a === got.largest.a && c.b === got.largest.b), most = Math.max(...changes.map(c => Math.abs(c.change))), limit = CHANGE * Math.max(1, most);
+    claim(`${at} largest change`, Math.abs(own.change) >= most - limit, `: ${own.change} of ${most}`); near(`${at} change`, got.largest.change, own.change, limit); worst[`change ${kind}, SEs`] = Math.max(worst[`change ${kind}, SEs`] ?? 0, Math.abs(got.largest.change - own.change) / Math.max(1, most));
+  });
+}
+if (is("2")) {
+  const entry = networks.find(n => n.network === "random MD 3"), { studies } = dataOf(entry), m = networkMeta(studies);
+  againstExactWithout("random MD 3", m, studies, false);
+  // That R is the one that is off: its Q without study 11 is not within 1e-9 of the exact one, with which the app has just been compared
+  const got = networkLeaveOneOut(m, studies).studies[10].random.Q, ref = entry.leaveOneOut.REML[10].random.Q; claim("random MD 3, without study 11: Q of R", ref / got - 1 < -1e-9 && ref / got - 1 > -2e-8, ref / got - 1);
+}
+
 // ---- Random networks ----
 // A chain of studies connects the treatments; the others have 2 to 4 arms. Every third study repeats the design of another one. In every fourth network the others are only among A, B and C or
 // among D, E and F, and a study of B, C, D and E connects the two groups: without it the network falls apart, with inconsistency in both parts and a smaller df. SDs over `decades`, one participant per arm. loose: A has only imprecise arms, so that
@@ -209,39 +356,51 @@ function randomRows(i, decades, loose = false) {
   return sets.flatMap((set, s) => set.map(treatment => { const sd = loose ? 10 ** (treatment === "A" ? 4 : -4 + random()) : 10 ** (decades * (random() - 0.5)); return { study: `S${s}`, treatment, mean: names.indexOf(treatment) + spread * sd * (random() - 0.5), sd, n: 1 }; }));
 }
 const seen = { tau2: 0, noTau2: 0, multi: 0, parts: 0, bothParts: 0, uneven: 0 };
-for (let i = 0; i < 60; i++) {
+if (is("2")) for (let i = 0; i < 60; i++) {
   const uneven = i >= 20, rows = randomRows(i, uneven ? 8 : 1, uneven && i % 5 === 0), readRows = rows => networkArms(rows, "MD"), { studies, clamped } = readRows(rows), where = `random network ${i}${uneven ? ", SDs over 8 decades" : ""}`, m = networkMeta(studies, { method: "DL" });
   const result = whole(where, m, studies), v = studies.flatMap(s => s.arms.map(a => a.vi));
   claim(`${where}: no variance raised`, !clamped.length);
   if (!result) continue;
   seen[m.tau2 > 0 ? "tau2" : "noTau2"]++; seen.multi += studies.some(s => s.arms.length > 2); seen.parts += result.d.designs.some(d => d.parts.length > 1); seen.bothParts += result.d.designs.some(d => d.parts.length > 1 && d.without.df > 1); seen.uneven += Math.max(...v) > 1e14 * Math.min(...v);
   relations(where, rows, readRows, "DL", uneven); againstRefit(where, m, studies, uneven); againstExact(where, m, studies);
+  if (i % 3 === 0) againstExactWithout(where, m, studies);
+  if (i % 2 === 0) wholeRanks(where, networkMeta(studies, { method: "DL", ciMethod: i % 4 ? "normal" : "t" }));
 }
-claim("random networks of all kinds", seen.tau2 > 10 && seen.noTau2 > 10 && seen.multi > 30 && seen.parts > 5 && seen.bothParts > 5 && seen.uneven > 10, JSON.stringify(seen));
+if (is("2")) claim("random networks of all kinds", seen.tau2 > 10 && seen.noTau2 > 10 && seen.multi > 30 && seen.parts > 5 && seen.bothParts > 5 && seen.uneven > 10, JSON.stringify(seen));
 // Reported effects with three arms or more, and SMDs, whose arms are not independent
-for (let i = 0; i < 12; i++) {
+if (is("3")) for (let i = 0; i < 12; i++) {
   const arms = randomRows(i, 2), effects = [...new Set(arms.map(r => r.study))].flatMap(study => { const own = arms.filter(r => r.study === study); return own.flatMap((p, x) => own.slice(x + 1).map(q => ({ study, treat1: p.treatment, treat2: q.treatment, effect: p.mean - q.mean, se: Math.hypot(p.sd, q.sd) }))); });
   const smd = arms.map(r => ({ ...r, mean: 3 * random(), sd: 1, n: 5 + Math.round(80 * random()) }));
   for (const [what, rows, readRows] of [["reported effects", effects, rows => networkContrasts(rows, "MD")], ["SMD", smd, rows => networkArms(rows, "SMD")]]) {
     const { studies, leftOut } = readRows(rows), m = networkMeta(studies, { method: "DL" }), where = `${what}, random network ${i}`;
     claim(`${where}: all studies`, !leftOut.length);
     if (!whole(where, m, studies)) continue;
-    relations(where, rows, readRows, "DL", false); againstRefit(where, m, studies, false); againstExact(where, m, studies);
+    relations(where, rows, readRows, "DL", false); againstRefit(where, m, studies, false); againstExact(where, m, studies); if (i % 3 === 0) againstExactWithout(where, m, studies);
   }
 }
 
-// ---- Two treatments: the weights of Standard mode, 1/(v + τ²) of all ----
-for (let i = 0; i < 20; i++) for (const method of ["REML", "ML", "DL", "PM"]) {
+// ---- Two treatments: the weights of Standard mode, 1/(v + τ²) of all, and its leave-one-out ----
+let standardRows = 0;
+if (is("3")) for (let i = 0; i < 20; i++) for (const method of ["REML", "ML", "DL", "PM"]) {
   const pairs = Array.from({ length: 2 + i % 6 }, () => [0, 1].map(() => ({ mean: 2 * random(), sd: 10 ** random(), n: 10 + Math.round(90 * random()) }))), where = `two treatments ${i}, ${method}`;
   const standard = pairs.map(([p, q]) => compute({ m1: q.mean, sd1: q.sd, n1: q.n, m2: p.mean, sd2: p.sd, n2: p.n }, "MD")), { tau2 } = meta(standard, method), w = standard.map(s => 1 / (s.vi + tau2));
   const { studies } = networkArms(pairs.flatMap((pair, s) => pair.map((arm, j) => ({ study: `S${s}`, treatment: "AB"[j], ...arm }))), "MD"), result = whole(where, networkMeta(studies, { method }), studies);
   result?.c.share[1][0].forEach((x, s) => near(`${where}, study ${s}`, x, w[s] / sum(w), SHARE, "weights of meta()"));
+  // The effects are A minus B here, and those of Standard mode B minus A. It has no table for fewer than 3 studies
+  const { rows } = leaveOneOut(standard, method), [full] = [meta(standard, method)];
+  if (standard.length > 2) rows.forEach((row, s) => {
+    const { tau2, I2: i2, largest } = result.l.studies[s], se = (row.ub - row.lb) / (2 * 1.959963984540054); standardRows++;
+    near(`${where}, without study ${s}: τ²`, tau2, row.tau2, TAU2 * row.tau2 + 1e-9); near(`${where}, without study ${s}: I²`, i2, row.i2, I2); same(`${where}, without study ${s}: comparison`, [largest.a, largest.b], [0, 1]);
+    near(`${where}, without study ${s}: after`, -largest.to, row.estimate, CHANGE * full.seRE, "without a study, against Standard mode"); near(`${where}, without study ${s}: before`, -largest.from, full.RE, CHANGE * full.seRE); near(`${where}, without study ${s}: SE`, largest.seTo, se, CHANGE * se);
+    near(`${where}, without study ${s}: change`, largest.change, (full.RE - row.estimate) / full.seRE, CHANGE);
+  });
 }
+if (is("3")) claim("two treatments: leave-one-out of Standard mode", standardRows > 200, standardRows);
 
 // ---- By hand ----
 const effect = (study, treat1, treat2, effect, se) => ({ study, treat1, treat2, effect, se }), fitEffects = (rows, opts) => { const { studies } = networkContrasts(rows, "MD"); return [networkMeta(studies, opts), studies]; };
 const reasons = d => d.designs.map(x => x.without.reason);
-{
+if (is("3")) {
   // A loop with one study for each comparison, τ² = 0: A − B has the variance v₁ directly and v₂ + v₃ over C. So the shares are V/v₁, and of the rest v₂/(v₂ + v₃) and v₃/(v₂ + v₃)
   const [v1, v2, v3] = [1, 4, 12], rows = [effect("1", "A", "B", 1, 1), effect("2", "A", "C", 2, 2), effect("3", "C", "B", 0, Math.sqrt(12))], [m, studies] = fitEffects(rows), r = whole("a loop", m, studies), V = 1 / (1 / v1 + 1 / (v2 + v3)), direct = V / v1;
   claim("a loop: τ²", m.tau2 === 0);
@@ -268,12 +427,73 @@ const reasons = d => d.designs.map(x => x.without.reason);
   }
 }
 
+// ---- Leave-one-out by hand ----
+if (is("3")) {
+  const rowOf = (rows, i, opts) => { const [m, studies] = fitEffects(rows, opts); return [whole("leave-one-out by hand", m, studies).l.studies[i], m]; };
+  // A loop, τ² = 0: without A − B, its estimate is the indirect one over C, 2 − 0.3, with the variances 4 + 12 added up. V = 16/17 in the full network, which gives (16·1 + 1.7)/17
+  const loop = [effect("1", "A", "B", 1, 1), effect("2", "A", "C", 2, 2), effect("3", "C", "B", -0.3, Math.sqrt(12))], [first, m] = rowOf(loop, 0);
+  claim("a loop: τ² of all", m.tau2 === 0); same("a loop without A − B", [first.k, first.df, first.tau2, first.I2, first.random.df, first.random.reason, first.lost, first.parts, first.largest.a, first.largest.b, first.reason], [2, 0, 0, NaN, 0, "one_design", [], [[0, 1, 2]], 0, 1, null]);
+  near("a loop without A − B: before", first.largest.from, 17.7 / 17, 1e-12); near("a loop without A − B: after", first.largest.to, 1.7, 1e-12); near("a loop without A − B: SE after", first.largest.seTo, 4, 1e-12); near("a loop without A − B: change", first.largest.change, (1.7 - 17.7 / 17) / Math.sqrt(16 / 17), 1e-12);
+  // A tie: two studies with the same three arms, one of which finds that treatment `far` differs from the two others, by 1 each. Without it, both comparisons with `far` change equally. The first in
+  // the order of the table counts, whatever the names are
+  for (const names of [["A", "B", "C"], ["C", "B", "A"], ["B", "C", "A"]]) for (const [far, want] of [[0, [0, 1]], [1, [0, 1]], [2, [0, 2]]]) {
+    const pairs = [[0, 1], [0, 2], [1, 2]], [one, m] = rowOf([...pairs.map(([a, b]) => effect("1", names[a], names[b], (a === far) - (b === far), 1)), ...pairs.map(([a, b]) => effect("2", names[a], names[b], 0, 1))], 0);
+    same(`ties, ${names}: order of the table`, m.treatments, names); same(`ties, ${names}, ${far}`, [one.largest.a, one.largest.b], want); near(`ties, ${names}, ${far}: change`, Math.abs(one.largest.change), 0.5 / Math.SQRT1_2, 1e-12);
+  }
+  // A chain of designs: the one in the middle holds it together, and the last one is the only one with D
+  const chain = [effect("1", "A", "B", 1, 1), effect("2", "B", "C", 1, 2), effect("3", "C", "D", 1, 3)], [middle] = rowOf(chain, 1), [end] = rowOf(chain, 2);
+  same("a chain without the middle", [middle.reason, middle.parts, middle.lost, middle.largest.a], ["parts", [[0, 1], [2, 3]], [], null]); same("a chain without the end", [end.reason, end.parts, end.lost, [end.largest.a, end.largest.b]], [null, [[0, 1, 2]], [3], [0, 1]]);
+  near("a chain without the end: no change", end.largest.change, 0, 1e-12);
+  const [both] = rowOf([effect("1", "A", "B", 1, 1), ...[["A", "C", 2], ["A", "D", 3], ["C", "D", 1]].map(([a, b, y]) => effect("2", a, b, y, 1)), effect("3", "D", "E", 1, 1), effect("4", "B", "F", 1, 1)], 1);
+  same("a treatment lost and the others in parts", [both.reason, both.lost, both.parts.map(p => p.length)], ["parts", [2], [3, 2]]);
+  // Two studies: one is left
+  const [left] = rowOf([effect("1", "A", "B", 1, 1), effect("2", "A", "B", 3, 1)], 0); same("one of two studies", [left.k, left.df, left.tau2, left.I2, left.largest.to], [1, 0, 0, NaN, 3]);
+  // The estimator of the full network, and no matter which distribution or level
+  const spread = [effect("1", "A", "B", 1, 0.1), effect("2", "A", "C", 2, 0.2), effect("3", "C", "B", 0, 0.3), effect("4", "A", "B", 3, 0.1), effect("5", "A", "C", 1, 0.2)], estimators = ["REML", "ML", "DL", "PM"].map(method => rowOf(spread, 0, { method })[0].tau2);
+  claim("the estimator of the full network", new Set(estimators).size === 4 && estimators.every(x => x > 0), estimators); same("t intervals at 90%", rowOf(spread, 0, { ciMethod: "t", alpha: 0.1 })[0], rowOf(spread, 0)[0]);
+
+  // No convergence without the last study (the data of run-network.mjs; see there): no numbers, and with another estimator there are. And if τ² of all did not converge, but it does without a study
+  const arm = (study, treatment, mean, sd, n) => ({ study, treatment, mean, sd, n }), rows = [arm("1", "A", 0.01, 5.1, 2), arm("1", "B", 0.95, 0.067, 24), arm("2", "B", -0.94, 0.007, 20), arm("2", "C", 1.6, 0.027, 13), arm("3", "A", 0.45, 29, 24), arm("3", "B", -2.46, 0.016, 22)];
+  const four = networkArms([...rows, arm("4", "B", 0, 1, 20), arm("4", "C", 1, 1, 20)], "MD").studies, three = networkArms(rows, "MD").studies, fit = (studies, method) => networkMeta(studies, { method });
+  claim("no convergence: of all", fit(four, "REML").convergence.converged && !fit(three, "REML").convergence.converged);
+  same("no convergence without a study", [wholeWithout("no convergence", fit(four, "REML"), four).studies[3].reason, wholeWithout("no convergence, ML", fit(four, "ML"), four).studies[3].reason], ["no_convergence", null]);
+  const unsettled = wholeWithout("no convergence of all", fit(three, "REML"), three).studies; claim("no convergence of all, but without a study", unsettled.some(x => x.reason === null && Number.isFinite(x.largest.change)), JSON.stringify(unsettled.map(x => x.reason)));
+}
+
+// ---- Ranks: relations and special cases ----
+if (is("3")) {
+  const { studies } = dataOf(networks.find(n => n.network === "random MD 1")), fit = (studies, opts) => networkMeta(studies, { ciMethod: "t", ...opts }), m = fit(studies), first = networkRanks(m, true);
+  for (let i = 0; i < 7; i++) Math.random(); networkRanks(fit(studies.slice(1)), false);
+  same("ranks: the same again", networkRanks(m, true), first);
+  same("ranks: large values are better", networkRanks(m, false).ranks.map(row => [...row].reverse()), first.ranks); claim("ranks: the direction", networkRanks(m, false).smallIsGood === false);
+  // The same data in another order: other draws of the same distribution. Both are off by their own error
+  for (const name of m.treatments) { const other = fit(withFirst(shuffled(studies), name)), { ranks } = networkRanks(other, true); sameRanks(`ranks, ${name} first`, m.treatments.map(x => ranks[other.treatments.indexOf(x)]), first.ranks, DRAWS, "ranks in another order, simulation SEs"); }
+  for (const unit of [1e-30, 1e30]) sameRanks(`ranks, times ${unit}`, networkRanks(fit(inUnits(studies, unit)), true).ranks, first.ranks, DRAWS, "ranks in other units, simulation SEs");
+  // Two treatments with t = −1 and df = 1, where P(T < −1) = 1/4; with the normal distribution Φ(−1) = 0.158655
+  const two = (dist, df) => ({ ...networkMeta(networkContrasts([effect("1", "A", "B", -1, 1)], "MD").studies), dist, df }), p = (dist, df) => networkRanks(two(dist, df), true).ranks[1][0];
+  near("ranks: normal", p("z", 0), 0.158655254, rankLimit(0.1587)); for (const [df, want] of [[1, 0.25], [2, 0.211324865], [3, 0.195501109], [30, 0.162654307]]) near(`ranks: t with ${df} df`, p("t", df), want, rankLimit(want));      // R: pt(-1, df)
+  // The effects of B and C against A are drawn with an SE so large that rounding hides the small difference between them: no ranks rather than wrong ones (B first: 0.27 instead of 0.38)
+  const hidden = big => networkRanks(networkMeta(networkContrasts([effect("1", "A", "B", 0, big), effect("2", "B", "C", -0.001, 1e-3)], "MD").studies), true);
+  claim("ranks: a difference lost by rounding", [1e12, 1e13, 1e15].every(big => /too extreme/.test(hidden(big).error) && !hidden(big).ranks.length), hidden(1e13).ranks); claim("ranks: a difference that is not lost", [1e3, 1e6, 1e10].every(big => !hidden(big).error));
+  // With very unequal variances: B is certainly before C, and A, about which little is known, is before or after both
+  const rows = [["1", "A", 0, 1e8], ["1", "B", 5, 1e8], ["2", "B", 0, 1e-4], ["2", "C", 1, 1e-4]].map(([study, treatment, mean, sd]) => ({ study, treatment, mean, sd, n: 100 })), far = networkMeta(networkArms(rows, "MD").studies), { ranks } = networkRanks(far, true);
+  claim("ranks: B always before C", Math.abs(ranks[1][0] - 0.5) < 0.01 && ranks[1][2] === 0 && ranks[0][1] === 0 && ranks[2][0] === 0, JSON.stringify(ranks)); wholeRanks("ranks, very unequal variances", far);
+  // No result: no direction, no network, or numbers that are too extreme
+  for (const direction of [undefined, null, "small", 1]) { const r = networkRanks(m, direction); same("ranks: no direction", r, { error: networkRanking(m, direction).error, smallIsGood: null, draws: 0, ranks: [] }); claim("ranks: no direction, the reason", /Choose whether/.test(r.error)); }
+  const none = networkMeta([]); same("ranks: no network", networkRanks(none, true), { error: none.error, smallIsGood: true, draws: 0, ranks: [] });
+  const bent = networkRanks({ ...m, se: m.se.map(row => row.map(x => 1.00001 * x)) }, true); claim("ranks: draws that do not have the SEs of the network", /too extreme/.test(bent.error) && !bent.ranks.length);
+  const moved = networkRanks({ ...m, est: m.est.map((row, a) => row.map((x, b) => x + (a - b) * 1e-4 * m.se[1][0])) }, true); claim("ranks: nor its estimates", /too extreme/.test(moved.error) && !moved.ranks.length);
+  const stopped = { ...m, convergence: { ...m.convergence, converged: false } }; same("ranks without convergence of τ²", networkRanks(stopped, true), first);
+}
+
 // ---- Without a result, without convergence, and extreme numbers ----
-{
+if (is("3")) {
   const parts = networkMeta(networkContrasts([effect("1", "A", "B", 1, 1), effect("2", "C", "D", 1, 1)], "MD").studies), none = networkMeta([]);
-  for (const res of [parts, none]) { claim("no network", !!res.error); same("no network: contributions", networkContributions(res), { error: res.error, studies: [], share: [] }); same("no network: designs", networkDesigns(res), { error: res.error, designs: [] }); }
+  for (const res of [parts, none]) { claim("no network", !!res.error); same("no network: contributions", networkContributions(res), { error: res.error, studies: [], share: [] }); same("no network: designs", networkDesigns(res), { error: res.error, designs: [] }); same("no network: leave-one-out", networkLeaveOneOut(res, []), { error: res.error, reason: null, studies: [] }); }
   // Without convergence of τ² the shares are those of the last step, and Q does not depend on τ²
   const [m] = fitEffects([effect("1", "A", "B", 1, 0.1), effect("2", "A", "C", 2, 0.2), effect("3", "C", "B", 0, 0.3), effect("4", "A", "B", 3, 0.1), effect("5", "A", "C", 1, 0.2)]), stopped = { ...m, convergence: { ...m.convergence, converged: false, reason: "max_iters" } };
+  const others = networkContrasts([effect("1", "A", "B", 1, 0.1), effect("2", "A", "C", 2, 0.2), effect("3", "C", "B", 0, 0.3), effect("6", "A", "B", 3, 0.1), effect("5", "A", "C", 1, 0.2)], "MD").studies;
+  for (const wrong of [others, others.slice(1), []]) { const l = networkLeaveOneOut(m, wrong); claim("leave-one-out with other studies", /not the studies/.test(l.error) && l.reason === null && !l.studies.length, JSON.stringify(l)); }
   claim("no convergence: τ²", m.tau2 > 0); same("no convergence: contributions", networkContributions(stopped), networkContributions(m)); same("no convergence: designs", networkDesigns(stopped), networkDesigns(m));
   // SDs over 16 decades: rounding errors gave a study 254% of F against E, all of which comes from another one. No share is better than a wrong one
   const arm = (study, treatment, sd) => ({ study, treatment, mean: 0, sd, n: 5 }), apart = networkMeta(networkArms([arm("0", "D", 1.28e9), arm("0", "A", 2.26), arm("0", "B", 7.9e11), arm("1", "E", 3500), arm("1", "F", 1.82e14),
@@ -290,12 +510,18 @@ const reasons = d => d.designs.map(x => x.without.reason);
   let results = 0;
   for (const unit of [1e-150, 1e-100, 1e-9, 1e9, 1e100, 1e150]) for (const only of [false, true]) {
     const { studies } = networkArms([["1", "A"], ["1", "B"], ["1", "C"], ["2", "A"], ["2", "B"], ["3", "B"], ["3", "C"], ["4", "A"], ["4", "C"]].map(([study, treatment], i) => ({ study, treatment, mean: i % 3 * (!only || i < 3 ? unit : 1), sd: !only || i < 3 ? unit : 1, n: 10 })), "MD"), m = networkMeta(studies), where = `times ${unit}${only ? ", one study" : ""}`;
+    if (!m.error) {
+      for (const x of networkLeaveOneOut(m, studies).studies) claim(`${where}, leave-one-out: numbers or a reason`, x.reason === null ? [x.tau2, x.largest.from, x.largest.to, x.largest.seTo, x.largest.change].every(Number.isFinite) && (x.random.reason === "extreme" || Number.isFinite(x.random.Q)) : ["extreme", "no_convergence"].includes(x.reason) && Number.isNaN(x.tau2), JSON.stringify(x));
+      const r = networkRanks(m, true); if (!r.error) wholeRanks(where, m); else claim(`${where}: no ranks`, !r.ranks.length && /too extreme/.test(r.error), r.error);
+    }
     if (!m.error) { results++; const c = networkContributions(m), d = networkDesigns(m); if (!c.error && !d.error) whole(where, m, studies); else claim(where, (!c.error || typeof c.error === "string" && !c.share.length) && (!d.error || typeof d.error === "string" && !d.designs.length)); }
   }
   claim("sizes up to the limits: results", results >= 8, results);
 }
 
+if (is("2")) claim("leave-one-out of random networks", wanted.results > 400 && wanted.parts > 8 && wanted.lost > 2 && wanted.otherOrder > 40 && tied.same > 2000, JSON.stringify([wanted, tied]));
+if (is("3")) claim("leave-one-out of other kinds", wanted.results > 400 && wanted.parts > 3 && wanted.lost > 5 && wanted.oneStudy >= 3 && wanted.noDf > 20 && wanted.noChange > 5 && tied.same > 500, JSON.stringify([wanted, tied]));
 const largest = Object.entries(worst).map(([kind, x]) => `${kind} ${x.toExponential(1)}`).join("; ");
-console.log(failed ? `→ FAIL: ${failed} of ${checks} checks of contributions and designs failed` : `✅ Contributions of studies and designs: ${checks} comparisons with R and with exact numbers, and relations, agree`);
+console.log(failed ? `→ FAIL: ${failed} of ${checks} checks failed` : `✅ Contributions of studies and designs, leave-one-out and ranks: ${checks} comparisons with R and with exact numbers, and relations, agree`);
 console.log(`   Largest differences: ${largest}`);
 process.exit(failed ? 1 : 0);
