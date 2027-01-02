@@ -179,6 +179,15 @@ the direct studies give an odds ratio of 1.702 and the rest of the network 2.140
 test finds a conflict. That does not show that there is none; see the guide on network
 meta-analysis.
 
+### Where the results come from
+
+Other sections of the same results say what the estimates rest on.
+
+- Open **Study contributions**. Each column is one treatment against VKAs, each row a study, and a cell is the share of the study in that estimate. In the column of Aspirin+Clopidogtrel, ACTIVE (W) 2006 has 46.0% and ACTIVE (A) 2006 has 36.7%, although ACTIVE (A) 2006 did not use VKAs: it counts through Aspirin. RE-LY 2009 has 100.0% of Dabigatran 150mg. A large share says that the estimate rests on that study, not that the study is good.
+- Open **Leave-one-out**. The largest change is without ACTIVE (A) 2006, the only study that compares Aspirin+Clopidogtrel with Aspirin directly: the odds ratio of the two goes from 0.783 to 0.990, which is 1.661 standard errors of the analysis with all studies. Look at such a study; do not leave it out for this reason.
+- In **Inconsistency**, the table **Designs: heterogeneity and inconsistency** has Q between designs without each design. With all designs it is 5.592 (df = 5). Without the five studies of VKAs against Aspirin alone it is 2.019 (df = 4), p = .732. That design takes part in what little inconsistency there is; with p = .348 for all designs there is no clear conflict to explain.
+- In **Ranking**, the table **Probability of each rank** says that Dabigatran 150mg is first with a probability of 67%, Apixaban with 12%. In the **Rankogram** below it, Placebo/Control has one tall bar at the last rank, 98%, while the bars of Dabigatran 110mg spread over the second to the fifth rank: its rank is much less certain.
+
 ---
 
 ## 9. Reported effects: hazard ratios and the funnel plot

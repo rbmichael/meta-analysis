@@ -171,8 +171,13 @@ The papers read so far are in `docs/references/` (maintainer's computer only; th
   rounded to 4 decimals. The app is run on those rows as reported effects, and also on the arms in metadat's `dat.senn2013`, whose differences and standard errors between
   arms are those contrasts. Both give all the printed numbers. The 90 numbers of Table 2 are, for each pair of treatments, the certainty that the first is better
   than the second (1 − p/2 or p/2 of the comparison). In Baker's data one study has an event in every participant; the app leaves it out, as the paper does. Not compared:
-  netmeta's interval of I², which comes from Q and is not the app's Q-profile interval; what the app does not give (the Q of each design and after leaving out a design,
-  rankograms and SUCRA, the net heat plot, the component network meta-analysis of the Baker data); and "p < .0001".
+  netmeta's interval of I², which comes from Q and is not the app's Q-profile interval; what these entries do not compare (the Q of each design and after leaving out a design,
+  rankograms and SUCRA; the Q of each design of Senn 2013 is compared in the entry of Krahn et al.); what the app does not give (the net heat plot, the component network
+  meta-analysis of the Baker data); and "p < .0001".
+- **Riley et al. 2018:** the study data are Table 3, typed from the paper. As in the paper, REML with treatment A as the reference. The weights of Table 4 are those of the
+  two-stage analysis. The paper prints the numbers of its one-stage model too, which the app does not have.
+- **Krahn et al. 2013:** from the arm data of `dat.senn2013`. The reported effects of the same studies have SEs rounded to 4 decimals and give Q = 96.99 instead of the printed 96.98.
+  The paper prints some p-values only as "< 0.001"; these are not typed.
 - **Lehmann, Assink, Berkey, Hedges, Fisher & Tipton:** entered as effects and variances, so these test the pooling, not
   the effect-size formulas.
 

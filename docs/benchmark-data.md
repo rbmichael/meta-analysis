@@ -3924,7 +3924,46 @@ netmeta and metadat have no network of hazard ratios: those of the reference are
 
 **Limit of the app:** no effect has a variance below 1e-8, as in Standard mode: if the difference of two arms has less, the variances of that study are raised, and a message names the study.
 
-**Not in the app:** arm data and reported effects in one network, and medians; common-effect, Mantel-Haenszel and GLMM models; network meta-regression and components; net heat plot and contributions; rank probabilities (SUCRA).
+**Not in the app:** arm data and reported effects in one network, and medians; common-effect, Mantel-Haenszel and GLMM models; network meta-regression and components; net heat plot (the table of [Q without each design](#q-of-each-design-and-without-it) is in its place); evidence-flow contributions and netmeta's `netimpact()` (see [Contributions of studies](#contributions-of-studies)).
+
+### Where the results of a network come from
+
+Contributions of studies, Q of each design and without it, leave-one-out and rank probabilities have a reference file of their own. `Rscript scripts/crosscheck_network_studies.R` (about 3 min, starts up to 10 R processes; run `crosscheck_network.R` first if its networks change) writes `js/tests/crosscheck_network_studies.json`: metafor, netmeta and mvtnorm for 42 networks, 31 from arm data and 9 of reported effects taken from `crosscheck_network.json`, and 2 typed by hand. The script stops if its own two ways disagree. The field `about` of the file says what each value is. `node js/tests/harness/run-network-studies.mjs [1|2|3]` compares the app with it (1), and checks random and special networks against exact numbers and under changes of order, names and units (2 and 3). The printed numbers of Riley et al. (2018) and Krahn et al. (2013) are checked in `js/tests/published.js`.
+
+### Contributions of studies
+
+The contribution of a study to the estimate of a comparison c is its share of the variance of that estimate (Riley et al., 2018, eqs. 11 and 12). With g = Var(θ̂)c,
+
+share of study s = Σᵢ wᵢ(xᵢ′g)² / Var(c′θ̂),  wᵢ = 1/(vᵢ + τ²),
+
+where i runs over the independent effects of the study (a study with several arms is first transformed, see above). The shares are never negative, add up to 1, and with two treatments are the ordinary weights wᵢ/Σw. They depend on τ² and so on its estimator. A share below 1e-15 is shown as 0 (a rounding error). If the shares do not add up to 1 within 1e-6 (SDs over some 16 decades), there is a message instead of numbers.
+
+**Reference:** not the app's formula. The information of study s is multiplied by 1 ± ε with τ² fixed, and `rma.mv()` is fitted again: the contribution is −d log Var / dε. The matrices of eqs. 11 and 12, typed in R, give the same (the largest difference: 5.1e-11). **Tolerance:** 1e-6 as a fraction against R; the printed weights of Riley et al. (Table 4) are given to 0.01 points, so they must round to them (0.005 points). 192 of the 196 printed weights do. The other four (studies 2 and 21) differ by 0.005 to 0.007 points, also when calculated from eqs. 11 and 12 in R; the reason was not found ([published-results.md](published-results.md)).
+
+**Other definitions give other numbers:**
+
+- **CINeMA and netmeta's `netcontrib()`** follow the flow of evidence: they give the contribution of each direct comparison to each network estimate, from the paths of evidence between the two treatments. With `study = TRUE` (shortest paths) netmeta splits that among the studies of the comparison by their inverse variances. The flow can be split into paths in more than one way: with the treatments of Linde 2015 renamed at random, the shortest-path contributions moved by up to 1.2 points (netmeta 3.9-0, 10 renamings).
+- **netmeta's `netimpact()`** gives, for each study, 1 − Var(all studies) / Var(without the study): the loss of precision if it is left out, with the τ of all studies. Those values do not add up to 1.
+
+### Q of each design, and without it
+
+For each design (set of treatments of a study) the app gives Q within it, and the Q between designs of the network without its studies, both with τ² = 0 as in the tests for the whole network (Krahn et al., 2013). If the other designs fall into parts, Q and df are the sums over the parts. The last three columns are "—" if df does not change without the design, because it then says nothing about inconsistency (the Q does not change either), or if there is no other design. If no inconsistency is left to test without it, df is 0 and Q and p are "—".
+
+**Reference:** netmeta's `decomp.design()` (`Q.het.design` and `Q.inc.detach`), and `rma.mv()` and `lm()` on the data of the other designs. **Known difference:** `Q.inc.detach` leaves out every design without which the network splits or loses a treatment, also if df changes; the app shows a value there (reference from `rma.mv()`). **Tolerance:** Q 1e-9 (relative above 1), p 1e-9. The published example is the numbers of Table 3 of Krahn et al. (Senn 2013), typed into the app as arm data: these give the printed numbers, and the reported effects, whose SEs are rounded to 4 decimals, give Q = 96.99 instead of 96.98.
+
+### Leave-one-out
+
+For each study the analysis is repeated without it, with the same estimator of τ² and the same settings. Shown are τ², I², the p-value of the design-by-treatment test and, of all comparisons that are left, the one with the largest |estimate without − estimate with all studies| / SE with all studies (ratios on the log scale), with both estimates. Changes that differ by less than 1e-7 SE (relative above 1 SE) are equal, and the first comparison in the order of the data is shown; a change below 1e-7 SE is "No estimate changes". A lost treatment is named; if the network falls apart, τ² does not converge or the numbers are too extreme, the row has a reason instead.
+
+The repeated analyses give all estimates from one regression and the SE only of the comparison that is shown; τ², I² and Q are those of a full analysis to the last digit. With weights that differ by more than about a million it is slower (a few seconds with 22 treatments and 93 studies, half a minute with 60 treatments and 78 studies).
+
+**Reference:** `rma.mv()` or `rma.uni()` for every study (an own maximisation of the likelihood where these stop at a lower maximum or do not converge), `lm()` for the estimates, and netmeta for three studies of each network (132 analyses). **Tolerances** against R: τ² 1e-5 relative, I² 3e-4 points, change, estimates and SE 1e-6 (in SEs of all studies), Q and p of the test with random effects 1e-9. The app's own full analysis of the same studies agrees within 1e-9, or 5e-8 if two variances plus τ² differ by more than a million times. **Known difference:** in "random MD 3" (very unequal variances) the Q with random effects that R gives without study 11 is 1.1e-8 too small, relative; there the limit is 2e-8, and against exact integer arithmetic the app is within 1e-9.
+
+### Rank probabilities
+
+The probability of each rank of each treatment (Salanti et al., 2011), from 100,000 draws of all effects together from N(θ̂, Var(θ̂)), or with t intervals from the multivariate t-distribution with the df of Q, with the same centre and scale matrix (mulberry32, fixed seed, so a repeated run gives the same numbers). A value can be about 0.3 points from the exact one (two SEs of a probability of 50%). The mean rank r of a treatment gives its P-score, (n − r)/(n − 1), which is SUCRA (Rücker & Schwarzer, 2015), so SUCRA is not simulated. If one SE is so much larger than another that rounding hides the difference between two treatments, there are no probabilities.
+
+**Reference:** exact probabilities from mvtnorm, as the sum over all orders of the treatments, for 29 networks of up to 5 treatments (normal and t); for Senn 2013 and Linde 2015, netmeta's `rankogram()` and `rmvt()` with 400,000 draws each. SUCRA from the probabilities in Table 1 of Salanti et al. is the printed one, and the mean rank gives the P-score. **Tolerance:** 5 SEs of the simulation (those of the app and of R, and at least one draw).
 
 ---
 
