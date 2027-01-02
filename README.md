@@ -130,7 +130,8 @@ Studies with three treatments or more are used with the correlation of their com
 
 - **Model** — random effects, one τ² for all comparisons: REML (default), ML, DL (Jackson et al., 2013) or PM; normal or t intervals; prediction intervals
 - **Results** — every treatment against a reference, a league table of all pairs (network and direct estimates), P-scores (Rücker & Schwarzer, 2015), and τ² and I² with Q-profile confidence intervals (Viechtbauer, 2007)
-- **Inconsistency** — Q within and between designs (Krahn et al., 2013), the test of the design-by-treatment interaction model (Higgins et al., 2012), and direct against indirect evidence for each comparison (Dias et al., 2010; König et al., 2013), with the reason where there is no test
+- **Inconsistency** — Q within and between designs (Krahn et al., 2013), also for each design (Q within it, and the inconsistency that is left without it), the test of the design-by-treatment interaction model (Higgins et al., 2012), and direct against indirect evidence for each comparison (Dias et al., 2010; König et al., 2013), with the reason where there is no test
+- **Study contributions** — the share of each study in each estimate (Riley et al., 2018), in a table against the reference and in a CSV file of every comparison
 - **Small-study effects** — comparison-adjusted funnel plot (Chaimani et al., 2013), for the comparisons with the reference or for all of them, with Egger's test and a robust SE that allows for studies with several points; where a test could not say anything, the reason instead. The plot means something only if the direction of the comparisons stands for an assumption, and asymmetry does not prove publication bias
 - **Plots and reports** — network graph, forest plot and funnel plot; all results in the HTML and Word reports and in print
 - **Data** — typed, or imported from a CSV file with one row per arm or per comparison, which can also be exported; saved in sessions and in the browser; an example file with study arms is `comparisons/data/network_data.csv`
@@ -400,6 +401,7 @@ git checkout offline
 - Pustejovsky, J. E. (2026). *clubSandwich: Cluster-robust (sandwich) variance estimators with small-sample corrections*. R package. https://CRAN.R-project.org/package=clubSandwich
 - Raudenbush, S. W. (1994). Random effects models. In H. Cooper & L. V. Hedges (Eds.), *The handbook of research synthesis* (pp. 301–321). Russell Sage Foundation.
 - Riley, R. D., Abrams, K. R., Sutton, A. J., Lambert, P. C., & Thompson, J. R. (2007). Bivariate random-effects meta-analysis and the estimation of between-study correlation. *BMC Medical Research Methodology, 7*, 3.
+- Riley, R. D., Ensor, J., Jackson, D., & Burke, D. L. (2018). Deriving percentage study weights in multi-parameter meta-analysis models: With application to meta-regression, network meta-analysis and one-stage individual participant data models. *Statistical Methods in Medical Research, 27*(10), 2885–2905.
 - Robins, J. M., Breslow, N., & Greenland, S. (1986). Estimators of the Mantel-Haenszel variance consistent in both sparse data and large-strata limiting models. *Biometrics, 42*(2), 311–323.
 - Robinson, G. K. (1991). That BLUP is a good thing: The estimation of random effects. *Statistical Science, 6*(1), 15–32.
 - Rosenthal, R. (1979). The file drawer problem and tolerance for null results. *Psychological Bulletin, 86*(3), 638–641.

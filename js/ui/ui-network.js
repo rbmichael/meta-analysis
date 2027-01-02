@@ -23,9 +23,10 @@
 //   networkCSV(), networkImportNotes(content), commitImportNetwork(parsed, network)
 // =============================================================================
 
-import { NETWORK_INPUTS, NETWORK_RATIOS, networkArms, networkContrasts, networkFunnel, networkInconsistency, networkMeta, networkRanking } from "../stats/analysis.js";
+import { NETWORK_INPUTS, NETWORK_RATIOS, networkArms, networkContrasts, networkContributions, networkDesigns, networkFunnel, networkInconsistency, networkMeta, networkRanking } from "../stats/analysis.js";
 import { effectProfiles } from "../core/profiles.js";
 import { escapeHTML } from "../core/utils-html.js";
+import { downloadBlob, serializeCSV } from "../io/io.js";
 import { cellRich, NETWORK_LABELS, NETWORK_MEASURES, networkForestNote, networkFunnelData, networkFunnelNotes, networkGraphNote, networkNoteLines, networkTables } from "../io/sections.js";
 import { drawNetworkForest, drawNetworkFunnel, drawNetworkGraph } from "../plots/plots.js";
 import { announce, focusSpot, renameRows, rescueFocus } from "./ui-a11y.js";
@@ -474,11 +475,13 @@ export function runNetworkAnalysis() {
 
   const method = el("netMethod").value, ciMethod = el("netCiMethod").value, alpha = _deps.getCiAlpha();
   const smallIsGood = { small: true, large: false }[el("netDirection").value] ?? null;
-  let res, inconsistency, ranking, funnel;
+  let res, inconsistency, contributions, designs, ranking, funnel;
   try {
     res = networkMeta(arms.studies, { method, ciMethod, alpha });
     if (res.error) return failed(res.error);
     inconsistency = networkInconsistency(res);
+    contributions = networkContributions(res);
+    designs = networkDesigns(res);
     ranking = smallIsGood === null ? null : networkRanking(res, smallIsGood);
     funnel = networkFunnel(res, { comparisons: el("netFunnelComparisons").value, reference: res.treatments.indexOf(reference) });
   } catch (e) {
@@ -492,7 +495,7 @@ export function runNetworkAnalysis() {
   const texts = list => [...list, ...(res.noT ? [msgNoT()] : [])].map(toText);
   networkState.last = _deps.appState.reportArgs = {
     mode: "network", data, measure, method, ciMethod, alpha, smallIsGood, reference: res.treatments.indexOf(reference),
-    arms, res, inconsistency, ranking, funnel, notRanked: ranking ? "" : toText(msgNotRanked()), excluded, messages: texts(warnings), reportMessages: texts(reportWarnings),
+    arms, res, inconsistency, contributions, designs, ranking, funnel, notRanked: ranking ? "" : toText(msgNotRanked()), excluded, messages: texts(warnings), reportMessages: texts(reportWarnings),
   };
   networkState.pageSize = _pageSize();                      // a browser may have put back an earlier choice when the page was loaded
   showResultsOf("network");
@@ -503,7 +506,8 @@ export function runNetworkAnalysis() {
 
 // ── Results ──────────────────────────────────────────────────────────────────
 // The tables of networkTables() (sections.js), each in its area of index.html
-const AREAS = { summary: "networkSummary", estimates: "networkEstimates", league: "netLeague", ranking: "netRanking", tests: "netInconsistency", split: "netInconsistency", funnel: "netFunnel", studies: "netStudies" };
+const AREAS = { summary: "networkSummary", estimates: "networkEstimates", league: "netLeague", ranking: "netRanking", contributions: "netContributions",
+  tests: "netInconsistency", split: "netInconsistency", designs: "netInconsistency", funnel: "netFunnel", studies: "netStudies" };
 
 export function clearNetworkResults() {
   for (const id of [...new Set(Object.values(AREAS)), "networkGraph", "networkForestPlot", "netForestNav", "networkGraphNote", "networkForestNote", "networkFunnelPlot", "networkFunnelNote"]) el(id).innerHTML = "";
@@ -547,7 +551,8 @@ export function updateNetworkFunnel() {
 // A header or a label of the summary: with the <em> of sections.js, the rest escaped
 const rich = text => cellRich(text).map(r => r.italic ? `<em>${escapeHTML(r.text)}</em>` : r.sub ? `<sub>${escapeHTML(r.text)}</sub>` : escapeHTML(r.text)).join("");
 
-// A table in a box that scrolls sideways. In the league table the headers are names, the diagonal too, and an interval goes below its estimate
+// A table in a box that scrolls sideways. With nameHeaders (sections.js) the headers are names. In the league table the diagonal has names too, and an
+// interval goes below its estimate
 function _table(t) {
   const league = t.id === "league", named = t.nameColumn ?? 0;
   const cell = (text, i, r) => {
@@ -557,15 +562,19 @@ function _table(t) {
     const kind = self ? "net-self" : t.textColumns?.includes(i) ? "net-text" : "";
     return `<td${kind ? ` class="${kind}"` : ""}>${shown}</td>`;
   };
-  const kind = league ? " net-names net-league" : t.id === "tests" ? "" : " net-names";      // names, or the fixed labels of the tests
+  const kind = league ? " net-names net-league" : t.id === "tests" ? "" : t.nameHeaders || t.id === "designs" ? " net-names net-heads" : " net-names";   // names, or the fixed labels of the tests
   return `<div class="net-scroll"><table class="reg-table net-table${kind}" aria-label="${escapeHTML(t.title)}">
-    <thead><tr>${t.headers.map((h, i) => `<th scope="col"${i === named || t.textColumns?.includes(i) ? ' class="net-text"' : ""}>${league ? escapeHTML(h) : rich(h)}</th>`).join("")}</tr></thead>
+    <thead><tr>${t.headers.map((h, i) => `<th scope="col"${i === named || t.textColumns?.includes(i) ? ' class="net-text"' : ""}>${t.nameHeaders ? escapeHTML(h) : rich(h)}</th>`).join("")}</tr></thead>
     <tbody>${t.rows.map((row, r) => `<tr>${row.map((text, i) => cell(text, i, r)).join("")}</tr>`).join("")}</tbody>
   </table></div>`;
 }
 
-const _block = t => `<h4 class="net-title">${escapeHTML(t.title)}${hBtn(t.help)}</h4>${t.rows.length ? _table(t) : ""}
+const _block = t => `<h4 class="net-title">${escapeHTML(t.title)}${hBtn(t.help)}</h4>${t.csv
+  ? `<div class="plot-export"><button type="button" class="export-btn" id="netCsv-${t.id}">CSV of all comparisons</button></div>` : ""}${t.rows.length ? _table(t) : ""}
   <p class="reg-note">${networkNoteLines(t).map(escapeHTML).join("<br>")}</p>`;
+
+// What a table offers for download, as csv of sections.js says
+const _download = ({ file, data }) => { const { headers, rows } = data(); downloadBlob(serializeCSV(headers, rows), file, "text/csv;charset=utf-8;"); };
 
 function _summary(t) {
   const badge = t.convergence ? `<div class="convergence-warning">⚠ ${escapeHTML(t.convergence.text)}</div>` : "";
@@ -578,7 +587,10 @@ function _summary(t) {
 function _renderResults(args) {
   el("results").innerHTML = "";
   clearNetworkResults();
-  for (const t of networkTables(args)) el(AREAS[t.id]).insertAdjacentHTML("beforeend", t.id === "summary" ? _summary(t) : _block(t));
+  for (const t of networkTables(args)) {
+    el(AREAS[t.id]).insertAdjacentHTML("beforeend", t.id === "summary" ? _summary(t) : _block(t));
+    if (t.csv) el(`netCsv-${t.id}`).addEventListener("click", () => _download(t.csv));
+  }
   redrawNetworkPlots();
   el("networkGraphNote").textContent = networkGraphNote(args);
   el("networkForestNote").textContent = networkForestNote(args);

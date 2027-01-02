@@ -3944,8 +3944,8 @@ message below the table names the parts.</p>
 <p><strong>Settings:</strong> the measure, the kind of data, the τ² estimator (<a href="#guide-network-assumptions">one τ² for all
 comparisons</a>), the CI method and CI width, the reference treatment, and whether small or large values are better, which
 is needed only to <a href="#guide-network-ranking">rank the treatments</a>. See also
-<a href="#guide-network-results">reading the results</a>, <a href="#guide-network-inconsistency">direct and indirect
-evidence</a> and the <a href="#guide-network-funnel">funnel plot</a>.</p>
+<a href="#guide-network-results">reading the results</a>, <a href="#guide-network-contributions">contributions of studies</a>,
+<a href="#guide-network-inconsistency">direct and indirect evidence</a> and the <a href="#guide-network-funnel">funnel plot</a>.</p>
 
 <p><strong>The network graph</strong> shows which treatments have been compared: a circle for each treatment, with an
 area according to its participants (for rate ratios and reported effects, its studies), and a line for each pair that at least one study
@@ -3954,7 +3954,7 @@ compares, with a width according to the number of studies.</p>
 <p><strong>Limits of this version:</strong> study arms and reported effects cannot be combined in one network, and medians
 cannot be used; random effects only,
 without a common-effect, Mantel-Haenszel or GLMM model; no network meta-regression or components; no net
-heat plot, contribution of studies or rank probabilities (SUCRA).</p>`,
+heat plot or rank probabilities (SUCRA).</p>`,
         citations: [
           "Dias, S., Welton, N. J., Caldwell, D. M., &amp; Ades, A. E. (2010). Checking consistency in mixed treatment comparison meta-analysis. <em>Statistics in Medicine, 29</em>(7–8), 932–944.",
           "Rücker, G. (2012). Network meta-analysis, electrical networks and graph theory. <em>Research Synthesis Methods, 3</em>(4), 312–324.",
@@ -4074,6 +4074,36 @@ the t-distribution is used.</p>
         ],
       },
       {
+        id: "guide-network-contributions",
+        title: "Network meta-analysis: contributions of studies",
+        body: `<p>The <strong>contribution</strong> of a study to a network estimate is its weight in that estimate: its share of the variance of the
+estimate (Riley et al., 2018). The shares for one comparison add up to 100%. With only two treatments they are the ordinary weights of a
+random-effects meta-analysis. With more treatments a study can also count for a comparison that it does not include, through the indirect
+evidence.</p>
+
+<p>For the comparison c of two treatments, with the estimates θ̂ of all treatments:</p>
+<pre>share of study s = Σ<sub>i</sub> w<sub>i</sub> (x<sub>i</sub>′g)² / Var(c′θ̂)
+g = Var(θ̂) c,  w<sub>i</sub> = 1 / (v<sub>i</sub> + τ²)</pre>
+<p>Here i runs over the effects of study s: those of a study with several arms are first combined into independent ones. v<sub>i</sub> is
+the variance of effect i, x<sub>i</sub> says which treatments it compares, and τ² is that of the network.</p>
+
+<p><strong>What the app shows.</strong> The table <em>Study contributions</em> has a row for each study and a column for each treatment against
+the reference. The button above it saves every comparison of two treatments as a CSV file, in percent.</p>
+
+<p><strong>How to read it.</strong></p>
+<ul>
+  <li>A large share means that the estimate rests much on that study. It is not a sign that the study is good: check its quality, and whether
+  it is like the others (<a href="#guide-network-assumptions">transitivity</a>).</li>
+  <li>The shares depend on τ² and on the whole network. A change of the estimator, or a study more or less, can change the shares of
+  all the others.</li>
+  <li>CINeMA and the function <code>netcontrib()</code> of the R package netmeta give other numbers. They follow the flow of evidence through
+  the network, which can be split up in more than one way. Do not mix the two.</li>
+</ul>`,
+        citations: [
+          "Riley, R. D., Ensor, J., Jackson, D., &amp; Burke, D. L. (2018). Deriving percentage study weights in multi-parameter meta-analysis models: With application to meta-regression, network meta-analysis and one-stage individual participant data models. <em>Statistical Methods in Medical Research, 27</em>(10), 2885–2905.",
+        ],
+      },
+      {
         id: "guide-network-inconsistency",
         title: "Network meta-analysis: direct and indirect evidence",
         body: `<p>Where a network has a loop, one comparison has evidence from more than one side. <strong>Inconsistency</strong> means
@@ -4084,6 +4114,17 @@ the same set of treatments differ) and Q between designs (inconsistency: the des
 Both are calculated with τ² = 0. The last row is the test of the design-by-treatment interaction model (Higgins et al.,
 2012), which allows for heterogeneity within designs. Its τ² is estimated by the method of moments (Jackson et al., 2013),
 whatever estimator is chosen.</p>
+
+<p><strong>By design.</strong> The table <em>Designs: heterogeneity and inconsistency</em> has a row for each design: Q within it, with its df
+and p, and the Q between designs that is left when the design is taken out (Krahn et al., 2013), both with τ² = 0. Compare the second with
+Q between designs of all designs, in the table above it. Taking out a design also takes away degrees of freedom, so read Q together with
+df: if Q falls much more than df, that design takes part in the inconsistency. Look at its studies, and also at those of the designs in the
+same loop, as the conflict is between them. A small p without a design speaks not against that design, but for inconsistency among the
+others. With many designs, some large falls are expected by chance.</p>
+
+<p>The last three columns are — if Q and df stay the same, because the design is part of no loop and says nothing about inconsistency. If no
+inconsistency is left to test without a design, df is 0, and Q and p are —. If the other designs fall into parts, Q and df are the sums over
+the parts. Q within a design with only one study cannot be calculated.</p>
 
 <p><strong>Direct against indirect evidence</strong> for each comparison with direct evidence. The direct estimate
 d<sub>d</sub>, with variance V<sub>d</sub>, pools the studies that compare the two, with the τ² of the network. The indirect
@@ -4203,6 +4244,8 @@ export const HELP_TO_GUIDE = {
   "net.forest":       "guide-network-results",
   "net.league":       "guide-network-results",
   "net.ranking":      "guide-network-ranking",
+  "net.contributions": "guide-network-contributions",
+  "net.designs":      "guide-network-inconsistency",
   "net.tests":        "guide-network-inconsistency",
   "net.split":        "guide-network-inconsistency",
   "net.funnel":       "guide-network-funnel",

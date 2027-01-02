@@ -801,9 +801,8 @@ const typed = text => String(text).split(" ").map(word => word.length > 20 ? `<s
 export function networkTableHTML(t, tableNum) {
   const note = networkNoteLines(t).map(typed).join(" <br>");
   if (!t.rows.length) return `<p class="apa-table-subtitle">${typed(t.title)}</p>\n<p class="apa-figure-note"><em>Note.</em> ${note}</p>`;
-  const league = t.id === "league";
-  // Only the headers, but not the names of the league table, and the labels of the summary may hold <em>
-  const headers = t.headers.map(h => league ? typed(h) : renderRich(h));
+  // Only the headers, but not those that are names, and the labels of the summary may hold <em>
+  const headers = t.headers.map(h => t.nameHeaders ? typed(h) : renderRich(h));
   const cell = (text, r, i) => {
     if (t.id === "summary" && !i) return renderRich(text);
     const html = networkCellLines(t, text, r, i).map(typed).join(" <br>");
@@ -811,7 +810,7 @@ export function networkTableHTML(t, tableNum) {
   };
   const rows = t.rows.map((row, r) =>
     `${r && t.groups?.includes(r) ? `</tbody><tbody class="apa-group">` : ""}<tr>${row.map((text, i) => `<td>${cell(text, r, i)}</td>`).join("")}</tr>`);
-  return buildTableAPA(tableNum, t.title, headers, rows, note, { wide: league || undefined, grouped: !!t.groups });
+  return buildTableAPA(tableNum, t.title, headers, rows, note, { wide: t.nameHeaders || undefined, grouped: !!t.groups });
 }
 
 // args: appState.reportArgs after a run in Network mode, with plotTheme and forestPage ({ pageSize, currentPage }) of the plots

@@ -44,7 +44,7 @@ import {
   negexpSelModel, betaSelModel, profileLikTau2, bayesMeta, rvePooled,
   meta3level, harbordTest, petersTest, deeksTest, rueckerTest, rueckerTau2Test, lsModel,
   henmiCopas, isValidStudy, compute, clesOf, priorSensitivity,
-  networkArms, networkContrasts, networkFunnel, networkInconsistency, networkMeta, networkRanking,
+  networkArms, networkContrasts, networkContributions, networkDesigns, networkFunnel, networkInconsistency, networkMeta, networkRanking,
 } from "../stats/analysis.js";
 import { effectProfiles } from "../core/profiles.js";
 import { trimFill } from "../stats/trimfill.js";
@@ -362,6 +362,6 @@ export function runNetworkHeadless(rows, measure, { data = "arms", method = "REM
   if (position < 0) return { error: `The reference "${reference}" is not one of the treatments of the studies that are used.` };
   return {
     mode: "network", data, measure, method, ciMethod, alpha, smallIsGood, reference: position, arms, res,
-    inconsistency: networkInconsistency(res), funnel: networkFunnel(res, { comparisons, reference: position }), ranking: smallIsGood === null ? null : networkRanking(res, smallIsGood), notRanked, excluded, messages, reportMessages,
+    inconsistency: networkInconsistency(res), contributions: networkContributions(res), designs: networkDesigns(res), funnel: networkFunnel(res, { comparisons, reference: position }), ranking: smallIsGood === null ? null : networkRanking(res, smallIsGood), notRanked, excluded, messages, reportMessages,
   };
 }

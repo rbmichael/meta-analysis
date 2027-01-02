@@ -116,6 +116,8 @@ export const HELP_LABELS = {
   "net.forest":            "Network forest plot",
   "net.league":            "League table",
   "net.ranking":           "P-scores",
+  "net.contributions":     "Study contributions",
+  "net.designs":           "Designs",
   "net.tests":             "Heterogeneity and inconsistency",
   "net.split":             "Direct and indirect evidence",
   "net.funnel":            "Comparison-adjusted funnel plot",

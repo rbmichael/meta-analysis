@@ -26,7 +26,7 @@ import { vcalc, mvMeta } from "../../stats/multivariate.js";
 import { goshCompute } from "../../stats/gosh.js";
 import { drawBayesMuPosterior, drawFunnel, drawInfluencePlot, drawBaujatPlot, drawQQPlot, drawOrchardPlot, drawGoshPlot, drawLabbe, drawNetworkGraph, drawNetworkForest, drawNetworkFunnel } from "../../plots/plots.js";
 import { fmt, fmtP, fmtP_APA, fmtPct, fmtEst, fmtInterval } from "../../core/format.js";
-import { textTwips } from "../../io/sections.js";
+import { networkTables, textTwips } from "../../io/sections.js";
 import { readFileSync } from "fs";
 
 // Concatenate all <w:t> text runs in an OOXML string.
@@ -40,8 +40,8 @@ function extractWt(xml) {
 // ── The reports of Network mode ───────────────────────────────────────────────
 // Networks and R's numbers from crosscheck_network.json.
 const CROSSCHECK = () => JSON.parse(readFileSync(new URL('../crosscheck_network.json', import.meta.url), 'utf8'));
-const NETWORK_TITLES = ['Network meta-analysis: ', 'Estimates against ', 'League table', 'Ranking by P-score', 'Heterogeneity and inconsistency',
-  'Direct and indirect evidence', 'Test of small-study effects', 'Study data'];
+const NETWORK_TITLES = ['Network meta-analysis: ', 'Estimates against ', 'League table', 'Ranking by P-score', 'Study contributions to the estimates against ',
+  'Heterogeneity and inconsistency', 'Direct and indirect evidence', 'Designs: heterogeneity and inconsistency', 'Test of small-study effects', 'Study data'];
 
 async function networkReportTests(chk) {
   const json = CROSSCHECK();
@@ -136,6 +136,32 @@ async function networkReportTests(chk) {
     }
     return parts.length;
   };
+  // The contributions split into parts: every column of the screen's table once, each part with every study, and the cells as on the screen.
+  // Returns the number of parts. The numbers of the screen against R: run-ui-network.mjs
+  const contributionChecks = (name, r, args) => {
+    const screen = networkTables(args).find(t => t.id === 'contributions');
+    const parts = r.tables.filter(t => t.title.startsWith('Study contributions'));
+    const columns = parts.flatMap(t => t.rows[0].slice(1));
+    const cells = new Map(parts.flatMap(t => t.rows.slice(1).flatMap(row => row.slice(1).map((cell, j) => [`${row[0]}|${t.rows[0][j + 1]}`, cell]))));
+    chk(`network ${name} — contributions: each column once, in the order of the screen, and each part with every study`,
+      parts.length > 0 && same(columns, screen.headers.slice(1)) && parts.every(t => t.rows[0].length <= 9 && t.rows[0][0] === 'Study' && same(t.rows.slice(1).map(row => row[0]), screen.rows.map(row => row[0]))));
+    chk(`network ${name} — contributions: the cells of the parts are those of the screen`, cells.size === screen.rows.length * (screen.headers.length - 1)
+      && screen.rows.every(row => row.slice(1).every((cell, j) => cells.get(`${row[0]}|${screen.headers[j + 1]}`) === cell)));
+    // Each part after the first says so under it, and not that it is a part of another table
+    const later = 'A part of the table of study contributions: the note below its first part says how to read it.';
+    chk(`network ${name} — contributions: a note of its own under every later part`, [r.page.body.textContent, extractWt(r.body)].every(text => text.split(later).length === parts.length));
+    // What the page offers to download is not in a report
+    chk(`network ${name} — contributions: the reports say nothing of the CSV file`, networkTables(args).some(t => /CSV/.test(t.note))
+      && ![r.page.body.textContent, extractWt(r.body)].some(text => /CSV/.test(text)));
+    let from = 0;
+    chk(`network ${name} — contributions: the title of each part names its columns`, parts.every(t => {
+      const to = from + t.rows[0].length - 1, title = `Study contributions to the estimates against ${args.res.treatments[args.reference]}`;
+      const want = parts.length === 1 ? title : `${title} (${to - from === 1 ? `column ${to}` : `columns ${from + 1} to ${to}`} of ${screen.headers.length - 1})`;
+      from = to;
+      return t.title === want;
+    }) && from === screen.headers.length - 1);
+    return parts.length;
+  };
   const funnelTitle = ({ funnel, res }) => `Comparison-adjusted funnel plot, ${funnel.choice === 'all' ? 'all comparisons' : `comparisons with ${res.treatments[funnel.reference]}`}`;
   const headings = (name, r, ranked) => {
     const titles = [...r.page.querySelectorAll('.apa-table-subtitle')].map(p => p.textContent);
@@ -204,6 +230,7 @@ async function networkReportTests(chk) {
     headings('Linde 2016', r, true);
     bothAlike('Linde 2016', r);
     chk('network Linde 2016 — 22 treatments are in 3 or more parts', leagueChecks('Linde 2016', r, analysis, args, analysis.fits.REML) >= 3);
+    chk('network Linde 2016 — 21 columns of contributions are in 3 or more parts', contributionChecks('Linde 2016', r, args) >= 3);
     const plots = [...r.page.querySelectorAll('svg')].map(svg => svg.textContent).join(' ');
     chk('network Linde 2016 — every page of the forest plot', r.page.querySelectorAll('svg').length === 5 && analysis.treatments.every(name => plots.includes(name)));
 
@@ -284,6 +311,8 @@ async function networkReportTests(chk) {
     headings('two treatments', r, true);
     bothAlike('two treatments', r);
     chk('network two treatments — one comparison', r.tables.find(t => t.title.startsWith('Estimates against')).rows.length === 2);
+    chk('network two treatments — one column of contributions, which are the weights, and one design',
+      [r.page.body.textContent, extractWt(r.body)].every(text => text.includes('With only two treatments these are the ordinary weights') && text.includes('There is only one design') && !text.includes('can count there too')));
   }
 
   // Names are typed by the user

@@ -1772,7 +1772,8 @@ export function mvStudyData(rows, alpha = 0.05) {
 // { id, title, help (a key of HELP), headers, rows, note }, and for some: nameColumn (the column that names the row; else the first), textColumns, noteLines (see networkNoteLines()).
 // A table without rows has only its note. Titles, notes and cells are plain text: they can hold names of treatments and studies, which the user types, so
 // escape them as a whole. Only `headers` and the labels of the summary (the first cell of its rows and lines) may hold <em>…</em>, except the headers of
-// the league table, which are names and so plain text too.
+// a table with nameHeaders (the league table and the contributions), which are names and so plain text too. Such a table has as many columns as the network
+// needs: partNote says how the reports split it. csv: { file, data() → { headers, rows } }, what the screen offers for download.
 // A comparison "a vs b" is the effect of a relative to b; odds, risk, rate and hazard ratios are back-transformed.
 
 // Are the numbers of participants known? Not for rate ratios, whose arms have a time, nor if the data are reported effects, whose studies have no numbers of their arms
@@ -1926,7 +1927,8 @@ export function networkLeagueData(args) {
     ranking ? "The treatments are listed by P-score, best first." : "The treatments are listed in the order of the data.",
     inconsistency.error ?? "",
   ].filter(Boolean).join(" ");
-  return { id: "league", title: "League table", help: "net.league", headers: ["Treatment", ...order.map(name)], rows, note };
+  return { id: "league", title: "League table", help: "net.league", headers: ["Treatment", ...order.map(name)], rows, note,
+    nameHeaders: true, partNote: "A part of the league table: the note below its first part says how to read it." };
 }
 
 export function networkRankingData(args) {
@@ -1948,6 +1950,40 @@ export function networkRankingData(args) {
     res.treatments.length === 2 ? "With only two treatments the ranking says no more than the comparison itself." : "",
   ].filter(Boolean).join(" ");
   return { ...table, rows, note };
+}
+
+// A share below this is a rounding error: a study that says nothing about a comparison can come out as 1e-20 of it instead of 0
+const NO_SHARE = 1e-15;
+// A share, from 0 to 1, in percent, and as shown: "<0.1%" if it is above 0 and would be 0.0%
+const percentShare = x => x < NO_SHARE ? 0 : 100 * x;
+const fmtShare = x => fmtWeight(percentShare(x));
+
+// Every comparison of two treatments, the earlier one in the data first, for the CSV file: in %, with all digits
+function networkContributionCSV({ res, contributions: { studies, share } }) {
+  const pairs = res.treatments.flatMap((_, a) => res.treatments.map((_, b) => [a, b]).slice(a + 1));
+  return {
+    headers: ["Study", ...pairs.map(([a, b]) => `${res.treatments[a]} vs ${res.treatments[b]}`)],
+    rows: studies.map((study, i) => [study, ...pairs.map(([a, b]) => String(percentShare(share[a][b][i])))]),
+  };
+}
+
+/** The share of each study in the estimates against the reference, args.contributions (networkContributions()). forReport: without what the page offers */
+export function networkContributionData(args) {
+  const { res, contributions, reference, forReport = false } = args, ref = res.treatments[reference];
+  const others = networkOrder(args).filter(a => a !== reference), two = res.treatments.length === 2;
+  const table = { id: "contributions", title: `Study contributions to the estimates against ${ref}`, help: "net.contributions", nameHeaders: true,
+    headers: ["Study", ...others.map(a => `${res.treatments[a]} vs ${ref}`)], partNote: "A part of the table of study contributions: the note below its first part says how to read it." };
+  if (contributions.error) return { ...table, rows: [], note: contributions.error };
+  const rows = contributions.studies.map((study, i) => [study, ...others.map(a => fmtShare(contributions.share[a][reference][i]))]);
+  const note = [
+    "Each cell: the weight of a study in that network estimate, as its share of the variance of the estimate (Riley et al., 2018), with the τ² of the network.",
+    "The shares in a column add up to 100% (but for rounding).",
+    two ? "With only two treatments these are the ordinary weights of a random-effects meta-analysis."
+      : res.k > 1 ? "A study that does not compare the two treatments of a column can count there too, through indirect evidence." : "",
+    res.k > 1 ? "The shares depend on τ² and on the whole network." : "", "A large share does not show that a study is of good quality.",
+    forReport || two ? "" : `The CSV file has every comparison of two treatments, also those without ${ref}.`,
+  ].filter(Boolean).join(" ");
+  return { ...table, rows, note, csv: { file: "network_contributions.csv", data: () => networkContributionCSV(args) } };
 }
 
 export function networkTestsData(args) {
@@ -2005,6 +2041,47 @@ export function networkSplitData(args) {
     ...[...marks].map(([reason, mark]) => `${mark} ${NO_SPLIT[reason]}`),
   ].filter(Boolean).join(" ");
   return { ...table, rows, note };
+}
+
+// Why the Q between designs without a design has no number or needs a word: the reasons of networkDesigns(), and what a design takes with it
+const DESIGN_MARKS = {
+  same_df:      "Without this design, Q between designs and its df are unchanged: it says nothing about inconsistency.",
+  nothing_left: "Without this design no inconsistency is left to test: all that can be tested rests on it.",
+  extreme:      "The numbers are too extreme to calculate Q without this design.",
+  parts:        "Without this design the network falls into parts: Q and df are the sums over the parts.",
+  lost:         "Without this design at least one treatment is in no study: Q and df are those of the network of the others.",
+};
+
+/** For each design, args.designs (networkDesigns()): Q within it, and the Q between designs without it */
+export function networkDesignData({ res, designs: found, inconsistency: inc }) {
+  const table = { id: "designs", title: "Designs: heterogeneity and inconsistency", help: "net.designs",
+    headers: ["Design", "Studies", "<em>Q</em> within", "<em>df</em> within", "<em>p</em> within", "<em>Q</em> between without it", "<em>df</em> without it", "<em>p</em> without it"] };
+  if (found.error) return { ...table, rows: [], note: found.error };
+  const { designs } = found, testable = designs.some(d => !["same_df", "only_design"].includes(d.without.reason));
+
+  const marks = new Map();                                   // key of DESIGN_MARKS → its letter, in the order in which they come
+  const markOf = key => { if (!marks.has(key)) marks.set(key, "ᵃᵇᶜᵈᵉ"[marks.size]); return marks.get(key); };
+  const rows = designs.map(({ treatments, k, within, without, lost, parts }) => {
+    const { reason } = without, shown = reason === null;
+    const keys = !testable ? [] : shown ? [...parts.length > 1 ? ["parts"] : [], ...lost.length ? ["lost"] : []] : [reason];
+    const letters = keys.map(markOf).join("");
+    return [
+      treatments.map(i => res.treatments[i]).join(" vs ") + (letters ? `\u00a0${letters}` : ""),
+      fmtCount(k),
+      within.reason ? "—" : fmt(within.Q), fmtCount(within.df), within.reason ? "—" : fmtP(within.p),
+      shown ? fmt(without.Q) : "—", shown || reason === "nothing_left" ? fmtCount(without.df) : "—", shown ? fmtP(without.p) : "—",
+    ];
+  });
+  const general = [
+    "A design is the set of treatments that one study compares. Q within: heterogeneity between the studies of a design. Q between without it: the inconsistency that is left among the other designs. Both are calculated with τ² = 0.",
+    designs.some(d => d.within.reason) ? "A design with only one study has no heterogeneity within it to test." : "",
+    !testable ? designs.length === 1 ? "There is only one design, so there are no other designs to compare: the last three columns are —."
+        : "There is no inconsistency between the designs to test, so there is none to locate: the last three columns are —."
+      : inc.error || inc.between.reason ? ""
+        : `With all designs, Q between designs is ${fmt(inc.between.Q)} (df = ${inc.between.df}). If Q falls much more than df when a design is taken out, that design takes part in the inconsistency.`,
+  ].filter(Boolean).join(" ");
+  const noteLines = [general, ...[...marks].map(([key, mark]) => `${mark} ${DESIGN_MARKS[key]}`)];
+  return { ...table, rows, note: noteLines.join(" "), noteLines };
 }
 
 // ---- The comparison-adjusted funnel plot, args.funnel, and its test ----
@@ -2133,40 +2210,42 @@ export function networkStudyData(args) {
 
 // Every result table of Network mode. The screen and both reports take them from here
 export function networkTables(args) {
-  return [networkSummaryData, networkEstimatesData, networkLeagueData, networkRankingData, networkTestsData, networkSplitData, networkFunnelData, networkStudyData].map(data => data(args));
+  return [networkSummaryData, networkEstimatesData, networkLeagueData, networkRankingData, networkContributionData, networkTestsData, networkSplitData,
+    networkDesignData, networkFunnelData, networkStudyData].map(data => data(args));
 }
 
 // ---- The reports of Network mode ----
 // They have the tables of the screen, with three differences: what says what to do on the page is worded for a report (reportMessages of the run,
-// NOT_RANKED), the messages of the run stand at the top of the report and not below the summary, and a league table that a page cannot hold is split
-// into parts.
+// NOT_RANKED) or left out (forReport: what the page offers to download), the messages of the run stand at the top of the report and not below the
+// summary, and a table with names as headers that a page cannot hold is split into parts.
 
 const NOT_RANKED = "The treatments are not ranked, because it was not said whether small or large values are better.";
 
 /** The arguments of a run with the texts of a report */
 export const networkReportArgs = args => ({
-  ...args, messages: args.reportMessages ?? args.messages ?? [], notRanked: args.ranking ? "" : NOT_RANKED,
+  ...args, messages: args.reportMessages ?? args.messages ?? [], notRanked: args.ranking ? "" : NOT_RANKED, forReport: true,
 });
 
-export const networkReportTables = args => networkTables({ ...networkReportArgs(args), messages: [] }).flatMap(t => t.id === "league" ? leagueParts(t) : [t]);
+export const networkReportTables = args => networkTables({ ...networkReportArgs(args), messages: [] }).flatMap(t => t.nameHeaders ? tableParts(t) : [t]);
 
-/** Estimated width in twips of a text in 12 pt Times New Roman, for the column widths of Word and for the parts of the league table */
+/** Estimated width in twips of a text in 12 pt Times New Roman, for the column widths of Word and for the parts of a wide table */
 export const textTwips = (s, isBold) => [...s].reduce((w, c) =>
   w + (c === "W" ? 240 : /[ .,;:'|!ijltfI\-()[\]·]/.test(c) ? 75 : /[A-Zmw%—+=<>≥≤]/.test(c) ? 165 : 120), 0) * (isBold ? 1.07 : 1);
 
 const PAGE_TWIPS = 9360;                                     // the width of the text on a page in portrait: 6.5 inches in Word, about as much in print
-const LEAGUE_MOST = 8;                                       // treatments in one part of the league table
+const PART_MOST = 8;                                         // columns of names in one part of a table
 
-// The league table as parts that a page can hold at 8 pt, each with every row, the names in its first column, and up to 8 of the other columns.
-// first: the number of columns before those of a part
-function leagueParts(table) {
+// A table with names as headers (the league table, the contributions) as parts that a page can hold at 8 pt, each with every row, the first column, and up
+// to 8 of the other columns. first: the number of columns before those of a part
+function tableParts(table) {
+  if (!table.rows.length) return [table];
   const n = table.headers.length - 1;
   // The widest piece of the texts that is not broken over two lines: a word of a name, an estimate or an interval. A very long word is broken anyway
   const width = texts => Math.min(PAGE_TWIPS / 4, Math.max(...texts.flatMap(text => text.match(/\[[^\]]*\]|[^ ]+/g) ?? []).map(w => textTwips(w, true)))) * 2 / 3 + 160;   // 2/3: 8 pt, not 12; 160: the margins of a cell
   const names = width([table.headers[0], ...table.rows.map(row => row[0])]);
   const columns = table.headers.slice(1).map((name, j) => width([name, ...table.rows.map(row => row[j + 1])]));
   const fits = size => columns.every((_, i) => i % size || columns.slice(i, i + size).reduce((sum, w) => sum + w, names) <= PAGE_TWIPS);
-  let size = Math.min(LEAGUE_MOST, n);
+  let size = Math.min(PART_MOST, n);
   while (size > 1 && !fits(size)) size--;
   const parts = Math.ceil(n / size), even = Math.ceil(n / parts);
   if (fits(even)) size = even;                               // parts of about the same width, if that fits too
@@ -2176,7 +2255,9 @@ function leagueParts(table) {
     return {
       ...table, first: from, title: `${table.title} (${to - from === 1 ? `column ${to}` : `columns ${from + 1} to ${to}`} of ${n})`,
       headers: [table.headers[0], ...table.headers.slice(1 + from, 1 + to)], rows: table.rows.map(row => [row[0], ...row.slice(1 + from, 1 + to)]),
-      note: p ? "A part of the league table: the note below its first part says how to read it." : `${table.note} The table is in ${parts} parts, each with every row and some of the columns.`,
+      note: p ? table.partNote : `${table.note} The table is in ${parts} parts, each with every row and some of the columns.`,
+      // Lines of a note (networkNoteLines()) are split up the same way
+      noteLines: p || !table.noteLines ? undefined : [...table.noteLines, `The table is in ${parts} parts, each with every row and some of the columns.`],
     };
   });
 }

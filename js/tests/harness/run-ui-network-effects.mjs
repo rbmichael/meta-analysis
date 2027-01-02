@@ -9,7 +9,7 @@
 import { readFileSync } from "node:fs";
 import { $, window, until, choose, fillNetwork, fillEffects, upload, run, download, report, screenText, htmlText, wordText, chk, finish } from "./ui-test-env.mjs";
 import { networkState } from "../../ui/ui-network.js";
-import { agrees, all, allText, backOf, checkScreen, inR, shownTable } from "./network-screen.mjs";
+import { STUDIES, agrees, all, allText, backOf, checkScreen, inR, shownTable } from "./network-screen.mjs";
 
 const REF = JSON.parse(readFileSync(new URL("../crosscheck_network.json", import.meta.url)));
 const FIELDS = ["study", "treat1", "treat2", "effect", "ci_lo", "ci_hi", "se"];
@@ -83,8 +83,22 @@ for (const [i, ref] of REF.contrasts.entries()) {
   chk("another CI level changes the CIs of the results and not what the typed CI means", typedCI.head.at(-1) === "Calculated 90% CI" && typedCI.head.at(-2) === "Reported SE or 95% CI", typedCI.head.join());
   const { mode, data, measure, arms } = networkState.last;
   chk("the results say what the data are", mode === "network" && data === "effects" && measure === "HR" && arms.data === "effects");
-  const both = [htmlText(await report()), await wordText()];
+  // The title of Riley et al. (2018) in the list of references has the word: it says nothing about these data
+  const both = [htmlText(await report()), await wordText()].map(t => t.replaceAll("individual participant data models", ""));
   chk("both reports: hazard ratios, no participants, nothing that is not a number", both.every(t => t.includes("Network meta-analysis: Hazard ratio (HR)") && t.includes("number of studies with the treatment") && !nonsense.test(t)), both.map(t => t.match(nonsense)?.[0]).join());
+}
+
+console.log("--- A design without which the network falls into parts ---");
+{
+  // Four treatments of one study join two groups of studies: a network of crosscheck_network_studies.json only
+  const name = "a bridge of four arms", { rows } = STUDIES.cases.find(c => c.name === name), entry = STUDIES.networks.find(n => n.network === name);
+  fillEffects("MD", rows.study.map((_, i) => FIELDS.map(f => rows[f]?.[i] ?? null)));
+  await run();
+  const design = entry.designs.find(d => d.parts), names = design.treatments.map(i => entry.treatments[i]).join(" vs ");
+  const row = shownTable("netInconsistency", 2).rows.find(r => r[0].startsWith(names)), said = screenText("netInconsistency");
+  chk("Q and df without it are R's sums over the parts", !!row && agrees(row[5], design.without.Q) && +row[6] === design.without.df && agrees(row[7], design.without.p), `${row}, R ${JSON.stringify(design.without)}`);
+  chk("  and both things that it takes with it are said", design.lost.length > 0 && row?.[0] === `${names}\u00a0ᵃᵇ` && said.includes("ᵃ Without this design the network falls into parts: Q and df are the sums over the parts.")
+    && said.includes("ᵇ Without this design at least one treatment is in no study: Q and df are those of the network of the others."), `${row?.[0]} / ${said.slice(-400)}`);
 }
 
 console.log("--- What the page says ---");

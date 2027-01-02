@@ -1754,6 +1754,24 @@ export const HELP = {
            "A P-score shows neither the size nor the certainty of a difference. A treatment can rank first although the differences are small and uncertain.",
   },
 
+  "net.contributions": {
+    title: "Study contributions",
+    body:  "How much each study counts for each network estimate: its share of the variance of the estimate, in percent (Riley et al., 2018). The shares for one comparison " +
+           "add up to 100%. With two treatments they are the ordinary weights of a random-effects meta-analysis.\n\n" +
+           "A study can count for a comparison that it does not include, through the indirect evidence. The shares depend on τ² and on the whole network. A large " +
+           "share does not show that the study is of good quality.\n\n" +
+           "The table has the comparisons with the reference treatment, and the CSV file every comparison. CINeMA and the function netcontrib() of netmeta give other " +
+           "numbers: they follow the flow of evidence.",
+  },
+
+  "net.designs": {
+    title: "Designs: heterogeneity and inconsistency",
+    body:  "For each design, the set of treatments that one study compares: Q within it (heterogeneity between its studies), and the Q between designs that is left " +
+           "when it is taken out. Both are calculated with τ² = 0.\n\n" +
+           "If Q between designs falls much more than its df when a design is taken out, that design takes part in the inconsistency. A small p without a design means " +
+           "inconsistency among the others. With many designs some large falls are expected by chance. A — in the last three columns has a note that says why.",
+  },
+
   "net.tests": {
     title: "Heterogeneity and inconsistency",
     body:  "The Q statistic of the network is split into the part within designs (heterogeneity: studies of the same set of treatments differ) " +

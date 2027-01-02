@@ -783,6 +783,10 @@
           <summary class="results-section-header"><h3>Ranking</h3></summary>
           <div class="results-section-body"><div id="netRanking"></div></div>
         </details>
+        <details class="results-section" id="netContributionSection" data-results-of="network" style="display:none">
+          <summary class="results-section-header"><h3>Study contributions</h3></summary>
+          <div class="results-section-body"><div id="netContributions"></div></div>
+        </details>
         <details class="results-section" id="netInconsistencySection" data-results-of="network" style="display:none">
           <summary class="results-section-header"><h3>Inconsistency</h3></summary>
           <div class="results-section-body"><div id="netInconsistency"></div></div>
@@ -1570,7 +1574,8 @@
       <ul>
         <li><strong>Model</strong> — random effects, one τ² for all comparisons: REML (default), ML, DL (Jackson et al., 2013) or PM; normal or t intervals; prediction intervals</li>
         <li><strong>Results</strong> — every treatment against a reference, a league table of all pairs (network and direct estimates), P-scores (Rücker &amp; Schwarzer, 2015), and τ² and I² with Q-profile confidence intervals (Viechtbauer, 2007)</li>
-        <li><strong>Inconsistency</strong> — Q within and between designs (Krahn et al., 2013), the test of the design-by-treatment interaction model (Higgins et al., 2012), and direct against indirect evidence for each comparison (Dias et al., 2010; König et al., 2013), with the reason where there is no test</li>
+        <li><strong>Inconsistency</strong> — Q within and between designs (Krahn et al., 2013), also for each design (Q within it, and the inconsistency that is left without it), the test of the design-by-treatment interaction model (Higgins et al., 2012), and direct against indirect evidence for each comparison (Dias et al., 2010; König et al., 2013), with the reason where there is no test</li>
+        <li><strong>Study contributions</strong> — the share of each study in each estimate (Riley et al., 2018), in a table against the reference and in a CSV file of every comparison</li>
         <li><strong>Small-study effects</strong> — comparison-adjusted funnel plot (Chaimani et al., 2013), for the comparisons with the reference or for all of them, with Egger’s test and a robust SE that allows for studies with several points; where a test could not say anything, the reason instead. The plot means something only if the direction of the comparisons stands for an assumption, and asymmetry does not prove publication bias</li>
         <li><strong>Plots and reports</strong> — network graph, forest plot and funnel plot; all results in the HTML and Word reports and in print</li>
         <li><strong>Data</strong> — typed, or imported from a CSV file with one row per arm or per comparison, which can also be exported; saved in sessions and in the browser</li>
@@ -1746,6 +1751,7 @@
         <li>Pustejovsky, J. E. (2026). <em>clubSandwich: Cluster-robust (sandwich) variance estimators with small-sample corrections</em>. R package. https://CRAN.R-project.org/package=clubSandwich</li>
         <li>Raudenbush, S. W. (1994). Random effects models. In H. Cooper &amp; L. V. Hedges (Eds.), <em>The handbook of research synthesis</em> (pp. 301–321). Russell Sage Foundation.</li>
         <li>Riley, R. D., Abrams, K. R., Sutton, A. J., Lambert, P. C., &amp; Thompson, J. R. (2007). Bivariate random-effects meta-analysis and the estimation of between-study correlation. <em>BMC Medical Research Methodology, 7</em>, 3.</li>
+        <li>Riley, R. D., Ensor, J., Jackson, D., &amp; Burke, D. L. (2018). Deriving percentage study weights in multi-parameter meta-analysis models: With application to meta-regression, network meta-analysis and one-stage individual participant data models. <em>Statistical Methods in Medical Research, 27</em>(10), 2885–2905.</li>
         <li>Robins, J. M., Breslow, N., &amp; Greenland, S. (1986). Estimators of the Mantel-Haenszel variance consistent in both sparse data and large-strata limiting models. <em>Biometrics, 42</em>(2), 311–323.</li>
         <li>Robinson, G. K. (1991). That BLUP is a good thing: The estimation of random effects. <em>Statistical Science, 6</em>(1), 15–32.</li>
         <li>Rosenthal, R. (1979). The file drawer problem and tolerance for null results. <em>Psychological Bulletin, 86</em>(3), 638–641.</li>

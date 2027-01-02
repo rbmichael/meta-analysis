@@ -5,6 +5,7 @@
 // SEs of all three pairs; then rma.mv(y, V, mods = ~ X - 1, random = ~ factor(arm) | study, struct = "CS", rho = 0.5), and netmeta() with the τ² of rma.mv() (0.0314019) for
 // the P-scores, the direct estimates and, with decomp.design(), the tests. The CIs of the study table: exp(log(HR) ± 1.959964 SE).
 // The cells are R's numbers, shown as the app shows them: ratios are exp() of R's effects, and "A vs B" turns R's sign where R has B minus A.
+// Contributions (in %) and designs of Dogliotti: js/tests/crosscheck_network_studies.json. With one study every share is 100%.
 
 const DOGLIOTTI = [
   { study: 'AFASAK-I 1989', treatment: 'VKAs', events: 9, n: 335 },
@@ -111,9 +112,19 @@ export default [
       // clubSandwich in R (CR2, Satterthwaite) for lm(x/SE ~ 1/SE); the interval is est ± qt(0.975, df) SE
       { section: 'funnel', cells: ['All', '-0.008', '[-0.597, 0.580]', '0.270', '-0.030', '12.0', '.976', '19', '27'] },
       { section: 'studies', cells: ['AFASAK-I 1989', 'Aspirin', '16', '336', '1.811', '[0.789, 4.158]'] },
+      { section: 'contributions', cells: ['AFASAK-I 1989', '0.2%', '0.2%', '0.2%', '0.4%', '0.1%', '1.1%', '6.1%'] },
+      { section: 'contributions', cells: ['ACTIVE (W) 2006', '0.3%', '0.3%', '0.3%', '0.7%', '21.0%', '1.7%', '0.2%'] },
+      { section: 'contributions', cells: ['RE-LY 2009', '62.8%', '0.0%', '61.3%', '0.0%', '0.0%', '0.0%', '0.0%'] },
+      { section: 'designs', cells: ['VKAs vs Aspirin vs Placebo/Control', '3', '4.355', '4', '.360', '5.197', '3', '.158'] },
+      { section: 'designs', cells: ['VKAs vs Aspirin', '5', '6.528', '4', '.163', '2.019', '4', '.732'] },
+      { section: 'designs', cells: ['VKAs vs Rivaroxaban ᵃ', '1', '—', '0', '—', '—', '—', '—'] },
+      { section: 'designs', cells: ['Aspirin vs Apixaban', '1', '—', '0', '—', '5.362', '4', '.252'] },
     ],
     says: [{ section: 'studies', text: 'Left out: WASPO, 2007 (no arm has events).' }, { section: 'tests', text: 'τ² = 0.025 within designs' },
-      { section: 'funnel', text: 'the treatment that comes later in the data against the earlier one, below 0 lower ones.' }],
+      { section: 'funnel', text: 'the treatment that comes later in the data against the earlier one, below 0 lower ones.' },
+      { section: 'contributions', text: 'The shares in a column add up to 100% (but for rounding).' },
+      { section: 'designs', text: 'With all designs, Q between designs is 5.592 (df = 5).' },
+      { section: 'designs', text: 'ᵃ Without this design, Q between designs and its df are unchanged' }],
   },
   {
     name: 'network — reported hazard ratios (two three-arm studies, one of them with a misfit, CIs and SEs, a study left out)',
@@ -166,10 +177,14 @@ export default [
       { section: 'estimates', cells: ['D vs A', '1', '0.369', '[-0.060, 0.798]', '.092', '—'] },
       { section: 'league', cells: ['A', '0.532 [-0.474, 1.539]', 'A', '-0.071 [-0.629, 0.487]', '-0.369 [-0.798, 0.060]'] },
       { section: 'tests', cells: ['Total', '—', '0', '—'] },
+      { section: 'contributions', cells: ['Study', 'C vs A', 'B vs A', 'D vs A'] },
+      { section: 'contributions', cells: ['Study 1', '100.0%', '100.0%', '100.0%'] },
+      { section: 'designs', cells: ['C vs A vs B vs D', '1', '—', '0', '—', '—', '—', '—'] },
     ],
     says: [
       { section: 'funnel', text: 'Comparisons with A: there is no test, because it needs at least 3 studies, and only 1 has a point in this plot.' },
       { section: 'summary', text: 'The network has no degrees of freedom left' },
+      { section: 'designs', text: 'There is only one design, so there are no other designs to compare: the last three columns are —.' },
       { section: 'ranking', text: 'The treatments are not ranked, because it was not said whether small or large values are better.' },
     ],
   },

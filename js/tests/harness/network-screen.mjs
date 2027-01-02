@@ -2,11 +2,16 @@
 // network-screen.mjs — the result tables of Network mode on the screen against the numbers of R, for run-ui-network.mjs and run-ui-network-effects.mjs
 //
 // Expected values are entries of js/tests/crosscheck_network.json: `analyses` (study arms) or `contrasts` (reported effects), which have the same fields.
+// Contributions of studies and designs: js/tests/crosscheck_network_studies.json, for the networks that it has.
 // =============================================================================
+import { readFileSync } from "node:fs";
 import { $, screenText, chk } from "./ui-test-env.mjs";
 import { networkState } from "../../ui/ui-network.js";
 
-export const AREAS = ["networkSummary", "networkEstimates", "netLeague", "netRanking", "netInconsistency", "networkFunnelNote", "netFunnel", "netStudies"];
+export const AREAS = ["networkSummary", "networkEstimates", "netLeague", "netRanking", "netContributions", "netInconsistency", "networkFunnelNote", "netFunnel", "netStudies"];
+export const STUDIES = JSON.parse(readFileSync(new URL("../crosscheck_network_studies.json", import.meta.url)));
+export const studiesOf = (ref, measure) => STUDIES.networks.find(n => n.network === (ref.network ?? ref.name) && n.measure === measure && n.from === (ref.network ? "analyses" : "contrasts"));
+export const checked = { contributions: 0, designs: 0 };          // how many screens had their numbers compared
 export const allText = () => AREAS.map(screenText).join(" ");
 // The n-th table of an area as texts
 export const shownTable = (id, n = 0) => {
@@ -52,6 +57,43 @@ export function inR(ref, { method = "REML", level = 95, t = false } = {}) {
   };
 }
 export const backOf = measure => ["OR", "RR", "IRR", "HR"].includes(measure) ? Math.exp : x => x;
+
+// A share as the screen shows it, against R's fraction, which is rounded to 11 decimals: a share of 0 is no "<0.1%"
+export const agreesShare = (shown, x) => shown === "<0.1%" ? x > 0 && x < 0.0005 + 1e-9 : shown === "0.0%" ? Math.abs(x) <= 1e-9 : /^\d+\.\d%$/.test(shown) && Math.abs(parseFloat(shown) - 100 * x) <= 0.05 + 1e-7;
+
+// The table of contributions against the reference, and that of the designs. entry: studiesOf()
+function checkStudyTables(note, entry, ref, r, method, reference, order) {
+  const shares = entry.contributions[method];
+  if (shares) {
+    checked.contributions++;
+    const table = shownTable("netContributions"), others = order.filter(x => x !== reference);
+    if (table.head.join() !== ["Study", ...others.map(x => `${x} vs ${reference}`)].join()) note("contributions, header", table.head);
+    if (table.rows.map(x => x[0]).join() !== entry.studies.join()) note("contributions, studies", table.rows.map(x => x[0]));
+    table.rows.forEach(([study, ...cells], s) => cells.forEach((shown, j) => {
+      const x = shares[s]?.[r.pair(others[j], reference).p];
+      if (x === undefined || !agreesShare(shown, x)) note(`contribution of ${study} to ${others[j]}`, `${shown}, R ${x}`);
+    }));
+  }
+  checked.designs++;
+  const designs = shownTable("netInconsistency", 2).rows, key = names => [...names].sort().join(" | ");
+  if (designs.length !== entry.designs.length) note("designs, rows", `${designs.length}, R ${entry.designs.length}`);
+  for (const d of entry.designs) {
+    const names = d.treatments.map(i => entry.treatments[i]);
+    const row = designs.find(x => key(x[0].replace(/\u00a0[ᵃᵇᶜᵈᵉ]+$/, "").split(" vs ")) === key(names));
+    if (!row) { note("design", `${key(names)} is not there`); continue; }
+    const [, k, q, df, p, q2, df2, p2] = row;
+    if (+k !== d.k) note(`design ${key(names)}, studies`, k);
+    if (d.within?.df ? !(agrees(q, d.within.Q) && +df === d.within.df && agrees(p, d.within.p)) : [q, df, p].join() !== "—,0,—") note(`design ${key(names)}, within`, `${q} ${df} ${p}, R ${JSON.stringify(d.within)}`);
+    const w = d.without;
+    if (d.same ? [q2, df2, p2].join() !== "—,—,—" : w.df === 0 ? [q2, df2, p2].join() !== "—,0,—" : !(agrees(q2, w.Q) && +df2 === w.df && agrees(p2, w.p))) note(`design ${key(names)}, without it`, `${q2} ${df2} ${p2}, R ${JSON.stringify(w)}`);
+    // A letter on the name, and its line below the table, where the Q between designs needs a word. Without any design to locate, one sentence instead
+    const testable = entry.designs.some(x => !x.same), said = !testable ? []
+      : d.same ? ["says nothing about inconsistency"] : w.df === 0 ? ["no inconsistency is left to test"] : [...d.parts ? ["falls into parts"] : [], ...d.lost ? ["at least one treatment is in no study"] : []];
+    const letters = [...(row[0].match(/\u00a0([ᵃᵇᶜᵈᵉ]+)$/)?.[1] ?? "")];
+    const lines = $("netInconsistency").querySelectorAll(".reg-note"), below = lines[lines.length - 1].innerHTML.split("<br>");
+    if (letters.length !== said.length || !said.every((words, i) => below.some(line => line.startsWith(`${letters[i]} `) && line.includes(words)))) note(`design ${key(names)}, notes`, `${row[0]}: ${letters} for ${said}; ${below}`);
+  }
+}
 
 // Every table of the screen against R, except that of the studies: that is for checkStudies(note, settings). ref: the entry of crosscheck_network.json; settings: of the run; reference: a name. The file has the splits for REML and DL only: for the others, the
 // direct estimates are not compared
@@ -148,6 +190,8 @@ export function checkScreen(name, ref, measure, { method = "REML", level = 95, t
   }
 
   checkStudies(note, { method, level });
+  const entry = studiesOf(ref, measure);
+  if (entry) checkStudyTables(note, entry, ref, r, method, reference, order);
 
   const words = AREAS.map(id => $(id).innerHTML.replace(/<[^>]*>/g, " ") + [...$(id).querySelectorAll("*")].map(e => [...e.attributes].map(x => x.value).join(" ")).join(" ")).join(" ");
   const bad = words.match(/undefined|\bNaN\b|\[object/)?.[0];

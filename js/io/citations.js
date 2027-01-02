@@ -115,6 +115,7 @@ export const CITATIONS = {
   NET_DESIGN: `Higgins, J. P. T., Jackson, D., Barrett, J. K., Lu, G., Ades, A. E., &amp; White, I. R. (2012). Consistency and inconsistency in network meta-analysis: Concepts and models for multi-arm studies. <em>Research Synthesis Methods, 3</em>(2), 98–110. <a href="https://doi.org/10.1002/jrsm.1044">https://doi.org/10.1002/jrsm.1044</a>`,
   NET_FUNNEL: `Chaimani, A., Higgins, J. P. T., Mavridis, D., Spyridonos, P., &amp; Salanti, G. (2013). Graphical tools for network meta-analysis in STATA. <em>PLoS ONE, 8</em>(10), e76654. <a href="https://doi.org/10.1371/journal.pone.0076654">https://doi.org/10.1371/journal.pone.0076654</a>`,
   NET_SPLIT: `Dias, S., Welton, N. J., Caldwell, D. M., &amp; Ades, A. E. (2010). Checking consistency in mixed treatment comparison meta-analysis. <em>Statistics in Medicine, 29</em>(7–8), 932–944. <a href="https://doi.org/10.1002/sim.3767">https://doi.org/10.1002/sim.3767</a>`,
+  RILEY: `Riley, R. D., Ensor, J., Jackson, D., &amp; Burke, D. L. (2018). Deriving percentage study weights in multi-parameter meta-analysis models: With application to meta-regression, network meta-analysis and one-stage individual participant data models. <em>Statistical Methods in Medical Research, 27</em>(10), 2885–2905. <a href="https://doi.org/10.1177/0962280216688033">https://doi.org/10.1177/0962280216688033</a>`,
   NET_SHARE: `König, J., Krahn, U., &amp; Binder, H. (2013). Visualizing the flow of evidence in network meta-analysis and characterizing mixed treatment comparisons. <em>Statistics in Medicine, 32</em>(30), 5414–5429. <a href="https://doi.org/10.1002/sim.6001">https://doi.org/10.1002/sim.6001</a>`,
 
   // Bayesian analysis
@@ -218,7 +219,7 @@ export function collectCitations(args, plotShown = () => false) {
 export const mvCitations = () => ["MV", "MV2", "MV3", "Q", "I2", "REML", "AIC", "BIC"];
 
 // The model, then only what the run did: without degrees of freedom there is no τ², Q, I² or prediction interval, and a test or a ranking that was not made has no paper
-export function networkCitations({ method, res, ranking, funnel, inconsistency: inc }) {
+export function networkCitations({ method, res, ranking, funnel, inconsistency: inc, contributions, designs }) {
   const keys = new Set(["NET"]), add = (...names) => names.forEach(name => keys.add(name));
   if (res.designs.some(d => d.treatments.length > 2)) add("NET_MULTIARM");
   if (res.df > 0) add(ESTIMATOR[method], ...method === "DL" ? ["NET_DL"] : [], "Q", "I2", "PI");
@@ -231,6 +232,8 @@ export function networkCitations({ method, res, ranking, funnel, inconsistency: 
     if (inc.comparisons.some(c => c.k && !c.reason)) add("NET_SPLIT");                     // direct against indirect
     if (inc.comparisons.some(c => c.k && c.reason !== "one_design")) add("NET_SHARE");     // a share of direct evidence is shown
   }
+  if (!contributions.error) add("RILEY");                                                 // the table of contributions has numbers
+  if (!designs.error && designs.designs.some(d => !d.within.reason || !d.without.reason)) add("NET_Q");   // Q of a design, or without it
   if (ranking) add("NET_RANK");
   if (!funnel.error) add("NET_FUNNEL", ...funnel.test.reason ? [] : ["EGGER", "CR2"]);
   return [...keys];

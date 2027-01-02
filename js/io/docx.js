@@ -1119,13 +1119,13 @@ export async function buildMVDocx({ res, rows = [], alpha = 0.05, exportScale = 
 export function networkTableDocx(t, tableNum) {
   const notes = networkNoteLines(t);
   if (!t.rows.length) return [paraText(t.title, "APATableSubtitle"), noteParaDocx(notes, run)];
-  const league = t.id === "league", summary = t.id === "summary";
+  const league = t.id === "league", summary = t.id === "summary", named = !!t.nameHeaders;
   const cell = (text, r, i) => summary && !i ? richRuns(text) : linesXML(networkCellLines(t, text, r, i), isLeagueDiagonal(t, r, i) ? bold : run);
   // A short table and a part of the league table stay on one page, and so do the rows of a study
   const whole = league || t.rows.length <= 25;
   const keep = new Set(t.rows.map((_, r) => r).filter(r => r < t.rows.length - 1 && (whole || (t.groups && !t.groups.includes(r + 1)))));
   return apaTableDocx(tableNum, t.title, t.headers, t.rows.map((row, r) => row.map((text, i) => cell(text, r, i))), notes,
-    { plain: true, plainHeaders: league, keep, largest: league ? 20 : 24, longWord: TABLE_W / 4 });   // names are typed: one may have no spaces
+    { plain: true, plainHeaders: named, keep, largest: named ? 20 : 24, longWord: TABLE_W / 4 });     // names are typed: one may have no spaces
 }
 
 // graph, forest, funnel: the images of the plots, from buildNetworkDocx()
